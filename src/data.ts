@@ -1,22 +1,10 @@
-import { emptyLog, readLog, type CampaignLog } from './campaign'
+import { blankJournal, readJournal, type Journal } from './journal'
+import { SPECIES, CAPTAINS } from './encounters'
+import { emptyLog, readLog, SECTORS, type CampaignLog } from './campaign'
+import { random, dateKey } from './calendar'
 
+export { random, dateKey } from './calendar'
 export const TAU = Math.PI * 2
-export function random(seed: number) {
-  let state = seed >>> 0
-  return () => {
-    state = (state + 0x6d2b79f5) | 0
-    let v = Math.imul(state ^ (state >>> 15), 1 | state)
-    v ^= v + Math.imul(v ^ (v >>> 7), 61 | v)
-    return ((v ^ (v >>> 14)) >>> 0) / 4294967296
-  }
-}
-export function dateKey(date = new Date()) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-')
-}
 const variants = [
   {
     name: '迅流夜航',
@@ -134,6 +122,8 @@ export const CORES = [
   { name: '日珀', color: '#ffbe67', cost: 60, desc: '橙金色的晶格，封存了初升的恆星。' },
   { name: '紫極', color: '#c39aff', cost: 120, desc: '紫晶稜面，折射出遙遠星域的微光。' },
   { name: '緋月', color: '#ff86ac', cost: 200, desc: '玫紅色的核心，在暗潮裡留下暖色光軌。' },
+  { name: '潮金', color: '#ffdf89', cost: 0, desc: '兩道金弧托起琥珀星芒。達成十二連擊後取得。', medal: '金潮一線' },
+  { name: '月帷', color: '#9fbaff', cost: 0, desc: '月白晶心穿行於靛藍雙翼間。登錄三種進化時取得。', medal: '月帷裁光' },
 ]
 export const TALENTS = [
   { id: 'armor', name: '加固塔基', icon: 'shield', cost: 12, desc: '每級增加 12 點初始耐久。', parent: '' },
@@ -170,8 +160,21 @@ export const TALENTS = [
     desc: '每級提高 5% 初始射速。',
     parent: 'charge',
   },
+  { id: 'ballast', name: '沉礁壓艙', icon: 'shield', cost: 23, desc: '每級減少 4% 塔身所受傷害。', parent: 'armor' },
+  { id: 'cache', name: '拆箱巧手', icon: 'archive', cost: 27, desc: '每級使每個寶箱多帶回 1 星塵。', parent: 'salvage' },
+  { id: 'magnet', name: '引晶浮標', icon: 'orbit', cost: 19, desc: '每級擴大 7 單位的掉落物吸取範圍。', parent: 'salvage' },
+  { id: 'patch', name: '補燈匠藝', icon: 'plus', cost: 27, desc: '拾取修復晶或寶箱時，每級額外修復 2 點。', parent: 'regen' },
+  { id: 'guard', name: '啟航護符', icon: 'crystal', cost: 32, desc: '出航時每級額外攜帶一格消耗型護盾。', parent: 'ballast' },
+  { id: 'refit', name: '礁甲鉚釘', icon: 'layers', cost: 30, desc: '裝上礁岩裝甲時，每級多增加 4 點耐久及上限。', parent: 'regen' },
+  { id: 'lens', name: '望星刻線', icon: 'cross', cost: 22, desc: '每級使友方光彈的暴擊率增加 2 個百分點。', parent: 'focus' },
+  { id: 'swift', name: '順風尾翼', icon: 'wind', cost: 20, desc: '每級提高 5% 友方彈體初速。', parent: 'cadence' },
+  { id: 'edge', name: '碰星稜角', icon: 'split', cost: 23, desc: '每級增加 2 點光核撞擊傷害。', parent: 'lens' },
+  { id: 'signal', name: '延音信標', icon: 'activity', cost: 28, desc: '每級延長 0.2 秒連擊接續時間。', parent: 'cadence' },
+  { id: 'reserve', name: '預充潮室', icon: 'wave', cost: 21, desc: '出航時每級預充 5% 潮汐。', parent: 'charge' },
+  { id: 'ignite', name: '灼冕星爐', icon: 'sun', cost: 36, desc: '每級使爆發額外削去首領最大耐久的 1.5%。', parent: 'reserve' },
 ]
 export interface Save {
+  journal: Journal
   campaign: CampaignLog
   dust: number
   best: number
@@ -194,6 +197,7 @@ export interface Save {
 export const SAVE_KEY = 'tidewarden.harbor.v1'
 export function readSave(): Save {
   const base: Save = {
+    journal: blankJournal(),
     campaign: emptyLog(),
     dust: 0,
     best: 0,
@@ -225,12 +229,21 @@ export function readSave(): Save {
     if (v.control === 'relative' || v.control === 'offset' || v.control === 'direct') base.control = v.control
     if (v.hand === 'left' || v.hand === 'right') base.hand = v.hand
     if (Number.isFinite(v.volume)) base.volume = Math.min(1, Math.max(0, v.volume))
-    if (Array.isArray(v.skins)) base.skins = [0, ...[1, 2, 3].filter((i) => v.skins.includes(i))]
+    if (Array.isArray(v.skins)) base.skins = [0, ...CORES.map((_,i) => i).slice(1).filter((i) => v.skins.includes(i))]
     if (base.skins.includes(v.skin)) base.skin = v.skin
     for (const t of TALENTS)
       base.talents[t.id] = Math.min(5, Math.max(0, Math.floor(Number(v.talents?.[t.id]) || 0)))
     if (typeof v.dailyKey === 'string') base.dailyKey = v.dailyKey
     base.campaign = readLog(v.campaign, base.kills)
+    base.journal = readJournal(v.journal, new Set([
+      ...SPECIES.map(s => 'tide/' + s.art), ...CAPTAINS.map((_, i) => 'boss/' + i),
+      ...CARDS.map(c => 'card/' + c.id), ...EVOLUTIONS.map(c => 'evo/' + c.id),
+    ]))
+    if (!v.journal) {
+      base.campaign.clears.forEach((depth, i) => {
+        if (depth >= 0) base.journal.seen.push('boss/' + SECTORS[i].boss)
+      })
+    }
   } catch {
     /* Fresh profile if browser storage is unavailable. */
   }

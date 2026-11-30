@@ -205,6 +205,8 @@ const gemSets = [
   ['#84432d', '#c87835', '#ffc15a', '#ffe69a', '#fff9d1'],
   ['#513f82', '#8867bf', '#c49aff', '#f2d2ff', '#ffefff'],
   ['#783b64', '#c76387', '#ff99ac', '#ffd0c0', '#fff2dc'],
+  ['#794c38', '#bf8038', '#edb34e', '#ffe2a1', '#fff8d9'],
+  ['#344067', '#6174ad', '#a5b9f3', '#d3e4ff', '#f8f3ff'],
 ] as const
 
 function crystal(t: Tile, skin: number) {
@@ -231,6 +233,18 @@ function crystal(t: Tile, skin: number) {
   t.poly(edge, 37, 29, 44, 23, 44, 36, 32, 53)
   t.line(light, 19, 37, 26, 30)
   t.line(light, 32, 51, 32, 38, 38, 29)
+  if (skin === 4) {
+    for (const dx of [-1, 1]) {
+      t.line(light, 32 + dx * 9, 11, 32 + dx * 22, 23, 32 + dx * 26, 36, 32 + dx * 13, 47)
+      t.poly(spec, 32 + dx * 24, 23, 32 + dx * 29, 29, 32 + dx * 25, 34, 32 + dx * 21, 28)
+    }
+  }
+  if (skin === 5) {
+    for (const dx of [-1, 1]) {
+      t.poly(edge, 32 + dx * 6, 44, 32 + dx * 26, 9, 32 + dx * 23, 39, 32 + dx * 14, 49)
+      t.line(light, 32 + dx * 25, 15, 32 + dx * 19, 34, 32 + dx * 12, 43)
+    }
+  }
   if (skin === 2) {
     t.poly(middle, 8, 9, 16, 15, 13, 23, 7, 18)
     t.poly(light, 8, 9, 12, 15, 8, 17)
@@ -1019,6 +1033,8 @@ const designs: Record<string, (tile: Tile) => void> = {
   core1: (t) => crystal(t, 1),
   core2: (t) => crystal(t, 2),
   core3: (t) => crystal(t, 3),
+  core4: (t) => crystal(t, 4),
+  core5: (t) => crystal(t, 5),
   skate,
   mote,
   shell,

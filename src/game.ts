@@ -1,3 +1,4 @@
+import type { Battery, Report, Weapon } from './journal'
 import { CARDS, EVOLUTIONS, daily, random, TAU, type Card, type Save } from './data'
 import { AFFIXES, AFFIX_IDS, bossAt, CAPTAINS, frontAt, Kind, SPECIES, type Affix } from './encounters'
 import { deepBossStep } from './deep-bosses'
@@ -43,6 +44,7 @@ function enemy() {
 function shot() {
   return {
     alive: false,
+    weapon: 'shot' as Weapon,
     x: 0,
     y: 0,
     vx: 0,
@@ -76,16 +78,7 @@ function shard() {
 }
 type Loot = 'chest' | 'tide' | 'repair'
 type Pulse = 'quake' | 'undertow' | 'ember'
-export type Result = {
-  wave: number
-  kills: number
-  dust: number
-  time: number
-  bosses: number
-  dailyKey: string
-  lootDust: number
-  elites: number
-}
+export type Result = Report
 const CYAN = '#61ffdb',
   GOLD = '#ffd283',
   PINK = '#ff879f',
@@ -131,6 +124,14 @@ export class Game {
   kills = 0
   bosses = 0
   elites = 0
+  readonly discoveries = new Set<string>()
+  readonly weapons: Battery = {}
+  bestCombo = 0
+  blocks = 0
+  bursts = 0
+  waves = 0
+  picks = 0
+  chests = 0
   lootDust = 0
   pickupText = ''
   pickupTime = 0
@@ -204,6 +205,8 @@ export class Game {
     } : variantBase
     this.maxHp = this.hp = Math.round((100 + 12 * this.perm('armor')) * this.variant.hull)
     this.cores.push({ x: CX + Math.cos(this.angle) * this.radius, y: CY + Math.sin(this.angle) * this.radius })
+    this.shield = this.perm('guard')
+    this.tide = this.perm('reserve') * 5
     if (this.keeper) this.equip(this.keeper.weapon)
     this.startWave()
   }
@@ -325,6 +328,7 @@ export class Game {
     e.spawnY = e.y
     e.angle = rng() * TAU
     const species = SPECIES[kind]
+    this.discoveries.add(boss >= 0 ? 'boss/' + boss : 'tide/' + species.art)
     e.max = e.hp =
       boss >= 0
         ? 95 + this.wave * 18 + 0.96 * this.wave ** 2
@@ -410,10 +414,12 @@ export class Game {
     }
     return best
   }
-  fire(x: number, y: number, a: number, speed: number, damage: number, hostile = false, homing = 0, lockId = 0) {
+  fire(x: number, y: number, a: number, speed: number, damage: number, hostile = false, homing = 0, lockId = 0, weapon: Weapon = 'shot') {
     const p = this.bullets.take()
     if (!p) return
     if (hostile && this.depth >= 5) speed *= 1.2
+    if (!hostile) speed *= 1 + 0.05 * this.perm('swift')
+    p.weapon = weapon
     p.x = x
     p.y = y
     p.vx = Math.cos(a) * speed
@@ -430,7 +436,7 @@ export class Game {
     p.returning = false
     p.lockId = lockId
   }
-  private salvo(drone = false) {
+  private salvo(drone = false, echo = false) {
     const sources = drone ? this.drones : this.cores
     let fired = false
     for (const s of sources) {
@@ -448,7 +454,7 @@ export class Game {
         for (const side of [-1, 1]) {
           const x = s.x - Math.sin(a) * 10 * side,
             y = s.y + Math.cos(a) * 10 * side
-          this.fire(x, y, Math.atan2(target.y - y, target.x - x), 288, damage * 1.4, false, 3)
+          this.fire(x, y, Math.atan2(target.y - y, target.x - x), 288, damage * 1.4, false, 3, 0, 'hive')
         }
         continue
       }
@@ -473,6 +479,7 @@ export class Game {
           false,
           this.lv('seek') + (lock ? 2 : 0) + (drone ? 1 : 0),
           lock?.id,
+          drone ? 'drone' : echo ? 'echo' : lock ? 'prism' : i > 0 ? 'split' : s === this.cores[0] ? 'shot' : 'satellite',
         )
       }
     }
@@ -514,12 +521,17 @@ export class Game {
   private collect(item: (typeof this.drops.items)[number]) {
     if (!item.alive) return
     item.alive = false
-    if (item.kind === 'chest') this.lootDust += item.value
+    if (item.kind === 'chest') {
+      this.chests++
+      item.value += this.perm('cache')
+      this.lootDust += item.value
+    }
     const heal = item.kind === 'repair' ? item.value : item.kind === 'chest' ? 5 : 0
     const charge = item.kind === 'tide' ? item.value : item.kind === 'chest' ? 10 : 0
-    this.hp = Math.min(this.maxHp, this.hp + heal)
+    const recovery = heal ? heal + 2 * this.perm('patch') : 0
+    this.hp = Math.min(this.maxHp, this.hp + recovery)
     this.tide = Math.min(100, this.tide + charge)
-    const msg = item.kind === 'chest' ? '寶箱 · 星塵 +' + item.value : heal ? '修復 +' + heal : '潮汐 +' + charge
+    const msg = item.kind === 'chest' ? '寶箱 · 星塵 +' + item.value : heal ? '修復 +' + recovery : '潮汐 +' + charge
     this.pickupText = msg
     this.pickupTime = 1.4
     this.ripple(item.x, item.y, 27, GOLD)
@@ -528,7 +540,7 @@ export class Game {
   private lootStep(dt: number) {
     for (const item of this.drops.items) {
       item.age += dt
-      const core = this.cores.find(c => d2(c, item) < 48 ** 2)
+      const core = this.cores.find(c => d2(c, item) < (48 + this.perm('magnet') * 7) ** 2)
       const dest = core ?? center
       if (core || item.age > 4) {
         const dist = Math.sqrt(d2(item, dest))
@@ -560,6 +572,7 @@ export class Game {
           p.kind === 'ember' && e.boss >= 0 ? e.max * 0.05 : p.damage,
           false,
           p.kind === 'ember' ? 'burst' : 'area',
+          p.kind,
         )
         if (!e.alive || e.boss >= 0) continue
         if (p.kind === 'undertow') e.frozen = 0.95
@@ -572,7 +585,7 @@ export class Game {
     }
     this.pulses.sweep()
   }
-  damage(e: Enemy, n: number, crit = false, source: 'area' | 'shot' | 'contact' | 'burst' = 'area') {
+  damage(e: Enemy, n: number, crit = false, source: 'area' | 'shot' | 'contact' | 'burst' = 'area', weapon: Weapon = 'shot') {
     if (!e.alive || (e.submerged && source !== 'burst')) return
     if (source === 'contact' && e.kind === Kind.Veil) {
       e.revealed = 1.8
@@ -597,6 +610,8 @@ export class Game {
         if (n <= 0) return
       }
     }
+    const hit = this.weapons[weapon] ??= { damage: 0, kills: 0 }
+    hit.damage += Math.min(e.hp, n)
     e.hp -= n
     e.flash = 0.095
     if (n >= 4 && (crit || this.labels.items.length < 16))
@@ -610,6 +625,7 @@ export class Game {
     }
     e.alive = false
     this.kills++
+    hit.kills++
     if (e.affix || e.boss >= 0) {
       if (e.affix) this.elites++
       this.drop(e, 'chest', e.boss >= 0 ? 12 + Math.floor(this.wave / 5) * 2 : 4 + Math.floor(this.wave / 6))
@@ -632,10 +648,11 @@ export class Game {
     if (e.kind === Kind.Fuse && e.windup > 0 && source !== 'burst') {
       this.ripple(e.x, e.y, 55, GOLD)
       for (const other of this.enemies.items)
-        if (other.alive && d2(e, other) < 55 ** 2) this.damage(other, e.max * 0.75)
+        if (other.alive && d2(e, other) < 55 ** 2) this.damage(other, e.max * 0.75, false, 'area', 'fuse')
     }
     this.combo = this.comboTime > 0 ? this.combo + 1 : 1
-    this.comboTime = this.depth >= 8 ? 1.8 : 2.8
+    this.bestCombo = Math.max(this.bestCombo, this.combo)
+    this.comboTime = (this.depth >= 8 ? 1.8 : 2.8) + 0.2 * this.perm('signal')
     this.tide = Math.min(
       100,
       this.tide +
@@ -672,7 +689,7 @@ export class Game {
       this.emit(CX, CY, 12, CYAN)
       return
     }
-    n = Math.max(1, Math.round(n * (0.8 + this.latePressure * 0.39)))
+    n = Math.max(1, Math.round(n * (0.8 + this.latePressure * 0.39) * (1 - 0.04 * this.perm('ballast'))))
     this.hp = Math.max(0, this.hp - n)
     this.flash = 0.36
     this.shake = Math.max(this.shake, 0.32)
@@ -690,6 +707,7 @@ export class Game {
   burst() {
     if (this.phase !== 'battle' || this.tide < 100) return false
     this.tide = 0
+    this.bursts++
     this.burstFlash = 0.8
     this.burstMusic = 2.8
     this.finishShot('burst', CX, CY)
@@ -702,7 +720,7 @@ export class Game {
       if (p.enemy) p.alive = false
     })
     for (const e of this.enemies.items)
-      if (e.alive) this.damage(e, e.boss >= 0 ? e.max * (0.26 + 0.08 * this.lv('nova')) : e.hp + 1, false, 'burst')
+      if (e.alive) this.damage(e, e.boss >= 0 ? e.max * (0.26 + 0.08 * this.lv('nova') + 0.015 * this.perm('ignite')) : e.hp + 1, false, 'burst', this.lv('nova') ? 'nova' : 'burst')
     if (this.lv('ember')) {
       this.delayPulse('ember', CX, CY, 0.58, 45)
       this.delayPulse('ember', CX, CY, 1.16, 45)
@@ -920,8 +938,9 @@ export class Game {
     }
   }
   private onHit(e: Enemy, p: ReturnType<typeof shot>) {
-    const crit = this.rand() < 0.04 + this.lv('crit') * 0.1
-    this.damage(e, p.damage * (crit ? 2 : 1), crit, 'shot')
+    const crit = this.rand() < 0.04 + this.lv('crit') * 0.1 + this.perm('lens') * 0.02
+    const weapon = p.returning ? 'return' : p.hits.length > 1 ? 'pierce' : p.weapon
+    this.damage(e, p.damage * (crit ? 2 : 1), crit, 'shot', weapon)
     this.emit(p.x, p.y, 3, CYAN, 37)
     this.audio.play('hit')
     if (this.lv('blast')) {
@@ -929,7 +948,7 @@ export class Game {
       this.ripple(e.x, e.y, r, GOLD, 0.19)
       if (this.lv('quake')) this.delayPulse('quake', e.x, e.y, 0.32, p.damage * 0.8)
       for (const next of this.grid.near(e.x, e.y, r + 24, this.secondary))
-        if (next !== e && d2(e, next) < (r + next.r) ** 2) this.damage(next, p.damage * 0.36)
+        if (next !== e && d2(e, next) < (r + next.r) ** 2) this.damage(next, p.damage * 0.36, false, 'area', 'blast')
     }
     if (this.lv('arc') && (this.lv('storm') || this.rand() < 0.32)) {
       const visited = [e.id]
@@ -953,11 +972,11 @@ export class Game {
             .find(other => other !== found && other !== e && !other.submerged && d2(last, other) < reach ** 2)
           if (branch) {
             this.link(last, branch, GOLD)
-            this.damage(branch, p.damage)
+            this.damage(branch, p.damage, false, 'area', 'storm')
             visited.push(branch.id)
           }
         }
-        this.damage(found, p.damage * 0.74)
+        this.damage(found, p.damage * 0.74, false, 'area', this.lv('storm') ? 'storm' : 'arc')
         visited.push(found.id)
         last = found
       }
@@ -1012,6 +1031,7 @@ export class Game {
       for (const c of this.cores)
         if (d2(p, c) < (13 + this.lv('blade') * 2) ** 2) {
           p.alive = false
+          this.blocks++
           this.emit(p.x, p.y, 6, GOLD)
           this.tide = Math.min(100, this.tide + (this.keeper?.trait === 'conductor' ? 6.5 : 1.5))
           return
@@ -1047,9 +1067,9 @@ export class Game {
       for (const e of this.grid.near(c.x, c.y, 32 + this.lv('blade') * 3, this.targets)) {
         if (e.submerged || e.contact > 0 || d2(c, e) > (e.r + 8 + this.lv('blade') * 3) ** 2) continue
         e.contact = 0.36
-        this.damage(e, 5 + this.lv('blade') * 5, false, 'contact')
+        this.damage(e, 5 + this.lv('blade') * 5 + this.perm('edge') * 2, false, 'contact', this.lv('blade') ? 'blade' : 'contact')
         if (this.lv('razor')) {
-          for (let j = 0; j < 6; j++) this.fire(c.x, c.y, a + (j * TAU) / 6, 260, 16)
+          for (let j = 0; j < 6; j++) this.fire(c.x, c.y, a + (j * TAU) / 6, 260, 16, false, 0, 0, 'razor')
           this.ripple(c.x, c.y, 30, GOLD)
         }
         this.emit(e.x, e.y, 4, CYAN)
@@ -1062,6 +1082,7 @@ export class Game {
     })
   }
   private waveEnd() {
+    this.waves = this.wave
     for (const item of this.drops.items) this.collect(item)
     this.drops.sweep()
     if (this.passage && this.wave === FINAL_WAVE && this.defeatedBoss === this.weather?.sector.boss) {
@@ -1096,10 +1117,12 @@ export class Game {
     this.audio.play('upgrade')
   }
   private equip(id: string) {
+    this.discoveries.add((EVOLUTIONS.some(e => e.id === id) ? 'evo/' : 'card/') + id)
     this.levels[id] = this.lv(id) + 1
     if (id === 'hull') {
-      this.maxHp += 22
-      this.hp += 22
+      const reinforcement = 22 + this.perm('refit') * 4
+      this.maxHp += reinforcement
+      this.hp += reinforcement
     }
     if (id === 'repair') this.hp = Math.min(this.maxHp, this.hp + 9)
     if (id === 'shield') this.shield++
@@ -1109,6 +1132,7 @@ export class Game {
   choose(id: string) {
     if (this.phase !== 'upgrade' || !this.offers.some(c => c.id === id)) return false
     this.equip(id)
+    this.picks++
     this.audio.play('tap')
     this.startWave()
     const evolved = EVOLUTIONS.find(e => e.id === id)
@@ -1128,6 +1152,8 @@ export class Game {
       time: this.time,
       dailyKey: this.dailyKey,
       lootDust: this.lootDust,
+      combo: this.bestCombo, weapons: structuredClone(this.weapons), blocks: this.blocks, bursts: this.bursts,
+      waves: this.waves, picks: this.picks, chests: this.chests,
       elites: this.elites,
       dust:
         Math.floor(
@@ -1192,7 +1218,7 @@ export class Game {
       if (this.weather?.active('storm') && this.radius > SAFE_ORBIT) this.fireTime *= 2
       if (this.lv('echo') && this.volley % Math.max(2, 7 - this.lv('echo')) === 0) this.echoTime = 0.12
     }
-    if (this.echoTime >= 0 && (this.echoTime -= dt) < 0) this.salvo()
+    if (this.echoTime >= 0 && (this.echoTime -= dt) < 0) this.salvo(false, true)
     if (this.drones.length && (this.droneTime -= dt) <= 0) {
       this.salvo(true)
       this.droneTime = 0.68 / (1 + 0.12 * this.lv('tempo'))
@@ -1203,7 +1229,7 @@ export class Game {
       for (const c of this.cores) {
         this.ripple(c.x, c.y, r, CYAN)
         for (const e of this.grid.near(c.x, c.y, r + 22, this.targets))
-          if (d2(c, e) < (r + e.r) ** 2) this.damage(e, 5 + this.lv('wake') * 3)
+          if (d2(c, e) < (r + e.r) ** 2) this.damage(e, 5 + this.lv('wake') * 3, false, 'area', 'wake')
       }
       if (this.lv('undertow')) this.delayPulse('undertow', CX, CY, 0.4, 24)
       this.wakeTime = 2.15

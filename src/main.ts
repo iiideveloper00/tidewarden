@@ -1,10 +1,14 @@
 import './style.css'
 import './atlas.css'
+import './journal.css'
+import { bindConstellation, constellationMarkup } from './constellation'
+import { ARCHIVE_SIZE, archiveMarkup, bookEntry, bookMarkup, damageChart, drawEngraving, type ArchiveTab, type BookTab } from './logbook'
+import { claim, renew, MEDALS, settleJournal, unlockMedals, type Medal, type Period } from './journal'
 import { KEEPERS, SECTORS, FINAL_WAVE, depthLimit, keeperOpen, nextSector, sectorOpen, type Passage } from './campaign'
 import { crewMarkup, depthsMarkup, keeperArt, mapMarkup, routeDetails } from './atlas'
 import { paintArt, paintChart } from './atlas-art'
-import { CARDS, CORES, EVOLUTIONS, cardName, dateKey, daily, FAMILIES, persist, RARITIES, readSave, TALENTS } from './data'
-import { AFFIXES, bossAt, CAPTAINS, Kind, ROTATION, SPECIES } from './encounters'
+import { CARDS, CORES, EVOLUTIONS, cardName, dateKey, daily, FAMILIES, persist, RARITIES, readSave, SAVE_KEY, TALENTS } from './data'
+import { bossAt, CAPTAINS } from './encounters'
 import { Soundscape } from './audio'
 import { Game, type Result, type Voyage } from './game'
 import { icon, logo } from './icons'
@@ -27,7 +31,9 @@ const controlTips = {
   offset: '光核瞄向指尖上方約一個指節，往內或往外拖曳可調整軌道。',
   direct: '光核瞄向你按住的位置，往內或往外拖曳可調整軌道。',
 }
-let stored = persist(save)
+let stored = true
+let bookTab: BookTab = 'missions', bookPeriod: Period = 'day', medalGroup = '全部'
+let starChart: ReturnType<typeof bindConstellation> | undefined
 let game: Game | undefined, paint: Renderer | undefined, result: Result | undefined
 let mode: Voyage = 'standard',
   page = '',
@@ -47,14 +53,35 @@ const root = $('#app')
 root.innerHTML = `<header class="topbar"><div class="top-inner"><div class="identity">${logo}<strong>TIDEWARDEN</strong><span class="identity-divider"></span><span class="terminal-title">守夜終端</span></div>
 <div class="tools"><div class="wallet">${icon('gem', 17)}<b data-dust></b><span>星塵</span></div><i></i><button class="iconbtn" data-action="mute" aria-label="靜音"></button><button class="iconbtn" data-action="settings" aria-label="設定">${icon('settings', 19)}</button></div></div></header>
 <main id="deck"></main><section id="battle" hidden aria-label="燈塔防線"></section>
-<dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog><div id="toast" role="status"></div>`
+<dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog><div id="toast" role="status"></div><div id="medal-toast" role="status" aria-live="polite"></div>`
 const deck = $('#deck'),
   battle = $('#battle'),
   dialog = $<HTMLDialogElement>('#dialog'),
   body = $('#dialog-body')
-function write() {
-  stored = persist(save)
-  refreshTools()
+// Reload under the origin lock so simultaneous voyages and claims share one wallet.
+async function editProfile<T>(change: () => T) {
+  const edit = () => {
+    if (stored) Object.assign(save, readSave())
+    const value = change()
+    const medals = unlockMedals(save)
+    stored = persist(save)
+    refreshTools()
+    announceMedals(medals)
+    return value
+  }
+  return navigator.locks ? navigator.locks.request(SAVE_KEY, edit) : edit()
+}
+const comboMedals = MEDALS.filter(m => m.metric === 'combo')
+function catalog(g: Game) {
+  const newCombo = g.bestCombo > save.journal.combo && comboMedals.some(m =>
+    m.goal <= g.bestCombo && m.goal > save.journal.combo)
+  if (!g.discoveries.size && !newCombo) return
+  const fresh = [...g.discoveries].filter(id => !save.journal.seen.includes(id))
+  g.discoveries.clear()
+  if (fresh.length || newCombo) return editProfile(() => {
+    if (newCombo) save.journal.combo = Math.max(save.journal.combo,g.bestCombo)
+    for (const id of fresh) if (!save.journal.seen.includes(id)) save.journal.seen.push(id)
+  })
 }
 function refreshTools() {
   document.querySelectorAll('[data-dust]').forEach((el) => (el.textContent = format(save.dust)))
@@ -75,6 +102,7 @@ function home() {
   battle.hidden = true
   document.body.classList.remove('playing')
   const day = daily()
+  renew(save.journal)
   activeDay = day.key
   deck.innerHTML = `<div class="deck-wrap">
     <section class="hero" aria-label="星潮守夜人"><div class="hero-art"></div><div class="hero-glass"></div><i class="corner corner-a"></i><i class="corner corner-b"></i>
@@ -86,12 +114,12 @@ function home() {
       <div class="location"><i></i> 漂流燈塔 <span>/ DRIFT BEACON</span></div>
     </section>
     <section class="record" aria-label="守夜紀錄">${stat('wave', '最高波次', pad(save.best))}${stat('aim', '累計擊破', format(save.kills).padStart(2, '0'))}${stat('flag', '守夜次數', pad(save.runs))}</section>
-    <section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><span>PREPARATION DECK</span><div class="rule"></div></div>
+    ${bookEntry(save)}<section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><span>PREPARATION DECK</span><div class="rule"></div></div>
       <button class="deck-crew" data-action="keepers">${keeperArt(save.campaign.keeper)}<span>守夜人名冊</span><small>現任 · ${KEEPERS[save.campaign.keeper].name}</small>${icon('chevron',16)}</button>
       <div class="module-grid">${moduleCard('daily', 'DAILY CHALLENGE', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', 'TALENT TREE', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', 'CORE HANGAR', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
-    </section><button class="archive-entry" data-action="archive"><canvas aria-hidden="true" data-tile="boss4" width="76" height="76"></canvas><span><strong>暗潮圖鑑</strong><em>暗潮生態、首領航跡與武器進化</em></span>${icon('chevron',18)}</button>
+    </section><button class="archive-entry" data-action="archive"><i class="entry-folio">${icon('archive',30)}</i><span><strong>暗潮圖鑑</strong><em>已登錄 ${save.journal.seen.length}／${ARCHIVE_SIZE} · 觀測與裝配筆記</em></span>${icon('chevron',18)}</button>
     <button class="deck-guide" data-action="guide">${icon('book',16)}操作指南</button>
-    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.3</span></footer>
+    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.4</span></footer>
   </div>`
   refreshTools()
   drawTiles(deck)
@@ -128,69 +156,38 @@ function drawTiles(parent: HTMLElement) {
     sprites.draw(tile.getContext('2d')!, tile.dataset.tile!, tile.width / 2, tile.height / 2, tile.width * 0.92)
   }
 }
-type ArchiveTab = 'tides' | 'bosses' | 'evolutions'
 function archive(tab: ArchiveTab = 'tides') {
-  const portrait = (art: string) =>
-    `<canvas aria-hidden="true" data-tile="${art}" width="72" height="72"></canvas>`
-  let entries: string
-  if (tab === 'tides') {
-    entries = [...SPECIES.slice(Kind.Brood), ...SPECIES.slice(0, Kind.Brood)]
-      .map(
-        s =>
-          `<article class="archive-specimen">${portrait(s.art)}<div><small>第 ${pad(s.wave)} 波起 · ${s.trait}</small><h3>${s.name}</h3><p>${s.tip}</p></div></article>`,
-      )
-      .join('')
-    entries +=
-      '<h3 class="folio-heading">菁英詞綴</h3>' +
-      Object.values(AFFIXES)
-        .map(a => `<p class="affix-note"><b style="color:${a.color}">◆ ${a.name}</b>${a.tip}</p>`)
-        .join('')
-  } else if (tab === 'bosses') {
-    entries = ROTATION.map((id, i) => {
-      const b = CAPTAINS[id]
-      return `<article class="archive-specimen" style="--ink:${b.color}">${portrait('boss' + id)}<div><small>第 ${pad((i + 1) * 5)} 波 · ${b.entry}</small><h3>${b.name}</h3><p class="stage-list">${b.stages.join(' › ')}</p><p>${b.tip}</p></div></article>`
-    }).join('')
-  } else {
-    entries = EVOLUTIONS.map(e => {
-      const owned = game?.lv(e.id)
-      const base = Math.min(5, game?.lv(e.base) ?? 0),
-        support = !!game?.lv(e.partner)
-      return `<article class="archive-recipe"><div class="recipe-head">${icon(e.icon, 22)}<h3>${e.name}</h3><small>${owned ? '已進化' : base === 5 && support ? '可進化' : FAMILIES[e.family]}</small></div><p>${e.desc}</p><div class="ingredients"><span>${cardName(e.base)} <b>${game ? base + '/' : ''}5 級</b></span><span>${cardName(e.partner)} <b>${game ? (support ? '已裝配' : '缺少') : '1 級'}</b></span></div></article>`
-    }).join('')
-  }
-  const intro = {
-    tides: '第四波起，帶詞綴的菁英會掉寶箱。靠近即可取得補給，清場時燈塔也會回收剩餘掉落物。',
-    bosses: '無盡與每日每五波遇上一隻首領，第四十波後重新輪替。戰役的第五波由所選星域的首領鎮守。血條刻度標出變招時機。',
-    evolutions: '主武器達五級、搭配裝備達一級，下一次選卡就會出現金色進化卡。',
-  }
-  modal(
-    'archive',
-    '守夜觀測誌',
-    '暗潮圖鑑',
-    `<nav class="archive-tabs" aria-label="圖鑑分類">${(
-      [
-        ['tides', '暗潮'],
-        ['bosses', '首領'],
-        ['evolutions', '進化'],
-      ] as const
-    )
-      .map(
-        ([key, name]) =>
-          `<button data-action="archive-tab" data-id="${key}" aria-pressed="${key === tab}">${name}</button>`,
-      )
-      .join('')}</nav><p class="folio-intro">${intro[tab]}</p><div class="folio">${entries}</div>`,
-  )
+  modal('archive', '守夜觀測誌 · 已登錄 ' + save.journal.seen.length + '／' + ARCHIVE_SIZE, '暗潮圖鑑', archiveMarkup(save,tab))
   drawTiles(body)
+}
+function recipesPanel() {
+  const g = game
+  if (!g) return
+  const recipes = EVOLUTIONS.filter(e => g.lv(e.base) || g.lv(e.partner))
+  modal('recipes','本局裝配','進化線索', '<p class="folio-intro">主武器五級、搭配一級即可在清場後選取進化。</p><div class="folio">'+(recipes.map(e => {
+    const known = save.journal.seen.includes('evo/'+e.id)
+    return `<article class="archive-recipe"><div class="recipe-head">${icon(e.icon)}<h3>${known ? e.name : '待辨識進化'}</h3><small>${g.lv(e.id) ? '已進化' : '配方'}</small></div><div class="ingredients"><span>${cardName(e.base)} <b>${Math.min(5,g.lv(e.base))}/5</b></span><span>${cardName(e.partner)} <b>${Math.min(1,g.lv(e.partner))}/1</b></span></div></article>`
+  }).join('') || '<p class="muted">裝配第一張主武器或搭配裝備後，這裡會出現線索。</p>')+'</div>')
+}
+function book(tab = bookTab) {
+  bookTab = tab
+  renew(save.journal)
+  modal('book','漂流燈塔 · 守夜手帳', {missions:'港務委託',medals:'成就勳章',career:'生涯統計'}[tab],bookMarkup(save,tab,bookPeriod,medalGroup))
+  drawEngraving(body)
 }
 function modal(name: string, eyebrow: string, title: string, content: string, close = true) {
   page = name
-  dialog.className = name === 'map' ? 'atlas-screen' : name === 'depths' ? 'depth-screen' : ''
+  starChart = undefined
+  dialog.className = name === 'map' ? 'atlas-screen' : name === 'depths' ? 'depth-screen' : ['book','talents','archive'].includes(name) ? 'log-screen ' + name + '-screen' : name === 'result' ? 'report-screen' : ''
   body.innerHTML = `<div class="modal-head"><div><span class="micro">${eyebrow}</span><h2 id="dialog-title">${title}</h2></div>${close ? `<button class="iconbtn" data-action="back" aria-label="返回">${icon('close', 18)}</button>` : ''}</div>${content}`
   if (!dialog.open) dialog.showModal()
+  if ($('#medal-toast').parentElement !== dialog) dialog.append($('#medal-toast'), $('#toast'))
   dialog.scrollTop = 0
 }
 function shut() {
   page = ''
+  starChart = undefined
+  if ($('#medal-toast').parentElement !== root) root.append($('#medal-toast'), $('#toast'))
   if (dialog.open) dialog.close()
 }
 let toastId = 0
@@ -200,6 +197,27 @@ function toast(msg: string) {
   el.classList.add('shown')
   clearTimeout(toastId)
   toastId = window.setTimeout(() => el.classList.remove('shown'), 2300)
+}
+const medalQueue: Medal[][] = []
+let ringing = false
+let voyageMedals: Medal[] = []
+function announceMedals(medals: Medal[]) {
+  if (!medals.length) return
+  if (game) voyageMedals.push(...medals)
+  if (medals.length <= 3) medalQueue.push(...medals.map(m=>[m]))
+  else medalQueue.push(medals)
+  if (!ringing) nextMedal()
+}
+function nextMedal() {
+  const group = medalQueue.shift()
+  ringing = !!group
+  if (!group) return
+  const medal = group.find(m=>m.skin) ?? group[0]
+  const el = $('#medal-toast')
+  el.innerHTML = `<i class="seal">${icon(medal.icon,24)}</i><div><small>成就解鎖${group.length>1 ? ' · 共 '+group.length+' 枚' : ''}</small><strong>${medal.title}</strong><span>${medal.skin ? CORES[medal.skin].name+'光核 · ' : ''}星塵 ＋${group.reduce((n,m)=>n+m.dust,0)}</span></div><b class="medal-flare" aria-hidden="true">✦<i></i><i></i><i></i></b>`
+  el.className = 'ringing' + (save.intensity===0 ? ' still' : '')
+  sound.play('medal')
+  window.setTimeout(()=>{el.className='';window.setTimeout(nextMedal,200)},3100)
 }
 function guide() {
   const rows = [
@@ -233,21 +251,8 @@ function dailyPanel() {
   )
 }
 function talents() {
-  modal(
-    'talents',
-    'TALENT TREE',
-    '天賦星圖',
-    `<div class="panel-line"><span>永久強化 · 戰役與無盡生效</span><b class="currency">${icon('gem', 15)} ${format(save.dust)}</b></div>
-    <div class="talent-grid">${TALENTS.map((t) => {
-      const lv = save.talents[t.id] || 0,
-        locked = t.parent && !save.talents[t.parent],
-        cost = t.cost * (lv + 1)
-      const need = TALENTS.find((x) => x.id === t.parent)?.name
-      return `<button class="node ${locked ? 'locked' : ''}" data-action="buy-talent" data-id="${t.id}" ${locked || lv >= 5 || cost > save.dust ? 'disabled' : ''}>
-        <span class="node-top">${icon(t.icon, 20)}<small>${lv} / 5</small></span><strong>${t.name}</strong><span>${t.desc}</span>
-        <b>${locked ? '先解鎖' + need : lv === 5 ? '已達上限' : icon('gem', 13) + ' ' + cost + ' 星塵'}</b></button>`
-    }).join('')}</div>`,
-  )
+  modal('talents','戰役與無盡守夜 · '+Object.values(save.talents).filter(Boolean).length+'／'+TALENTS.length+' 星點','天賦星圖',constellationMarkup(save))
+  starChart = bindConstellation(body,save)
 }
 function corePanel() {
   const current = CORES[selectedCore],
@@ -259,7 +264,7 @@ function corePanel() {
     `<div class="core-preview" style="--glow:${current.color}"><div class="orbit-line"></div><canvas class="core-display" width="160" height="160"></canvas></div>
     <div class="skin-heading"><div><small>CORE / ${pad(selectedCore + 1)}</small><h3>${current.name}</h3></div><b class="currency">${icon('gem', 15)} ${save.dust}</b></div><p class="muted">${current.desc}</p>
     <div class="skin-tabs">${CORES.map((s, i) => `<button data-action="pick-core" data-id="${i}" class="${i === selectedCore ? 'selected' : ''}" style="--glow:${s.color}">${icon('crystal', 19)}${s.name}</button>`).join('')}</div>
-    <button class="primary wide" data-action="equip" ${selectedCore === save.skin || (!owned && save.dust < current.cost) ? 'disabled' : ''}>${icon(owned ? 'check' : 'gem', 16)}${selectedCore === save.skin ? '已裝配' : owned ? '裝配光核' : '以 ' + current.cost + ' 星塵解鎖'}${!owned && save.dust < current.cost ? ' · 星塵不足' : ''}</button>`,
+    <button class="primary wide" data-action="equip" ${selectedCore === save.skin || (!owned && (current.medal || save.dust < current.cost)) ? 'disabled' : ''}>${icon(owned ? 'check' : 'gem', 16)}${selectedCore === save.skin ? '已裝配' : owned ? '裝配光核' : current.medal ? '成就限定 · ' + current.medal : '以 ' + current.cost + ' 星塵解鎖'}${!owned && save.dust < current.cost ? ' · 星塵不足' : ''}</button>`,
   )
   const c = $<HTMLCanvasElement>('.core-display').getContext('2d')!
   sprites.draw(c, 'core' + selectedCore, 80, 80, 112)
@@ -328,7 +333,7 @@ function upgrades() {
     false,
   )
 }
-function finish(retired = false) {
+async function finish(retired = false) {
   if (!game || evaluated) return
   evaluated = true
   resetTouch()
@@ -337,38 +342,44 @@ function finish(retired = false) {
   result = game.result()
   const r = result
   const won = game.phase === 'victory' && !retired
-  const log = save.campaign
-  const previousDepth = depthLimit(log)
-  const crewBefore = KEEPERS.map((_, i) => keeperOpen(log, save.kills, i))
+  const voyage = game
   const notices: string[] = []
-  if (game.passage && won) {
-    const { sector, depth } = game.passage
-    const first = log.clears[sector] < 0
-    log.clears[sector] = Math.max(log.clears[sector], depth)
-    if (first) notices.push(SECTORS[sector + 1] ? '新航線開放 · ' + SECTORS[sector + 1].name : '五個星域全線通航')
-    if (depthLimit(log) > previousDepth) notices.push('深潮 ' + depthLimit(log) + ' 已開放')
-  }
-  save.dust += r.dust
-  save.kills += r.kills
-  KEEPERS.forEach((k,i) => {
-    if (!crewBefore[i] && keeperOpen(log, save.kills, i)) notices.push('守夜人加入 · ' + k.name)
+  await catalog(voyage)
+  await editProfile(() => {
+    const log = save.campaign
+    const previousDepth = depthLimit(log)
+    const crewBefore = KEEPERS.map((_, i) => keeperOpen(log, save.kills, i))
+    if (voyage.passage && won) {
+      const { sector, depth } = voyage.passage
+      const first = log.clears[sector] < 0
+      log.clears[sector] = Math.max(log.clears[sector], depth)
+      if (first) notices.push(SECTORS[sector + 1] ? '新航線開放 · ' + SECTORS[sector + 1].name : '五個星域全線通航')
+      if (depthLimit(log) > previousDepth) notices.push('深潮 ' + depthLimit(log) + ' 已開放')
+    }
+    save.dust += r.dust
+    save.kills += r.kills
+    KEEPERS.forEach((k,i) => {
+      if (!crewBefore[i] && keeperOpen(log, save.kills, i)) notices.push('守夜人加入 · ' + k.name)
+    })
+    save.runs++
+    save.best = Math.max(save.best, r.wave)
+    if (r.dailyKey && r.dailyKey >= save.dailyKey) {
+      if (save.dailyKey !== r.dailyKey) save.dailyBest = 0
+      save.dailyKey = r.dailyKey
+      save.dailyBest = Math.max(save.dailyBest, r.wave)
+    }
+    settleJournal(save.journal,r,voyage.weather?.sector.name ?? (r.dailyKey ? '每日挑戰' : '無盡守夜'))
   })
-  save.runs++
-  save.best = Math.max(save.best, r.wave)
-  if (r.dailyKey) {
-    if (save.dailyKey !== r.dailyKey) save.dailyBest = 0
-    save.dailyKey = r.dailyKey
-    save.dailyBest = Math.max(save.dailyBest, r.wave)
-  }
-  write()
   sound.setScene('pause')
   modal(
     'result',
     game.passage ? game.weather!.sector.name + '　／　深潮 ' + game.depth : '守夜航行紀錄',
     won ? '星域通航' : retired ? '守夜返航' : '守夜結算',
     `${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
-    <div class="reward">${icon('gem', 32)}<div><small>本局取得星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
+    <div class="reward">${icon('gem', 32)}<div><small>本局航行星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
     <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
+    <div class="report-chips"><span>最高連擊 <b>×${r.combo}</b></span><span>爆發 <b>${r.bursts}</b></span><span>攔彈 <b>${r.blocks}</b></span></div>${damageChart(r.weapons,'本局武器傷害')}
+    ${voyageMedals.length ? '<details class="awards-report"><summary>'+icon('star',17)+' 本航次獲得 '+voyageMedals.length+' 枚勳章<span>＋'+voyageMedals.reduce((sum,m)=>sum+m.dust,0)+' 星塵</span></summary>'+voyageMedals.map(m=>'<p>'+icon(m.icon,16)+m.title+'<b>'+(m.skin ? CORES[m.skin].name+'光核 · ' : '')+'＋'+m.dust+'</b></p>').join('')+'</details>' : ''}
     <div class="result-actions"><button class="secondary" data-action="home">返回甲板</button>${game.passage ? '<button class="primary" data-action="result-map">' + icon('branch',16) + '返回星圖</button>' : '<button class="primary" data-action="again">' + icon('play',15) + '再次守夜</button>'}</div>`,
     false,
   )
@@ -376,7 +387,7 @@ function finish(retired = false) {
 function back() {
   if (page === 'keepers') { closeCrew(); return }
   if (page === 'depths') { mapPanel(); return }
-  if (page === 'archive' && game?.phase === 'upgrade') {
+  if ((page === 'archive' || page === 'recipes') && game?.phase === 'upgrade') {
     upgrades()
     return
   }
@@ -390,6 +401,7 @@ function back() {
     return
   }
   shut()
+  if (!game) home()
 }
 function resume() {
   if (!game || game.phase !== 'battle') return
@@ -418,6 +430,7 @@ function leave() {
 function hud(force = false) {
   const g = game
   if (!g) return
+  void catalog(g)
   const key = [
     g.wave,
     g.kills,
@@ -480,7 +493,7 @@ function loop(t: number) {
     }
     if (game.phase === 'over' || game.phase === 'victory') {
       hud(true)
-      finish()
+      void finish()
       return
     }
   }
@@ -599,6 +612,7 @@ function start(m: Voyage) {
   evaluated = false
   lastHud = ''
   lastTap = 0
+  voyageMedals = []
   game = new Game(save, sound, m)
   deck.hidden = true
   battle.hidden = false
@@ -656,8 +670,8 @@ document.addEventListener('click', async (e) => {
       break
     case 'equip-keeper':
       if (keeperOpen(save.campaign, save.kills, previewKeeper)) {
-        save.campaign.keeper = previewKeeper
-        write()
+        const selected = previewKeeper
+        await editProfile(()=>{ if (keeperOpen(save.campaign,save.kills,selected)) save.campaign.keeper = selected })
         home()
         if (crewFromMap) mapPanel()
         else shut()
@@ -696,13 +710,31 @@ document.addEventListener('click', async (e) => {
       guide()
       break
     case 'archive':
+      if (game) await catalog(game)
       archive()
       break
     case 'recipes':
-      archive('evolutions')
+      recipesPanel()
       break
     case 'archive-tab':
       archive(id as ArchiveTab)
+      break
+    case 'book':
+      book(id as BookTab)
+      break
+    case 'period':
+      bookPeriod = id as Period
+      book('missions')
+      break
+    case 'claim': {
+      const reward = await editProfile(()=>claim(save,btn.dataset.period as Period,btn.dataset.key!,id))
+      book('missions')
+      toast(reward ? '已領取 '+reward+' 星塵' : '委託狀態已更新')
+      break
+    }
+    case 'medal-group':
+      medalGroup = id
+      book('medals')
       break
     case 'talents':
       talents()
@@ -716,31 +748,38 @@ document.addEventListener('click', async (e) => {
       corePanel()
       break
     case 'equip': {
-      const s = CORES[selectedCore]
-      if (!save.skins.includes(selectedCore)) {
-        if (save.dust < s.cost) return
-        save.dust -= s.cost
-        save.skins.push(selectedCore)
-      }
-      save.skin = selectedCore
-      write()
+      const selected = selectedCore
+      const equipped = await editProfile(()=>{
+        const s = CORES[selected]
+        if (!save.skins.includes(selected)) {
+          if (s.medal || save.dust < s.cost) return false
+          save.dust -= s.cost
+          save.skins.push(selected)
+        }
+        save.skin = selected
+        return true
+      })
+      if (!equipped) { corePanel(); return }
       corePanel()
       sound.play('upgrade')
-      toast('已裝配' + s.name + '光核')
+      toast('已裝配' + CORES[selected].name + '光核')
       break
     }
     case 'buy-talent': {
       const t = TALENTS.find((x) => x.id === id)
       if (!t) return
-      const lv = save.talents[id] || 0,
-        cost = t.cost * (lv + 1)
-      if (lv >= 5 || save.dust < cost || (t.parent && !save.talents[t.parent])) return
-      save.dust -= cost
-      save.talents[id] = lv + 1
-      write()
-      talents()
+      const level = await editProfile(()=>{
+        const lv = save.talents[id] || 0, cost = t.cost * (lv + 1)
+        if (lv >= 5 || save.dust < cost || (t.parent && !save.talents[t.parent])) return 0
+        save.dust -= cost
+        return save.talents[id] = lv + 1
+      })
+      starChart?.refresh()
+      const subtitle = body.querySelector('.modal-head .micro')
+      if (subtitle) subtitle.textContent = '戰役與無盡守夜 · '+Object.values(save.talents).filter(Boolean).length+'／'+TALENTS.length+' 星點'
+      if (!level) return
       sound.play('upgrade')
-      toast(t.name + '提升至 ' + (lv + 1) + ' 級')
+      toast(t.name + '提升至 ' + level + ' 級')
       break
     }
     case 'settings':
@@ -748,9 +787,8 @@ document.addEventListener('click', async (e) => {
       settings()
       break
     case 'mute':
-      save.muted = !save.muted
+      await editProfile(()=>{ save.muted = !save.muted })
       sound.setMuted(save.muted)
-      write()
       break
     case 'fullscreen':
       try {
@@ -776,7 +814,7 @@ document.addEventListener('click', async (e) => {
       resume()
       break
     case 'retire':
-      finish(true)
+      await finish(true)
       break
     case 'burst':
       game?.burst()
@@ -792,30 +830,30 @@ document.addEventListener('click', async (e) => {
       break
   }
 })
-document.addEventListener('input', (e) => {
+document.addEventListener('input', async (e) => {
   const el = e.target as HTMLInputElement,
     key = el.dataset.setting
   if (key === 'volume' || key === 'intensity') {
-    save[key] = Number(el.value) / 100
+    const value = Number(el.value) / 100
+    await editProfile(()=>{ save[key] = value })
     if (key === 'volume') sound.setVolume(save.volume)
     $('output', el.parentElement!).textContent = el.value + '%'
-    write()
   }
   if (key === 'muted' || key === 'shake' || key === 'effects' || key === 'haptics') {
-    save[key] = el.checked
+    const value = el.checked
+    await editProfile(()=>{ save[key] = value })
     if (key === 'muted') sound.setMuted(save.muted)
     if (key === 'haptics' && !save.haptics) game?.haptics.cancel()
-    write()
   }
   if (key === 'control' && (el.value === 'relative' || el.value === 'direct' || el.value === 'offset')) {
-    save.control = el.value
+    const value = el.value
+    await editProfile(()=>{ save.control = value })
     $('#control-tip').textContent = controlTips[save.control]
-    write()
   }
   if (key === 'hand' && (el.value === 'left' || el.value === 'right')) {
-    save.hand = el.value
+    const value = el.value
+    await editProfile(()=>{ save.hand = value })
     battle.dataset.hand = save.hand
-    write()
   }
 })
 dialog.addEventListener('cancel', (e) => {
@@ -851,15 +889,30 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && !game && activeDay !== dateKey()) {
     home()
     if (page === 'daily') dailyPanel()
+    if (page === 'book') book()
   }
 })
 window.setInterval(() => {
   if (!game && activeDay !== dateKey()) {
     home()
     if (page === 'daily') dailyPanel()
+    if (page === 'book') book()
   }
 }, 30000)
+window.addEventListener('resize',()=>starChart?.resize())
+window.addEventListener('storage',e=>{
+  if (e.key !== SAVE_KEY || !e.newValue) return
+  Object.assign(save,readSave())
+  sound.setMuted(save.muted)
+  sound.setVolume(save.volume)
+  refreshTools()
+  if (!game) home()
+  if (page==='book') book()
+  if (page==='cores') corePanel()
+  starChart?.refresh()
+})
 home()
+void editProfile(()=>renew(save.journal)).then(()=>{ if (!game && !dialog.open) home() })
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   const cacheOffline = () => {
     void navigator.serviceWorker.register('/sw.js').catch(() => toast('瀏覽器未能儲存離線版本'))

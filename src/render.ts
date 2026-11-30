@@ -89,6 +89,8 @@ export class Renderer {
     glowSprite(255, 184, 83),
     glowSprite(190, 119, 255),
     glowSprite(255, 110, 150),
+    glowSprite(255, 215, 117),
+    glowSprite(157, 181, 255),
   ]
   private trail = Array.from({ length: 22 }, () => ({ x: CX, y: CY, nx: 0, ny: 0 }))
   private trailHead = 0
