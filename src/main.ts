@@ -1,0 +1,579 @@
+import './style.css'
+import { BOSSES, CARDS, CORES, dateKey, daily, FAMILIES, persist, readSave, TALENTS } from './data'
+import { Soundscape } from './audio'
+import { Game, type Result } from './game'
+import { icon, logo } from './icons'
+import { Renderer } from './render'
+import { Sprites } from './sprites'
+
+const $ = <T extends Element = HTMLElement>(s: string, parent: ParentNode = document) =>
+  parent.querySelector<T>(s)!
+const save = readSave(),
+  sound = new Soundscape(),
+  sprites = new Sprites()
+sound.setMuted(save.muted)
+sound.setVolume(save.volume)
+const pad = (n: number) => String(n).padStart(2, '0')
+const clock = (n: number) => Math.floor(n / 60) + ':' + pad(Math.floor(n) % 60)
+const format = (n: number) => n.toLocaleString('zh-TW')
+let stored = persist(save)
+let game: Game | undefined, paint: Renderer | undefined, result: Result | undefined
+let mode: 'standard' | 'daily' = 'standard',
+  page = '',
+  paused = false,
+  evaluated = false,
+  frameId = 0
+let selectedCore = save.skin,
+  prevTime = 0,
+  accumulator = 0,
+  hudTick = 0,
+  lastHud = ''
+let activeDay = dateKey()
+const root = $('#app')
+root.innerHTML = `<header class="topbar"><div class="top-inner"><div class="identity">${logo}<strong>TIDEWARDEN</strong><span class="identity-divider"></span><span class="terminal-title">守夜終端</span></div>
+<div class="tools"><div class="wallet">${icon('gem', 17)}<b data-dust></b><span>星塵</span></div><i></i><button class="iconbtn" data-action="mute" aria-label="靜音"></button><button class="iconbtn" data-action="settings" aria-label="設定">${icon('settings', 19)}</button></div></div></header>
+<main id="deck"></main><section id="battle" hidden aria-label="燈塔防線"></section>
+<dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog><div id="toast" role="status"></div>`
+const deck = $('#deck'),
+  battle = $('#battle'),
+  dialog = $<HTMLDialogElement>('#dialog'),
+  body = $('#dialog-body')
+function write() {
+  stored = persist(save)
+  refreshTools()
+}
+function refreshTools() {
+  document.querySelectorAll('[data-dust]').forEach((el) => (el.textContent = format(save.dust)))
+  const mute = $('[data-action="mute"]')
+  mute.innerHTML = icon(save.muted ? 'mute' : 'sound', 19)
+  mute.setAttribute('aria-label', save.muted ? '開啟聲音' : '靜音')
+  mute.setAttribute('aria-pressed', String(save.muted))
+  mute.title = save.muted ? '開啟聲音' : '靜音'
+}
+function stat(ic: string, label: string, value: string) {
+  return `<div class="stat"><div class="stat-icon">${icon(ic, 22)}</div><div><span>${label}</span><strong>${value}</strong></div></div>`
+}
+function moduleCard(kind: string, en: string, title: string, desc: string, action: string) {
+  return `<button class="module ${kind}" data-action="${action}"><div class="card-art"></div><span class="module-copy"><small>${en}</small><strong>${title}</strong><span>${desc}</span></span></button>`
+}
+function home() {
+  deck.hidden = false
+  battle.hidden = true
+  document.body.classList.remove('playing')
+  const day = daily()
+  activeDay = day.key
+  deck.innerHTML = `<div class="deck-wrap">
+    <section class="hero" aria-label="星潮守夜人"><div class="hero-art"></div><div class="hero-glass"></div><i class="corner corner-a"></i><i class="corner corner-b"></i>
+      <div class="hero-copy"><div class="genre"><span class="signal"><i></i><i></i><i></i></span> ROGUELITE <b>/</b> 星域防衛</div>
+        <h1>星潮守夜人</h1><div class="wordmark">TIDEWARDEN</div>
+        <p>暗潮將至，孤燈未熄。<br>駕馭光核，守住星海中的最後一道防線。</p>
+        <div class="hero-actions"><button class="primary" data-action="start">${icon('play', 19)}開始守夜</button><button class="secondary" data-action="guide">${icon('book', 18)}操作指南</button></div>
+      </div>
+      <div class="location"><i></i> 漂流燈塔 <span>/ DRIFT BEACON</span></div>
+    </section>
+    <section class="record" aria-label="守夜紀錄">${stat('wave', '最高波次', pad(save.best))}${stat('aim', '累計擊破', format(save.kills).padStart(2, '0'))}${stat('flag', '守夜次數', pad(save.runs))}</section>
+    <section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><span>PREPARATION DECK</span><div class="rule"></div></div>
+      <div class="module-grid">${moduleCard('daily', 'DAILY CHALLENGE', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', 'TALENT TREE', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', 'CORE HANGAR', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
+    </section><footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.0</span></footer>
+  </div>`
+  refreshTools()
+}
+function modal(name: string, eyebrow: string, title: string, content: string, close = true) {
+  page = name
+  body.innerHTML = `<div class="modal-head"><div><span class="micro">${eyebrow}</span><h2 id="dialog-title">${title}</h2></div>${close ? `<button class="iconbtn" data-action="back" aria-label="返回">${icon('close', 18)}</button>` : ''}</div>${content}`
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
+}
+function shut() {
+  page = ''
+  if (dialog.open) dialog.close()
+}
+let toastId = 0
+function toast(msg: string) {
+  const el = $('#toast')
+  el.textContent = msg
+  el.classList.add('shown')
+  clearTimeout(toastId)
+  toastId = window.setTimeout(() => el.classList.remove('shown'), 2300)
+}
+function guide() {
+  const rows = [
+    [
+      'hand',
+      '拖曳光核',
+      '在戰場任意位置按住並拖曳，光核會沿手指方向繞塔移動。往內或往外拖，可改變軌道半徑。',
+    ],
+    ['aim', '攔截暗潮', '光核自動瞄準最近的敵人。貼近暗潮可造成撞擊傷害；移到敵彈前方可將它攔下。'],
+    ['bolt', '雙擊釋放星潮', '連續擊破會加速蓄潮。潮汐蓄滿時雙擊戰場，或按下潮汐計量條，釋放全場衝擊。'],
+    [
+      'layers',
+      '每波選擇升級',
+      '每波結束可從三張卡中選一張。同類可疊加，不同系統可組合。每五波將遭遇一隻首領。',
+    ],
+  ]
+  modal(
+    'guide',
+    'FIELD MANUAL',
+    '操作指南',
+    `<div class="guide-list">${rows.map(([ic, t, d]) => `<div>${icon(ic, 24)}<article><h3>${t}</h3><p>${d}</p></article></div>`).join('')}</div><button class="primary wide" data-action="${game ? 'back' : 'start'}">${icon(game ? 'check' : 'play', 16)}${game ? '回到暫停選單' : '開始守夜'}</button>`,
+  )
+}
+function dailyPanel() {
+  const day = daily()
+  modal(
+    'daily',
+    'DAILY CHALLENGE',
+    '每日挑戰',
+    `<div class="feature-banner daily"><img src="/art/daily.png" alt=""><div><small>${day.key.replaceAll('-', ' / ')}</small><h3>${day.name}</h3></div></div><p class="lead">${day.text}</p><p class="muted">同一天的來襲序列與升級選項固定。挑戰採用標準光核數值，星塵照常結算。</p><div class="panel-line"><span>今日最佳</span><b>${save.dailyKey === day.key ? save.dailyBest : 0} 波</b></div><button class="primary wide" data-action="daily-start">${icon('play', 16)}進入今日挑戰</button>`,
+  )
+}
+function talents() {
+  modal(
+    'talents',
+    'TALENT TREE',
+    '天賦星圖',
+    `<div class="panel-line"><span>永久強化 · 一般守夜生效</span><b class="currency">${icon('gem', 15)} ${format(save.dust)}</b></div>
+    <div class="talent-grid">${TALENTS.map((t) => {
+      const lv = save.talents[t.id] || 0,
+        locked = t.parent && !save.talents[t.parent],
+        cost = t.cost * (lv + 1)
+      const need = TALENTS.find((x) => x.id === t.parent)?.name
+      return `<button class="node ${locked ? 'locked' : ''}" data-action="buy-talent" data-id="${t.id}" ${locked || lv >= 5 || cost > save.dust ? 'disabled' : ''}>
+        <span class="node-top">${icon(t.icon, 20)}<small>${lv} / 5</small></span><strong>${t.name}</strong><span>${t.desc}</span>
+        <b>${locked ? '先解鎖' + need : lv === 5 ? '已達上限' : icon('gem', 13) + ' ' + cost + ' 星塵'}</b></button>`
+    }).join('')}</div>`,
+  )
+}
+function corePanel() {
+  const current = CORES[selectedCore],
+    owned = save.skins.includes(selectedCore)
+  modal(
+    'cores',
+    'CORE HANGAR',
+    '光核工坊',
+    `<div class="core-preview" style="--glow:${current.color}"><div class="orbit-line"></div><canvas class="core-display" width="160" height="160"></canvas></div>
+    <div class="skin-heading"><div><small>CORE / ${pad(selectedCore + 1)}</small><h3>${current.name}</h3></div><b class="currency">${icon('gem', 15)} ${save.dust}</b></div><p class="muted">${current.desc}</p>
+    <div class="skin-tabs">${CORES.map((s, i) => `<button data-action="pick-core" data-id="${i}" class="${i === selectedCore ? 'selected' : ''}" style="--glow:${s.color}">${icon('crystal', 19)}${s.name}</button>`).join('')}</div>
+    <button class="primary wide" data-action="equip" ${selectedCore === save.skin || (!owned && save.dust < current.cost) ? 'disabled' : ''}>${icon(owned ? 'check' : 'gem', 16)}${selectedCore === save.skin ? '已裝配' : owned ? '裝配光核' : '以 ' + current.cost + ' 星塵解鎖'}${!owned && save.dust < current.cost ? ' · 星塵不足' : ''}</button>`,
+  )
+  const c = $<HTMLCanvasElement>('.core-display').getContext('2d')!
+  sprites.draw(c, 'core' + selectedCore, 80, 80, 112)
+}
+function settings() {
+  const toggle = (id: string, label: string, on: boolean) =>
+    `<label class="setting"><span>${label}</span><input type="checkbox" data-setting="${id}" ${on ? 'checked' : ''}><i class="switch" aria-hidden="true"></i></label>`
+  modal(
+    'settings',
+    'SYSTEM SETTINGS',
+    '終端設定',
+    `<div class="settings-list">${toggle('muted', '靜音', save.muted)}<label class="setting slider"><span>主音量</span><input type="range" data-setting="volume" min="0" max="100" value="${Math.round(save.volume * 100)}"><output>${Math.round(save.volume * 100)}%</output></label>${toggle('shake', '畫面震動', save.shake)}${toggle('effects', '高密度粒子', save.effects)}</div><button class="secondary wide" data-action="fullscreen">${icon('expand', 17)}${document.fullscreenElement ? '離開全螢幕' : '切換全螢幕'}</button>`,
+  )
+}
+function pause() {
+  if (!game || game.phase !== 'battle') return
+  paused = true
+  sound.setScene('pause')
+  modal(
+    'pause',
+    'SIGNAL PAUSED',
+    '守夜暫停',
+    `<div class="panel-line"><span>${mode === 'daily' ? '每日挑戰' : '一般守夜'}</span><b>第 ${pad(game.wave)} 波 · ${clock(game.time)}</b></div>
+    <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button><button class="secondary" data-action="guide">${icon('book', 16)}操作指南</button><button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="retire">結算並返航</button></div>`,
+    false,
+  )
+}
+function upgrades() {
+  if (!game) return
+  paused = true
+  const g = game
+  modal(
+    'upgrade',
+    'WAVE ' + pad(g.wave) + '  /  CLEAR',
+    '選擇升級',
+    `<p class="muted">潮水暫退。為下一波裝配一項強化。</p><div class="upgrade-list">${g.offers.map((c) => `<button class="upgrade ${c.family}" data-action="choose" data-id="${c.id}"><i>${icon(c.icon, 25)}</i><span><small>${FAMILIES[c.family]} · LV.${g.lv(c.id) + 1}</small><strong>${c.name}</strong><em>${c.desc}</em></span>${icon('chevron', 15)}</button>`).join('')}</div>`,
+    false,
+  )
+}
+function finish(retired = false) {
+  if (!game || evaluated) return
+  evaluated = true
+  paused = true
+  cancelAnimationFrame(frameId)
+  result = game.result()
+  const r = result
+  save.dust += r.dust
+  save.kills += r.kills
+  save.runs++
+  save.best = Math.max(save.best, r.wave)
+  if (r.dailyKey) {
+    if (save.dailyKey !== r.dailyKey) save.dailyBest = 0
+    save.dailyKey = r.dailyKey
+    save.dailyBest = Math.max(save.dailyBest, r.wave)
+  }
+  write()
+  sound.setScene('pause')
+  modal(
+    'result',
+    'WATCH REPORT',
+    retired ? '守夜返航' : '守夜結算',
+    `<div class="reward">${icon('gem', 32)}<div><small>本局取得星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
+    <div class="result-actions"><button class="secondary" data-action="home">返回甲板</button><button class="primary" data-action="again">${icon('play', 15)}再次守夜</button></div>`,
+    false,
+  )
+}
+function back() {
+  if (page === 'result' || page === 'upgrade') return
+  if (page === 'pause') {
+    resume()
+    return
+  }
+  if (game && paused) {
+    pause()
+    return
+  }
+  shut()
+}
+function resume() {
+  if (!game || game.phase !== 'battle') return
+  shut()
+  paused = false
+  prevTime = performance.now()
+  accumulator = 0
+  lastTap = 0
+  sound.setScene(game.wave % 5 === 0 ? 'boss' : 'battle')
+  $('#arena').focus({ preventScroll: true })
+}
+function leave() {
+  cancelAnimationFrame(frameId)
+  paint?.destroy()
+  game = undefined
+  paint = undefined
+  paused = false
+  battle.innerHTML = ''
+  sound.setScene('deck')
+  shut()
+  home()
+}
+function hud(force = false) {
+  const g = game
+  if (!g) return
+  const key = [
+    g.wave,
+    g.kills,
+    Math.ceil(g.hp),
+    g.maxHp,
+    Math.floor(g.tide),
+    g.shield,
+    Math.floor(g.time),
+    g.combo,
+    g.spawned,
+    g.budget,
+  ].join('/')
+  if (!force && key === lastHud) return
+  lastHud = key
+  $('#hud-wave').textContent = pad(g.wave)
+  $('#hud-hp').textContent = Math.ceil(g.hp) + ' / ' + g.maxHp
+  $('#hull-fill').style.width = (100 * g.hp) / g.maxHp + '%'
+  $('#hud-kills').textContent = format(g.kills)
+  $('#hud-time').textContent = clock(g.time)
+  $('#hud-combo').textContent = g.combo > 1 ? '× ' + g.combo : '—'
+  $('#hud-shield').textContent = String(g.shield)
+  $('#hud-tide').textContent = Math.floor(g.tide) + '%'
+  const burst = $<HTMLButtonElement>('#burst')
+  burst.disabled = g.tide < 100
+  burst.classList.toggle('ready', g.tide >= 100)
+  $('#tide-fill').style.width = g.tide + '%'
+  $('#burst-tip').textContent = g.tide >= 100 ? '雙擊戰場或按此釋放' : '連續擊破蓄能'
+  const next = 5 * Math.ceil(g.wave / 5)
+  $('#next-boss').textContent = '第 ' + pad(next) + ' 波 · ' + BOSSES[(next / 5 - 1) % 4]
+}
+function loop(t: number) {
+  if (!game || !paint || evaluated) return
+  const elapsed = Math.min(0.1, Math.max(0, (t - prevTime) / 1000))
+  prevTime = t
+  if (!paused) {
+    accumulator += elapsed
+    while (accumulator >= 1 / 60 && game.phase === 'battle') {
+      game.step(1 / 60)
+      accumulator -= 1 / 60
+    }
+    paint.draw()
+    hudTick -= elapsed
+    if (hudTick <= 0) {
+      hud()
+      hudTick = 0.1
+    }
+    if (game.phase === 'upgrade') {
+      hud(true)
+      upgrades()
+    }
+    if (game.phase === 'over') {
+      hud(true)
+      finish()
+      return
+    }
+  }
+  frameId = requestAnimationFrame(loop)
+}
+let lastTap = 0,
+  lastTapX = 0,
+  lastTapY = 0
+function wireArena() {
+  const canvas = $<HTMLCanvasElement>('#arena')
+  let pointer: number | undefined,
+    downX = 0,
+    downY = 0,
+    downTime = 0,
+    moved = false
+  const move = (e: PointerEvent) => {
+    if (!paint || !game) return
+    const p = paint.point(e.clientX, e.clientY)
+    game.move(p.x, p.y)
+  }
+  canvas.onpointerdown = (e) => {
+    if (paused || pointer !== undefined || e.button !== 0) return
+    pointer = e.pointerId
+    canvas.setPointerCapture(pointer)
+    downX = e.clientX
+    downY = e.clientY
+    downTime = performance.now()
+    moved = false
+    move(e)
+  }
+  canvas.onpointermove = (e) => {
+    if (e.pointerId === pointer && !paused) {
+      moved ||= Math.hypot(e.clientX - downX, e.clientY - downY) > 13
+      move(e)
+    }
+  }
+  canvas.onpointerup = (e) => {
+    if (e.pointerId !== pointer) return
+    pointer = undefined
+    const now = performance.now()
+    if (!moved && !paused && now - downTime < 300) {
+      if (now - lastTap < 350 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 36) {
+        game?.burst()
+        lastTap = 0
+        hud(true)
+      } else {
+        lastTap = now
+        lastTapX = e.clientX
+        lastTapY = e.clientY
+      }
+    } else lastTap = 0
+  }
+  canvas.onpointercancel = canvas.onlostpointercapture = () => {
+    pointer = undefined
+  }
+}
+function refreshLoadout() {
+  if (!game) return
+  const g = game,
+    up = CARDS.filter((c) => g.lv(c.id))
+  $('#loadout').innerHTML = up.length
+    ? up.map((c) => `<span>${icon(c.icon, 13)}${c.name} <b>${g.lv(c.id)}</b></span>`).join('')
+    : '<p class="muted">通過第一波後選擇升級。</p>'
+}
+function start(m: 'standard' | 'daily') {
+  cancelAnimationFrame(frameId)
+  paint?.destroy()
+  shut()
+  mode = m
+  paused = false
+  evaluated = false
+  lastHud = ''
+  lastTap = 0
+  game = new Game(save, sound, m)
+  deck.hidden = true
+  battle.hidden = false
+  document.body.classList.add('playing')
+  battle.innerHTML = `<div class="combat-layout"><aside class="combat-side"><small class="micro">ORBITAL DEFENSE</small><h2>${m === 'daily' ? '每日挑戰' : '守夜航行'}</h2><p>${m === 'daily' ? daily(game.dailyKey).name : '漂流燈塔防衛線'}</p><div class="radar"><i></i>${logo}</div><span class="side-title">守夜數據</span><div class="readout">擊破暗潮<b id="hud-kills"></b></div><div class="readout">連擊<b id="hud-combo"></b></div><div class="readout">守夜時間<b id="hud-time"></b></div><div class="readout">護盾格數<b id="hud-shield"></b></div></aside>
+   <div class="arena-shell"><div class="arena-head"><div class="wave-id"><small>WAVE</small><strong id="hud-wave"></strong></div><div class="hull"><div><span>${icon('shield', 13)}燈塔耐久</span><b id="hud-hp"></b></div><div class="track"><i id="hull-fill"></i></div></div><button class="iconbtn" data-action="pause" aria-label="暫停">${icon('pause', 16)}</button></div>
+    <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，雙擊施放星潮爆發。"></canvas></div>
+    <button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button>
+   </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
+  paint = new Renderer($<HTMLCanvasElement>('#arena'), sprites, game)
+  wireArena()
+  refreshLoadout()
+  hud(true)
+  $('#arena').focus({ preventScroll: true })
+  prevTime = performance.now()
+  accumulator = 0
+  hudTick = 0
+  frameId = requestAnimationFrame(loop)
+}
+document.addEventListener('click', async (e) => {
+  const btn = (e.target as Element).closest<HTMLButtonElement>('button[data-action]')
+  if (!btn || btn.disabled) return
+  const a = btn.dataset.action,
+    id = btn.dataset.id || ''
+  sound.unlock()
+  if (a !== 'mute' && a !== 'burst') sound.play('tap')
+  switch (a) {
+    case 'start':
+      start('standard')
+      break
+    case 'daily-start':
+      start('daily')
+      break
+    case 'again':
+      start(mode)
+      break
+    case 'home':
+      leave()
+      break
+    case 'daily':
+      dailyPanel()
+      break
+    case 'guide':
+      guide()
+      break
+    case 'talents':
+      talents()
+      break
+    case 'cores':
+      selectedCore = save.skin
+      corePanel()
+      break
+    case 'pick-core':
+      selectedCore = Number(id)
+      corePanel()
+      break
+    case 'equip': {
+      const s = CORES[selectedCore]
+      if (!save.skins.includes(selectedCore)) {
+        if (save.dust < s.cost) return
+        save.dust -= s.cost
+        save.skins.push(selectedCore)
+      }
+      save.skin = selectedCore
+      write()
+      corePanel()
+      sound.play('upgrade')
+      toast('已裝配' + s.name + '光核')
+      break
+    }
+    case 'buy-talent': {
+      const t = TALENTS.find((x) => x.id === id)
+      if (!t) return
+      const lv = save.talents[id] || 0,
+        cost = t.cost * (lv + 1)
+      if (lv >= 5 || save.dust < cost || (t.parent && !save.talents[t.parent])) return
+      save.dust -= cost
+      save.talents[id] = lv + 1
+      write()
+      talents()
+      sound.play('upgrade')
+      toast(t.name + '提升至 ' + (lv + 1) + ' 級')
+      break
+    }
+    case 'settings':
+      if (game && !paused) pause()
+      settings()
+      break
+    case 'mute':
+      save.muted = !save.muted
+      sound.setMuted(save.muted)
+      write()
+      break
+    case 'fullscreen':
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen()
+        else if (document.documentElement.requestFullscreen)
+          await document.documentElement.requestFullscreen()
+        else {
+          toast('可從瀏覽器選單加入主畫面，全螢幕遊玩')
+          return
+        }
+        settings()
+      } catch {
+        toast('此瀏覽器請從主畫面開啟遊戲以使用全螢幕')
+      }
+      break
+    case 'back':
+      back()
+      break
+    case 'pause':
+      pause()
+      break
+    case 'resume':
+      resume()
+      break
+    case 'retire':
+      finish(true)
+      break
+    case 'burst':
+      game?.burst()
+      hud(true)
+      break
+    case 'choose':
+      if (game?.choose(id)) {
+        shut()
+        refreshLoadout()
+        resume()
+        hud(true)
+      }
+      break
+  }
+})
+document.addEventListener('input', (e) => {
+  const el = e.target as HTMLInputElement,
+    key = el.dataset.setting
+  if (key === 'volume') {
+    save.volume = Number(el.value) / 100
+    sound.setVolume(save.volume)
+    $('output', body).textContent = el.value + '%'
+    write()
+  }
+  if (key === 'muted' || key === 'shake' || key === 'effects') {
+    save[key] = el.checked
+    sound.setMuted(save.muted)
+    write()
+  }
+})
+dialog.addEventListener('cancel', (e) => {
+  e.preventDefault()
+  back()
+})
+dialog.addEventListener('click', (e) => {
+  if (e.target !== dialog) return
+  const r = dialog.getBoundingClientRect()
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) back()
+})
+document.addEventListener('keydown', (e) => {
+  if (!game || dialog.open) return
+  if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+    e.preventDefault()
+    pause()
+  }
+  if (e.code === 'Space') {
+    e.preventDefault()
+    game.burst()
+    hud(true)
+  }
+  if (e.key.startsWith('Arrow')) {
+    e.preventDefault()
+    if (e.key === 'ArrowLeft') game.targetAngle -= 0.14
+    if (e.key === 'ArrowRight') game.targetAngle += 0.14
+    if (e.key === 'ArrowUp') game.targetRadius = Math.min(151, game.targetRadius + 8)
+    if (e.key === 'ArrowDown') game.targetRadius = Math.max(46, game.targetRadius - 8)
+  }
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game && !paused) pause()
+  if (!document.hidden && !game && activeDay !== dateKey()) {
+    home()
+    if (page === 'daily') dailyPanel()
+  }
+})
+window.setInterval(() => {
+  if (!game && activeDay !== dateKey()) {
+    home()
+    if (page === 'daily') dailyPanel()
+  }
+}, 30000)
+home()
+if (import.meta.env.PROD && 'serviceWorker' in navigator)
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch(() => toast('瀏覽器未能儲存離線版本'))
+  })

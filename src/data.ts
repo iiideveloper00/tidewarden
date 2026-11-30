@@ -1,0 +1,204 @@
+export const TAU = Math.PI * 2
+export function random(seed: number) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let v = Math.imul(state ^ (state >>> 15), 1 | state)
+    v ^= v + Math.imul(v ^ (v >>> 7), 61 | v)
+    return ((v ^ (v >>> 14)) >>> 0) / 4294967296
+  }
+}
+export function dateKey(date = new Date()) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+const variants = [
+  {
+    name: '迅流夜航',
+    text: '暗潮移速提高 18%，光核射速提高 15%。',
+    speed: 1.18,
+    fire: 1.15,
+    hull: 1,
+    tide: 1,
+    count: 1,
+  },
+  {
+    name: '薄霧共鳴',
+    text: '燈塔耐久降低 20%，潮汐累積提高 50%。',
+    speed: 1,
+    fire: 1,
+    hull: 0.8,
+    tide: 1.5,
+    count: 1,
+  },
+  {
+    name: '群星逆流',
+    text: '來襲數量提高 25%，潮汐累積提高 30%。',
+    speed: 1,
+    fire: 1,
+    hull: 1,
+    tide: 1.3,
+    count: 1.25,
+  },
+  {
+    name: '靜海回聲',
+    text: '暗潮移速降低 14%，來襲數量提高 35%。',
+    speed: 0.86,
+    fire: 1,
+    hull: 1,
+    tide: 1,
+    count: 1.35,
+  },
+  {
+    name: '灼光潮汐',
+    text: '光核射速提高 30%，燈塔耐久降低 25%。',
+    speed: 1,
+    fire: 1.3,
+    hull: 0.75,
+    tide: 1,
+    count: 1,
+  },
+]
+export function daily(key = dateKey()) {
+  const seed = Number(key.replaceAll('-', ''))
+  return { key, seed, ...variants[Math.floor(random(seed ^ 92341)() * variants.length)] }
+}
+export type Family = 'beam' | 'field' | 'hull'
+export interface Card {
+  id: string
+  name: string
+  family: Family
+  icon: string
+  desc: string
+}
+const cards: [string, string, Family, string, string][] = [
+  ['power', '聚焦透鏡', 'beam', 'aim', '光彈基礎傷害提高 28%。'],
+  ['tempo', '脈衝振盪', 'beam', 'activity', '加快光核、伴星與蜂群的射擊節奏。'],
+  ['split', '稜鏡分光', 'beam', 'split', '每級多散射一枚光彈，可與追蹤組合。'],
+  ['pierce', '穿星光束', 'beam', 'bolt', '每枚光彈可多穿透一個目標。'],
+  ['seek', '獵潮導引', 'beam', 'aim', '光彈轉向鄰近暗潮，每級提高追蹤力。'],
+  ['core', '雙星軌道', 'field', 'orbit', '新增一顆沿軌道自動攻擊的伴星光核。'],
+  ['well', '引力井', 'field', 'orbit', '定期在敵群中生成引力井，拖慢並聚集暗潮。'],
+  ['arc', '連鎖閃電', 'field', 'bolt', '光彈命中時有機率連鎖放電，每級增加跳數。'],
+  ['slow', '緩時星域', 'field', 'time', '週期性減緩全場暗潮與敵彈，疊加延長效果。'],
+  ['shield', '護盾環', 'hull', 'shield', '增加一格護盾，護盾會隨時間回充。'],
+  ['drone', '追蹤蜂群', 'field', 'swarm', '多一架環塔巡航、獨立射擊的無人機。'],
+  ['blast', '熾光爆彈', 'beam', 'sun', '命中時引發小範圍爆炸，疊加擴大半徑。'],
+  ['crit', '星芒瞄準', 'beam', 'cross', '提高暴擊率，暴擊造成雙倍傷害。'],
+  ['speed', '光軌加速', 'beam', 'wave', '提高光彈飛行速度與射程。'],
+  ['mass', '重晶彈芯', 'beam', 'gem', '增大光彈及碰撞範圍，附加固定傷害。'],
+  ['echo', '回聲齊射', 'beam', 'layers', '每隔數輪追加一次齊射，疊加縮短間隔。'],
+  ['push', '反衝潮壓', 'field', 'wind', '光彈將暗潮推離燈塔，疊加提高推力。'],
+  ['repair', '潮間修復', 'hull', 'plus', '立刻並在每波結束時修復燈塔。'],
+  ['hull', '礁岩裝甲', 'hull', 'shield', '提高耐久上限 22 點並修復同等耐久。'],
+  ['tide', '潮汐虹吸', 'field', 'wave', '每次擊破累積更多潮汐，更快蓄滿爆發。'],
+  ['nova', '超新星爐', 'field', 'sun', '星潮爆發對首領造成更高傷害，並修復燈塔。'],
+  ['blade', '光刃環流', 'hull', 'orbit', '擴大光核攔截半徑，強化近身撞擊傷害。'],
+  ['mend', '星屑再生', 'hull', 'plus', '每擊破六隻暗潮，恢復燈塔耐久。'],
+  ['wake', '潮痕放射', 'field', 'activity', '光核定期釋出衝擊環，傷害周圍暗潮。'],
+]
+export const CARDS: Card[] = cards.map(([id, name, family, icon, desc]) => ({ id, name, family, icon, desc }))
+export const FAMILIES = { beam: '光束', field: '星域', hull: '守備' }
+export const BOSSES = ['旋幕水母', '裂晶王冠', '撞星巨鰭', '喚群夜魟']
+export const CORES = [
+  { name: '晨汐', color: '#63ffdf', cost: 0, desc: '冷白晶心，環繞著青綠的潮光。' },
+  { name: '日珀', color: '#ffbe67', cost: 60, desc: '橙金色的晶格，封存了初升的恆星。' },
+  { name: '紫極', color: '#c39aff', cost: 120, desc: '紫晶稜面，折射出遙遠星域的微光。' },
+  { name: '緋月', color: '#ff86ac', cost: 200, desc: '玫紅色的核心，在暗潮裡留下暖色光軌。' },
+]
+export const TALENTS = [
+  { id: 'armor', name: '加固塔基', icon: 'shield', cost: 12, desc: '每級增加 12 點初始耐久。', parent: '' },
+  { id: 'focus', name: '聚焦校準', icon: 'aim', cost: 14, desc: '每級增加 8% 基礎傷害。', parent: '' },
+  {
+    id: 'salvage',
+    name: '星塵採集',
+    icon: 'gem',
+    cost: 18,
+    desc: '每級增加 12% 結算星塵。',
+    parent: 'armor',
+  },
+  {
+    id: 'charge',
+    name: '蓄潮導管',
+    icon: 'wave',
+    cost: 20,
+    desc: '每級增加 8% 潮汐獲取量。',
+    parent: 'focus',
+  },
+  {
+    id: 'regen',
+    name: '自癒礁岩',
+    icon: 'plus',
+    cost: 26,
+    desc: '每級在波次間修復 3 點耐久。',
+    parent: 'salvage',
+  },
+  {
+    id: 'cadence',
+    name: '極光振頻',
+    icon: 'activity',
+    cost: 28,
+    desc: '每級提高 5% 初始射速。',
+    parent: 'charge',
+  },
+]
+export interface Save {
+  dust: number
+  best: number
+  kills: number
+  runs: number
+  skin: number
+  skins: number[]
+  talents: Record<string, number>
+  muted: boolean
+  volume: number
+  shake: boolean
+  effects: boolean
+  dailyKey: string
+  dailyBest: number
+}
+export const SAVE_KEY = 'tidewarden.harbor.v1'
+export function readSave(): Save {
+  const base: Save = {
+    dust: 0,
+    best: 0,
+    kills: 0,
+    runs: 0,
+    skin: 0,
+    skins: [0],
+    talents: {},
+    muted: false,
+    volume: 0.55,
+    shake: true,
+    effects: true,
+    dailyKey: '',
+    dailyBest: 0,
+  }
+  try {
+    const v = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')
+    for (const key of ['dust', 'best', 'kills', 'runs', 'dailyBest'] as const)
+      if (Number.isSafeInteger(v[key]) && v[key] >= 0) base[key] = v[key]
+    for (const key of ['muted', 'shake', 'effects'] as const)
+      if (typeof v[key] === 'boolean') base[key] = v[key]
+    if (Number.isFinite(v.volume)) base.volume = Math.min(1, Math.max(0, v.volume))
+    if (Array.isArray(v.skins)) base.skins = [0, ...[1, 2, 3].filter((i) => v.skins.includes(i))]
+    if (base.skins.includes(v.skin)) base.skin = v.skin
+    for (const t of TALENTS)
+      base.talents[t.id] = Math.min(5, Math.max(0, Math.floor(Number(v.talents?.[t.id]) || 0)))
+    if (typeof v.dailyKey === 'string') base.dailyKey = v.dailyKey
+  } catch {
+    /* Fresh profile if browser storage is unavailable. */
+  }
+  return base
+}
+export function persist(v: Save) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(v))
+    return true
+  } catch {
+    return false
+  }
+}
