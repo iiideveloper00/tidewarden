@@ -1,10 +1,11 @@
 import './style.css'
-import { BOSSES, CARDS, CORES, dateKey, daily, FAMILIES, persist, readSave, TALENTS } from './data'
+import { BOSSES, CARDS, CORES, dateKey, daily, FAMILIES, persist, RARITIES, readSave, TALENTS } from './data'
 import { Soundscape } from './audio'
 import { Game, type Result } from './game'
 import { icon, logo } from './icons'
 import { Renderer } from './render'
 import { Sprites } from './sprites'
+import { CX, CY } from './space'
 
 const $ = <T extends Element = HTMLElement>(s: string, parent: ParentNode = document) =>
   parent.querySelector<T>(s)!
@@ -16,6 +17,11 @@ sound.setVolume(save.volume)
 const pad = (n: number) => String(n).padStart(2, '0')
 const clock = (n: number) => Math.floor(n / 60) + ':' + pad(Math.floor(n) % 60)
 const format = (n: number) => n.toLocaleString('zh-TW')
+const controlTips = {
+  relative: '拇指可留在畫面下方。滑動帶領光核，放開再按也能接續原位。',
+  offset: '光核瞄向指尖上方約一個指節，往內或往外拖曳可調整軌道。',
+  direct: '光核瞄向你按住的位置，往內或往外拖曳可調整軌道。',
+}
 let stored = persist(save)
 let game: Game | undefined, paint: Renderer | undefined, result: Result | undefined
 let mode: 'standard' | 'daily' = 'standard',
@@ -74,7 +80,7 @@ function home() {
     <section class="record" aria-label="守夜紀錄">${stat('wave', '最高波次', pad(save.best))}${stat('aim', '累計擊破', format(save.kills).padStart(2, '0'))}${stat('flag', '守夜次數', pad(save.runs))}</section>
     <section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><span>PREPARATION DECK</span><div class="rule"></div></div>
       <div class="module-grid">${moduleCard('daily', 'DAILY CHALLENGE', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', 'TALENT TREE', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', 'CORE HANGAR', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
-    </section><footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.0</span></footer>
+    </section><footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.1</span></footer>
   </div>`
   refreshTools()
 }
@@ -101,7 +107,7 @@ function guide() {
     [
       'hand',
       '拖曳光核',
-      '在戰場任意位置按住並拖曳，光核會沿手指方向繞塔移動。往內或往外拖，可改變軌道半徑。',
+      controlTips[save.control] + '可在設定切換操作方式與慣用手。',
     ],
     ['aim', '攔截暗潮', '光核自動瞄準最近的敵人。貼近暗潮可造成撞擊傷害；移到敵彈前方可將它攔下。'],
     ['bolt', '雙擊釋放星潮', '連續擊破會加速蓄潮。潮汐蓄滿時雙擊戰場，或按下潮汐計量條，釋放全場衝擊。'],
@@ -162,16 +168,35 @@ function corePanel() {
 function settings() {
   const toggle = (id: string, label: string, on: boolean) =>
     `<label class="setting"><span>${label}</span><input type="checkbox" data-setting="${id}" ${on ? 'checked' : ''}><i class="switch" aria-hidden="true"></i></label>`
+  const slider = (id: 'intensity' | 'volume', label: string) => {
+    const percent = Math.round(save[id] * 100)
+    return `<label class="setting slider"><span>${label}</span><input type="range" data-setting="${id}" min="0" max="100" value="${percent}"><output>${percent}%</output></label>`
+  }
+  const segment = (key: 'control' | 'hand', title: string, options: string[][]) =>
+    `<fieldset class="mode-picker"><legend>${title}</legend><div>${options.map(([id, label]) =>
+      `<label><input type="radio" name="${key}" data-setting="${key}" value="${id}" ${save[key] === id ? 'checked' : ''}><span>${label}</span></label>`
+    ).join('')}</div></fieldset>`
   modal(
     'settings',
-    'SYSTEM SETTINGS',
+    '守夜終端',
     '終端設定',
-    `<div class="settings-list">${toggle('muted', '靜音', save.muted)}<label class="setting slider"><span>主音量</span><input type="range" data-setting="volume" min="0" max="100" value="${Math.round(save.volume * 100)}"><output>${Math.round(save.volume * 100)}%</output></label>${toggle('shake', '畫面震動', save.shake)}${toggle('effects', '高密度粒子', save.effects)}</div><button class="secondary wide" data-action="fullscreen">${icon('expand', 17)}${document.fullscreenElement ? '離開全螢幕' : '切換全螢幕'}</button>`,
+    `<div class="settings-list">
+      ${segment('control', '光核操作', [['relative', '相對拖曳'], ['offset', '指尖上方'], ['direct', '直接指向']])}
+      <p class="setting-note" id="control-tip">${controlTips[save.control]}</p>
+      ${segment('hand', '拇指操作側', [['left', '左手'], ['right', '右手']])}
+      ${toggle('haptics', '裝置震動', save.haptics)}
+      ${typeof navigator.vibrate === 'function' ? '' : '<p class="setting-note">此瀏覽器未提供裝置震動。</p>'}
+      ${slider('intensity', '鏡頭與閃光強度')}
+      ${toggle('shake', '畫面震動', save.shake)}${toggle('effects', '高密度粒子', save.effects)}
+      ${slider('volume', '主音量')}${toggle('muted', '靜音', save.muted)}</div>
+      <button class="secondary wide" data-action="fullscreen">${icon('expand', 17)}${document.fullscreenElement ? '離開全螢幕' : '切換全螢幕'}</button>`,
   )
 }
 function pause() {
   if (!game || game.phase !== 'battle') return
   paused = true
+  resetTouch()
+  game.haptics.cancel()
   sound.setScene('pause')
   modal(
     'pause',
@@ -185,18 +210,25 @@ function pause() {
 function upgrades() {
   if (!game) return
   paused = true
+  resetTouch()
   const g = game
   modal(
     'upgrade',
-    'WAVE ' + pad(g.wave) + '  /  CLEAR',
+    '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `<p class="muted">潮水暫退。為下一波裝配一項強化。</p><div class="upgrade-list">${g.offers.map((c) => `<button class="upgrade ${c.family}" data-action="choose" data-id="${c.id}"><i>${icon(c.icon, 25)}</i><span><small>${FAMILIES[c.family]} · LV.${g.lv(c.id) + 1}</small><strong>${c.name}</strong><em>${c.desc}</em></span>${icon('chevron', 15)}</button>`).join('')}</div>`,
+    `<p class="muted">潮水暫退。為下一波裝配一項強化。</p><div class="upgrade-list ${save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) =>
+      `<button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" style="--delay:${i * 75}ms"><span class="card-turn">
+      <span class="card-back" aria-hidden="true">${logo}</span>
+      <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
+      <small><b>${RARITIES[c.rarity]}</b> · ${FAMILIES[c.family]} · ${g.lv(c.id) + 1} 級</small><strong>${c.name}</strong><em>${c.desc}</em>
+      </span>${icon('chevron', 14)}</span></span></button>`).join('')}</div>`,
     false,
   )
 }
 function finish(retired = false) {
   if (!game || evaluated) return
   evaluated = true
+  resetTouch()
   paused = true
   cancelAnimationFrame(frameId)
   result = game.result()
@@ -240,11 +272,14 @@ function resume() {
   prevTime = performance.now()
   accumulator = 0
   lastTap = 0
-  sound.setScene(game.wave % 5 === 0 ? 'boss' : 'battle')
+  sound.setScene(game.musicScene)
   $('#arena').focus({ preventScroll: true })
 }
 function leave() {
   cancelAnimationFrame(frameId)
+  resetTouch()
+  resetTouch = clearTap
+  game?.haptics.cancel()
   paint?.destroy()
   game = undefined
   paint = undefined
@@ -268,6 +303,7 @@ function hud(force = false) {
     g.combo,
     g.spawned,
     g.budget,
+    g.musicScene,
   ].join('/')
   if (!force && key === lastHud) return
   lastHud = key
@@ -277,6 +313,10 @@ function hud(force = false) {
   $('#hud-kills').textContent = format(g.kills)
   $('#hud-time').textContent = clock(g.time)
   $('#hud-combo').textContent = g.combo > 1 ? '× ' + g.combo : '—'
+  const signal = $('#battle-signal')
+  signal.dataset.scene = g.musicScene
+  signal.textContent = { battle: '巡航', crisis: '危機', boss: '首領', burst: '爆發' }[g.musicScene]
+  $('#field-chain').textContent = g.combo > 1 ? g.combo + ' 連擊' : ''
   $('#hud-shield').textContent = String(g.shield)
   $('#hud-tide').textContent = Math.floor(g.tide) + '%'
   const burst = $<HTMLButtonElement>('#burst')
@@ -318,24 +358,53 @@ function loop(t: number) {
 let lastTap = 0,
   lastTapX = 0,
   lastTapY = 0
+function clearTap() {
+  lastTap = 0
+}
+let resetTouch = clearTap
 function wireArena() {
   const canvas = $<HTMLCanvasElement>('#arena')
   let pointer: number | undefined,
     downX = 0,
     downY = 0,
     downTime = 0,
-    moved = false
+    moved = false,
+    lastX = 0, lastY = 0, aimX = 0, aimY = 0
+  resetTouch = () => {
+    const id = pointer
+    pointer = undefined
+    if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
+    if (game) game.aiming = false
+    lastTap = 0
+  }
   const move = (e: PointerEvent) => {
     if (!paint || !game) return
-    const p = paint.point(e.clientX, e.clientY)
-    game.move(p.x, p.y)
+    if (save.control === 'relative') {
+      aimX += paint.dragDistance(e.clientX - lastX) * 1.35
+      aimY += paint.dragDistance(e.clientY - lastY) * 1.35
+      const radius = Math.hypot(aimX, aimY)
+      if (radius > 151) {
+        aimX *= 151 / radius
+        aimY *= 151 / radius
+      }
+      game.move(CX + aimX, CY + aimY)
+    } else {
+      const offset = save.control === 'offset'
+      const p = paint.point(e.clientX + (offset ? (save.hand === 'left' ? 18 : -18) : 0), e.clientY - (offset ? 58 : 0))
+      game.move(p.x, p.y)
+    }
+    lastX = e.clientX
+    lastY = e.clientY
   }
   canvas.onpointerdown = (e) => {
-    if (paused || pointer !== undefined || e.button !== 0) return
+    if (!game || paused || pointer !== undefined || e.button !== 0) return
     pointer = e.pointerId
     canvas.setPointerCapture(pointer)
-    downX = e.clientX
-    downY = e.clientY
+    downX = lastX = e.clientX
+    downY = lastY = e.clientY
+    aimX = Math.cos(game.targetAngle) * game.targetRadius
+    aimY = Math.sin(game.targetAngle) * game.targetRadius
+    game.aiming = true
     downTime = performance.now()
     moved = false
     move(e)
@@ -349,9 +418,10 @@ function wireArena() {
   canvas.onpointerup = (e) => {
     if (e.pointerId !== pointer) return
     pointer = undefined
+    if (game) game.aiming = false
     const now = performance.now()
     if (!moved && !paused && now - downTime < 300) {
-      if (now - lastTap < 350 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 36) {
+      if (lastTap > 0 && now - lastTap < 350 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 36) {
         game?.burst()
         lastTap = 0
         hud(true)
@@ -362,8 +432,8 @@ function wireArena() {
       }
     } else lastTap = 0
   }
-  canvas.onpointercancel = canvas.onlostpointercapture = () => {
-    pointer = undefined
+  canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
+    if (e.pointerId === pointer) resetTouch()
   }
 }
 function refreshLoadout() {
@@ -376,6 +446,8 @@ function refreshLoadout() {
 }
 function start(m: 'standard' | 'daily') {
   cancelAnimationFrame(frameId)
+  resetTouch()
+  game?.haptics.cancel()
   paint?.destroy()
   shut()
   mode = m
@@ -386,13 +458,14 @@ function start(m: 'standard' | 'daily') {
   game = new Game(save, sound, m)
   deck.hidden = true
   battle.hidden = false
+  battle.dataset.hand = save.hand
   document.body.classList.add('playing')
   battle.innerHTML = `<div class="combat-layout"><aside class="combat-side"><small class="micro">ORBITAL DEFENSE</small><h2>${m === 'daily' ? '每日挑戰' : '守夜航行'}</h2><p>${m === 'daily' ? daily(game.dailyKey).name : '漂流燈塔防衛線'}</p><div class="radar"><i></i>${logo}</div><span class="side-title">守夜數據</span><div class="readout">擊破暗潮<b id="hud-kills"></b></div><div class="readout">連擊<b id="hud-combo"></b></div><div class="readout">守夜時間<b id="hud-time"></b></div><div class="readout">護盾格數<b id="hud-shield"></b></div></aside>
-   <div class="arena-shell"><div class="arena-head"><div class="wave-id"><small>WAVE</small><strong id="hud-wave"></strong></div><div class="hull"><div><span>${icon('shield', 13)}燈塔耐久</span><b id="hud-hp"></b></div><div class="track"><i id="hull-fill"></i></div></div><button class="iconbtn" data-action="pause" aria-label="暫停">${icon('pause', 16)}</button></div>
-    <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，雙擊施放星潮爆發。"></canvas></div>
-    <button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button>
+   <div class="arena-shell"><div class="arena-head"><div class="wave-id"><small>波次</small><strong id="hud-wave"></strong></div><div class="hull"><div><span>${icon('shield', 13)}燈塔耐久</span><b id="hud-hp"></b></div><div class="track"><i id="hull-fill"></i></div></div><b id="battle-signal"></b></div>
+    <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，雙擊施放星潮爆發。"></canvas><span id="field-chain"></span></div>
+    <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button></div><div class="wavefront" aria-hidden="true" hidden></div>
    </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
-  paint = new Renderer($<HTMLCanvasElement>('#arena'), sprites, game)
+  paint = new Renderer($<HTMLCanvasElement>('#arena'), sprites, game, $('.wavefront'))
   wireArena()
   refreshLoadout()
   hud(true)
@@ -519,15 +592,26 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement,
     key = el.dataset.setting
-  if (key === 'volume') {
-    save.volume = Number(el.value) / 100
-    sound.setVolume(save.volume)
-    $('output', body).textContent = el.value + '%'
+  if (key === 'volume' || key === 'intensity') {
+    save[key] = Number(el.value) / 100
+    if (key === 'volume') sound.setVolume(save.volume)
+    $('output', el.parentElement!).textContent = el.value + '%'
     write()
   }
-  if (key === 'muted' || key === 'shake' || key === 'effects') {
+  if (key === 'muted' || key === 'shake' || key === 'effects' || key === 'haptics') {
     save[key] = el.checked
-    sound.setMuted(save.muted)
+    if (key === 'muted') sound.setMuted(save.muted)
+    if (key === 'haptics' && !save.haptics) game?.haptics.cancel()
+    write()
+  }
+  if (key === 'control' && (el.value === 'relative' || el.value === 'direct' || el.value === 'offset')) {
+    save.control = el.value
+    $('#control-tip').textContent = controlTips[save.control]
+    write()
+  }
+  if (key === 'hand' && (el.value === 'left' || el.value === 'right')) {
+    save.hand = el.value
+    battle.dataset.hand = save.hand
     write()
   }
 })
@@ -573,7 +657,10 @@ window.setInterval(() => {
   }
 }, 30000)
 home()
-if (import.meta.env.PROD && 'serviceWorker' in navigator)
-  window.addEventListener('load', () => {
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const cacheOffline = () => {
     void navigator.serviceWorker.register('/sw.js').catch(() => toast('瀏覽器未能儲存離線版本'))
-  })
+  }
+  if (document.readyState === 'complete') cacheOffline()
+  else window.addEventListener('load', cacheOffline, { once: true })
+}

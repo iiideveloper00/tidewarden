@@ -881,6 +881,7 @@ const designs: Record<string, (tile: Tile) => void> = {
 
 export class Sprites {
   private readonly sheet = document.createElement('canvas')
+  private readonly fringes: HTMLCanvasElement[] = []
   private readonly positions = new Map<string, [number, number]>()
 
   constructor() {
@@ -895,21 +896,47 @@ export class Sprites {
       ctx.putImageData(tile.image, x, y)
       this.positions.set(key, [x, y])
     })
+    for (const color of ['#ff417e', '#39fff2']) {
+      const tint = document.createElement('canvas')
+      tint.width = this.sheet.width
+      tint.height = this.sheet.height
+      const brush = tint.getContext('2d')!
+      brush.drawImage(this.sheet, 0, 0)
+      brush.globalCompositeOperation = 'source-in'
+      brush.fillStyle = color
+      brush.fillRect(0, 0, tint.width, tint.height)
+      this.fringes.push(tint)
+    }
   }
 
-  draw(ctx: CanvasRenderingContext2D, key: string, x: number, y: number, size: number, rotation = 0) {
+  draw(ctx: CanvasRenderingContext2D, key: string, x: number, y: number, size: number, rotation = 0, part = -1, fringe = 0) {
     const pos = this.positions.get(key)
     if (!pos || size <= 0) return
+    const span = part < 0 ? CELL : CELL / 2
+    const sx = pos[0] + (part < 0 ? 0 : part % 2 * span)
+    const sy = pos[1] + (part < 0 ? 0 : Math.floor(part / 2) * span)
     const smoothing = ctx.imageSmoothingEnabled
     if (smoothing) ctx.imageSmoothingEnabled = false
+    if (fringe > 0.2) {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(rotation)
+      ctx.globalAlpha *= 0.42 * Math.min(1, fringe)
+      ctx.globalCompositeOperation = 'lighter'
+      for (let i = 0; i < 2; i++) {
+        ctx.drawImage(this.fringes[i], sx, sy, span, span, -size / 2 + (i * 2 - 1) * fringe,
+          -size / 2, size, size)
+      }
+      ctx.restore()
+    }
     if (rotation) {
       ctx.save()
       ctx.translate(x, y)
       ctx.rotate(rotation)
-      ctx.drawImage(this.sheet, pos[0], pos[1], CELL, CELL, -size / 2, -size / 2, size, size)
+      ctx.drawImage(this.sheet, sx, sy, span, span, -size / 2, -size / 2, size, size)
       ctx.restore()
     } else {
-      ctx.drawImage(this.sheet, pos[0], pos[1], CELL, CELL, x - size / 2, y - size / 2, size, size)
+      ctx.drawImage(this.sheet, sx, sy, span, span, x - size / 2, y - size / 2, size, size)
     }
     if (smoothing) ctx.imageSmoothingEnabled = true
   }

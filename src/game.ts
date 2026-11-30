@@ -1,6 +1,7 @@
 import { BOSSES, CARDS, daily, random, TAU, type Card, type Save } from './data'
 import { center, clamp, CX, CY, d2, Grid, H, Pool, W, type Point } from './space'
 import type { Soundscape } from './audio'
+import { Haptics } from './haptics'
 
 export type Phase = 'battle' | 'upgrade' | 'over'
 export type Enemy = ReturnType<typeof enemy>
@@ -60,6 +61,11 @@ function line() {
 function ring() {
   return { alive: false, x: 0, y: 0, r: 0, end: 0, life: 0, max: 0, color: '' }
 }
+function shard() {
+  return { alive: false, x: 0, y: 0, vx: 0, vy: 0, angle: 0, spin: 0, life: 0, max: 0,
+    sprite: '', part: 0, size: 0 }
+}
+export const ENEMY_ART = ['skate', 'mote', 'shell', 'ray']
 export type Result = {
   wave: number
   kills: number
@@ -81,10 +87,12 @@ export class Game {
   readonly labels = new Pool(label, 48, 16)
   readonly bolts = new Pool(line, 95)
   readonly rings = new Pool(ring, 40)
+  readonly shards = new Pool(shard, 128, 40)
+  readonly haptics = new Haptics()
   readonly grid = new Grid<Enemy>()
   readonly targets: Enemy[] = []
   readonly secondary: Enemy[] = []
-  readonly cores: Point[] = [{ x: CX + 85, y: CY }]
+  readonly cores: Point[] = []
   readonly drones: Point[] = []
   readonly levels: Record<string, number> = {}
   readonly variant: typeof variantBase
@@ -128,6 +136,16 @@ export class Game {
   stop = 0
   banner = 0
   burstFlash = 0
+  private burstMusic = 0
+  private crisis = false
+  private impactReady = 0
+  cinema = 0
+  cinemaDuration = 1
+  focusX = CX
+  focusY = CY
+  finisher: 'burst' | 'boss' = 'burst'
+  defeatedBoss = -1
+  aiming = false
   angle = -Math.PI * 0.22
   targetAngle = this.angle
   radius = 87
@@ -151,6 +169,7 @@ export class Game {
     this.talents = this.dailyKey ? {} : { ...save.talents }
     this.variant = this.dailyKey ? day : variantBase
     this.maxHp = this.hp = Math.round((100 + 12 * this.perm('armor')) * this.variant.hull)
+    this.cores.push({ x: CX + Math.cos(this.angle) * this.radius, y: CY + Math.sin(this.angle) * this.radius })
     this.startWave()
   }
   lv(id: string) {
@@ -167,6 +186,7 @@ export class Game {
   }
   startWave() {
     this.wave++
+    this.burstMusic = 0
     this.waveTime = 0
     this.phase = 'battle'
     this.spawned = 0
@@ -181,11 +201,55 @@ export class Game {
     this.bullets.clear()
     this.echoTime = -1
     this.grid.rebuild(this.enemies.items)
-    this.audio.setScene(this.wave % 5 === 0 ? 'boss' : 'battle')
     this.audio.play(this.wave % 5 === 0 ? 'boss' : 'wave')
     if (this.wave % 5 === 0) {
       this.boss = this.spawn(0, (Math.floor(this.wave / 5) - 1) % 4)
       this.notify(CX, CY - 66, BOSSES[(Math.floor(this.wave / 5) - 1) % 4], PINK)
+    }
+    this.updateScore(0)
+  }
+  get musicScene() {
+    if (this.burstMusic > 0) return 'burst'
+    if (this.boss?.alive) return 'boss'
+    return this.crisis ? 'crisis' : 'battle'
+  }
+  private updateScore(closeEnemies: number) {
+    const hull = this.hp / this.maxHp
+    this.crisis = this.crisis ? hull < 0.45 || closeEnemies >= 3 : hull <= 0.32 || closeEnemies >= 6
+    this.audio.setScene(this.musicScene)
+  }
+  private finishShot(type: 'burst' | 'boss', x: number, y: number) {
+    if (this.cinema > 0 && this.finisher === 'boss' && type === 'burst') return
+    this.finisher = type
+    this.focusX = x
+    this.focusY = y
+    this.cinemaDuration = type === 'boss' ? 1.02 : 0.8
+    this.cinema = this.cinemaDuration
+    this.stop = Math.max(this.stop, type === 'boss' ? 0.115 : 0.085)
+    this.shake = Math.max(this.shake, type === 'boss' ? 0.66 : 0.54)
+  }
+  private fracture(e: Enemy) {
+    const boss = e.boss >= 0
+    const size = boss ? 62 : e.r * 3
+    const facing = boss ? (e.boss === 2 ? e.angle : Math.sin(e.age) * 0.1) : e.angle
+    for (let i = 0; i < 4; i++) {
+      if (!boss && this.shards.items.length >= this.shards.limit - 4) break
+      if (!this.save.effects && i % 2) continue
+      const s = this.shards.take()
+      if (!s) break
+      // Split the actual atlas tile into quarters; start each piece in its original position.
+      const a = facing + (i < 2 ? -1 : 1) * (i % 2 ? Math.PI / 4 : 3 * Math.PI / 4)
+      const v = (boss ? 85 : 54) + this.fxRandom() * 43
+      s.sprite = boss ? 'boss' + e.boss : ENEMY_ART[e.kind]
+      s.part = i
+      s.size = size / 2
+      s.x = e.x + Math.cos(a) * size * Math.SQRT2 / 4
+      s.y = e.y + Math.sin(a) * size * Math.SQRT2 / 4
+      s.vx = Math.cos(a) * v
+      s.vy = Math.sin(a) * v
+      s.angle = facing
+      s.spin = (i % 2 ? -1 : 1) * (2 + this.fxRandom() * 4)
+      s.max = s.life = (boss ? 0.9 : 0.44) + this.fxRandom() * 0.26
     }
   }
   spawn(kind: number, boss = -1, where?: Point) {
@@ -308,7 +372,13 @@ export class Game {
     e.flash = 0.095
     if (n >= 4 && (crit || this.labels.items.length < 16))
       this.notify(e.x, e.y - e.r, (crit ? '✦ ' : '') + Math.round(n), crit ? GOLD : '#dbf8f5')
-    if (e.hp > 0) return
+    if (e.hp > 0) {
+      if (crit && this.time >= this.impactReady) {
+        this.stop = Math.max(this.stop, 0.046)
+        this.impactReady = this.time + 0.16
+      }
+      return
+    }
     e.alive = false
     this.kills++
     this.combo = this.comboTime > 0 ? this.combo + 1 : 1
@@ -321,15 +391,25 @@ export class Game {
           this.variant.tide,
     )
     this.emit(e.x, e.y, e.boss >= 0 ? 65 : 9, e.boss >= 0 ? GOLD : PURPLE, e.boss >= 0 ? 145 : 60)
-    this.audio.play('kill')
+    this.fracture(e)
+    if (this.burstFlash <= 0 && e.boss < 0) {
+      this.audio.play('kill', this.combo)
+      this.haptics.play('kill', this.save.haptics)
+      if (this.time >= this.impactReady) {
+        this.stop = Math.max(this.stop, crit ? 0.064 : 0.032)
+        this.impactReady = this.time + 0.16
+      }
+    }
     if (this.kills % 6 === 0) this.hp = Math.min(this.maxHp, this.hp + this.lv('mend') * 2)
     if (e.boss >= 0) {
       this.bosses++
+      this.defeatedBoss = e.boss
       this.boss = undefined
       this.ripple(e.x, e.y, 142, GOLD, 0.8)
-      this.shake = 0.44
-      this.stop = 0.085
-    } else if (crit) this.stop = 0.022
+      this.finishShot('boss', e.x, e.y)
+      this.haptics.play('boss', this.save.haptics)
+      this.audio.play('defeat')
+    }
   }
   hurt(n: number) {
     if (this.shield > 0) {
@@ -340,7 +420,9 @@ export class Game {
     }
     this.hp = Math.max(0, this.hp - n)
     this.flash = 0.36
-    this.shake = 0.25
+    this.shake = Math.max(this.shake, 0.32)
+    this.stop = Math.max(this.stop, 0.05)
+    this.haptics.play('hurt', this.save.haptics)
     this.audio.play('hurt')
     this.notify(CX, CY - 24, '−' + Math.round(n), PINK)
     this.emit(CX, CY, 13, GOLD)
@@ -353,11 +435,13 @@ export class Game {
   burst() {
     if (this.phase !== 'battle' || this.tide < 100) return false
     this.tide = 0
-    this.burstFlash = 0.65
-    this.shake = 0.5
-    this.stop = 0.055
+    this.burstFlash = 0.8
+    this.burstMusic = 2.8
+    this.finishShot('burst', CX, CY)
+    this.haptics.play('burst', this.save.haptics)
+    this.audio.setScene('burst')
     this.audio.play('burst')
-    this.ripple(CX, CY, 450, CYAN, 0.75)
+    this.ripple(CX, CY, 162, CYAN, 0.58)
     this.emit(CX, CY, 65, CYAN, 210)
     this.bullets.items.forEach((p) => {
       if (p.enemy) p.alive = false
@@ -615,17 +699,22 @@ export class Game {
   step(dt: number) {
     if (this.phase !== 'battle') return
     this.time += dt
+    this.flash = Math.max(0, this.flash - dt)
+    this.shake = Math.max(0, this.shake - dt)
+    this.burstFlash = Math.max(0, this.burstFlash - dt)
+    this.burstMusic = Math.max(0, this.burstMusic - dt)
+    this.cinema = Math.max(0, this.cinema - dt)
     if (this.stop > 0) {
-      this.stop -= dt
-      return
+      const held = Math.min(this.stop, dt)
+      this.stop -= held
+      dt -= held
+      if (dt <= 0) return
     }
+    if (this.cinema > 0) dt *= 0.24 + 0.76 * (1 - this.cinema / this.cinemaDuration) ** 2
     this.waveTime += dt
     this.comboTime -= dt
     if (this.comboTime <= 0) this.combo = 0
-    this.flash = Math.max(0, this.flash - dt)
-    this.shake = Math.max(0, this.shake - dt)
     this.banner -= dt
-    this.burstFlash = Math.max(0, this.burstFlash - dt)
     this.wellLife -= dt
     this.slow -= dt
     if (this.lv('well') && (this.wellTime -= dt) <= 0) {
@@ -659,8 +748,12 @@ export class Game {
         (0.78 + this.encounters() * 0.48) *
         (1 + (group - 1) * 0.65)
     }
-    for (const e of this.enemies.items)
-      if (e.alive && this.phase === 'battle') this.enemyStep(e, dt * (this.slow > 0 ? 0.49 : 1))
+    let closeEnemies = 0
+    for (const e of this.enemies.items) {
+      if (!e.alive || this.phase !== 'battle') continue
+      this.enemyStep(e, dt * (this.slow > 0 ? 0.49 : 1))
+      if (e.alive && d2(e, center) < 90 ** 2) closeEnemies++
+    }
     if (this.phase !== 'battle') return
     this.grid.rebuild(this.enemies.items)
     this.orbitStep(dt)
@@ -685,13 +778,22 @@ export class Game {
       this.wakeTime = 2.15
     }
     for (const p of this.bullets.items) if (p.alive && this.phase === 'battle') this.shotStep(p, dt)
+    const drag = 0.973 ** (dt * 60)
     for (const p of this.sparks.items) {
       p.life -= dt
       p.x += p.vx * dt
       p.y += p.vy * dt
-      p.vx *= 0.973
-      p.vy *= 0.973
+      p.vx *= drag
+      p.vy *= drag
       if (p.life <= 0) p.alive = false
+    }
+    for (const s of this.shards.items) {
+      s.life -= dt
+      s.x += s.vx * dt
+      s.y += s.vy * dt
+      s.angle += s.spin * dt
+      s.vy += 31 * dt
+      if (s.life <= 0) s.alive = false
     }
     for (const l of this.labels.items) {
       l.life -= dt
@@ -713,6 +815,9 @@ export class Game {
     this.labels.sweep()
     this.bolts.sweep()
     this.rings.sweep()
-    if (this.phase === 'battle' && this.budget === 0 && this.enemies.items.length === 0) this.waveEnd()
+    this.shards.sweep()
+    if (this.phase !== 'battle') return
+    this.updateScore(closeEnemies)
+    if (this.budget === 0 && !this.enemies.items.length && this.cinema === 0 && this.stop === 0) this.waveEnd()
   }
 }

@@ -1,9 +1,8 @@
 import { BOSSES, CORES, random, TAU } from './data'
-import { Game } from './game'
+import { ENEMY_ART, Game } from './game'
 import { CX, CY, H, W, clamp } from './space'
 import { Sprites } from './sprites'
 
-const enemyKeys = ['skate', 'mote', 'shell', 'ray']
 function glowSprite(r: number, g: number, b: number) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 64
@@ -69,6 +68,10 @@ export class Renderer {
   private w = 0
   private h = 0
   private ratio = 1
+  private zoom = 1
+  private panX = 0
+  private panY = 0
+  private waveScale = 1
   private observer: ResizeObserver
   private readonly aura = [
     glowSprite(75, 250, 209),
@@ -76,13 +79,14 @@ export class Renderer {
     glowSprite(190, 119, 255),
     glowSprite(255, 110, 150),
   ]
-  private trail: { x: number; y: number }[] = Array.from({ length: 18 }, () => ({ x: CX, y: CY }))
+  private trail = Array.from({ length: 22 }, () => ({ x: CX, y: CY, nx: 0, ny: 0 }))
   private trailHead = 0
   private trailTime = -1
   constructor(
     readonly canvas: HTMLCanvasElement,
     readonly sprites: Sprites,
     readonly game: Game,
+    private readonly wavefront: HTMLElement,
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!
     this.sky = makeSky(game.seed)
@@ -110,11 +114,20 @@ export class Renderer {
     this.scale = Math.min(this.w / W, this.h / H) || 1
     this.ox = (this.w - W * this.scale) / 2
     this.oy = (this.h - H * this.scale) / 2
+    const x = bounds.left + this.ox + CX * this.scale
+    const y = bounds.top + this.oy + CY * this.scale
+    this.wavefront.style.left = x - 120 + 'px'
+    this.wavefront.style.top = y - 120 + 'px'
+    this.waveScale = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) / 120
     this.draw()
   }
   point(x: number, y: number) {
     const r = this.canvas.getBoundingClientRect()
-    return { x: (x - r.left - this.ox) / this.scale, y: (y - r.top - this.oy) / this.scale }
+    return { x: ((x - r.left - this.ox) / this.scale - this.panX) / this.zoom,
+      y: ((y - r.top - this.oy) / this.scale - this.panY) / this.zoom }
+  }
+  dragDistance(pixels: number) {
+    return pixels / this.scale
   }
   private circle(x: number, y: number, r: number, color: string, width = 1) {
     const c = this.ctx
@@ -124,21 +137,88 @@ export class Renderer {
     c.arc(x, y, r, 0, TAU)
     c.stroke()
   }
+  private wake(color: string) {
+    const c = this.ctx, g = this.game, lead = g.cores[0], trail = this.trail
+    if (this.trailTime < 0) {
+      for (const q of trail) {
+        q.x = lead.x
+        q.y = lead.y
+      }
+    }
+    if (g.time - this.trailTime >= 1 / 60 - 0.001) {
+      const prev = trail[this.trailHead]
+      this.trailHead = (this.trailHead + 1) % trail.length
+      const q = trail[this.trailHead]
+      const dx = lead.x - prev.x, dy = lead.y - prev.y
+      const length = Math.max(1, Math.hypot(dx, dy))
+      q.x = lead.x
+      q.y = lead.y
+      q.nx = -dy / length
+      q.ny = dx / length
+      this.trailTime = g.time
+    }
+    // Walk down the wake and back along its opposite edge to taper it without a blur filter.
+    c.fillStyle = color
+    c.globalAlpha = 0.38
+    c.beginPath()
+    for (let edge = 0; edge < 2; edge++) {
+      for (let n = 0; n < trail.length; n++) {
+        const i = edge ? trail.length - 1 - n : n
+        const q = trail[(this.trailHead + 1 + i) % trail.length]
+        const width = (edge ? -1 : 1) * 3.2 * i / (trail.length - 1)
+        const x = q.x + q.nx * width, y = q.y + q.ny * width
+        if (edge === 0 && n === 0) c.moveTo(x, y)
+        else c.lineTo(x, y)
+      }
+    }
+    c.closePath()
+    c.fill()
+    for (let layer = 0; layer < (g.save.effects ? 2 : 0); layer++) {
+      c.beginPath()
+      for (let i = 0; i < trail.length; i++) {
+        const q = trail[(this.trailHead + 1 + i) % trail.length]
+        const t = i / (trail.length - 1)
+        const spread = (layer ? -1 : 1) * Math.sin(t * Math.PI) * 4.5
+        const x = q.x + q.nx * spread, y = q.y + q.ny * spread
+        if (i === 0) c.moveTo(x, y)
+        else c.lineTo(x, y)
+      }
+      c.strokeStyle = layer ? '#defff7' : color
+      c.globalAlpha = layer ? 0.56 : 0.74
+      c.lineWidth = layer ? 0.8 : 1.15
+      c.stroke()
+    }
+    c.globalAlpha = 1
+  }
   draw() {
     const c = this.ctx,
       g = this.game,
       k = this.scale * this.ratio,
       col = CORES[g.save.skin].color
+    const strength = g.save.intensity
+    const waveVisible = g.burstFlash > 0 && strength > 0
+    if (this.wavefront.hidden === waveVisible) this.wavefront.hidden = !waveVisible
+    if (waveVisible) {
+      const remaining = g.burstFlash / 0.8
+      this.wavefront.style.transform = 'scale(' + (0.035 + 1.18 * (1 - remaining ** 1.5) * this.waveScale) + ')'
+      this.wavefront.style.opacity = String(Math.sqrt(remaining) * strength)
+    }
+    const progress = 1 - g.cinema / g.cinemaDuration
+    const lens = strength * Math.min(1, progress * 11) * (1 - progress) ** 1.4
+    const fringe = lens * 5 + strength * g.flash * 4
     c.setTransform(this.ratio, 0, 0, this.ratio, 0, 0)
     c.fillStyle = '#07121d'
     c.fillRect(0, 0, this.w, this.h)
     let dx = 0,
       dy = 0
     if (g.save.shake && g.shake > 0) {
-      dx = Math.sin(g.time * 143) * g.shake * 6
-      dy = Math.cos(g.time * 113) * g.shake * 5
+      dx = Math.sin(g.time * 143) * g.shake * 6 * strength
+      dy = Math.cos(g.time * 113) * g.shake * 5 * strength
     }
-    c.setTransform(k, 0, 0, k, (this.ox + dx) * this.ratio, (this.oy + dy) * this.ratio)
+    this.zoom = 1 + lens * (g.finisher === 'boss' ? 0.135 : 0.092)
+    this.panX = (1 - this.zoom) * CX + lens * (CX - g.focusX) * 0.17 + dx / this.scale
+    this.panY = (1 - this.zoom) * CY + lens * (CY - g.focusY) * 0.17 + dy / this.scale
+    c.setTransform(k, 0, 0, k, this.ox * this.ratio, this.oy * this.ratio)
     const offsetX = Math.cos(g.angle) * 3,
       offsetY = Math.sin(g.angle) * 3
     c.imageSmoothingEnabled = true
@@ -158,6 +238,8 @@ export class Renderer {
       }
     }
     c.globalAlpha = 1
+    c.translate(this.panX, this.panY)
+    c.scale(this.zoom, this.zoom)
     c.lineWidth = 0.65
     c.strokeStyle = '#76c2c016'
     for (let i = 0; i < 6; i++) {
@@ -218,8 +300,7 @@ export class Renderer {
       this.circle(CX, CY, 148 + Math.sin(g.time) * 6, '#c8a9ff55')
     }
     c.drawImage(this.aura[1], CX - 22, CY - 46, 44, 44)
-    c.imageSmoothingEnabled = false
-    this.sprites.draw(c, 'tower', CX, CY, 77)
+    this.sprites.draw(c, 'tower', CX, CY, 77, 0, -1, fringe)
     if (g.shield > 0) {
       this.circle(CX, CY, 35, '#87e5f7aa', 1.5)
       this.circle(CX, CY, 38, '#69c5ff40')
@@ -240,7 +321,7 @@ export class Renderer {
       if (e.flash > 0) c.globalCompositeOperation = 'lighter'
       this.sprites.draw(
         c,
-        boss ? 'boss' + e.boss : enemyKeys[e.kind],
+        boss ? 'boss' + e.boss : ENEMY_ART[e.kind],
         e.x,
         e.y,
         (boss ? 62 : e.r * 3) * (1 + 0.035 * Math.sin(e.age * 4)),
@@ -255,6 +336,11 @@ export class Renderer {
         c.fillRect(e.x - length / 2, e.y - e.r - 5, (length * e.hp) / e.max, 2)
       }
     }
+    for (const s of g.shards.items) {
+      c.globalAlpha = Math.min(1, s.life / s.max * 2.5)
+      this.sprites.draw(c, s.sprite, s.x, s.y, s.size, s.angle, s.part, s.sprite.startsWith('boss') ? fringe : 0)
+    }
+    c.globalAlpha = 1
     for (const drone of g.drones)
       this.sprites.draw(c, 'drone', drone.x, drone.y, 19, g.time * 1.6 + Math.PI / 2)
     c.globalCompositeOperation = 'lighter'
@@ -279,33 +365,27 @@ export class Renderer {
     for (const p of g.sparks.items) {
       c.globalAlpha = clamp(p.life / p.max, 0, 1)
       c.fillStyle = p.color
-      c.fillRect(p.x, p.y, p.size, p.size)
+      if (p.kind === 0 && g.save.effects) {
+        c.strokeStyle = p.color
+        c.lineWidth = p.size * 0.78
+        c.beginPath()
+        c.moveTo(p.x - p.vx * 0.055, p.y - p.vy * 0.055)
+        c.lineTo(p.x, p.y)
+        c.stroke()
+      } else c.fillRect(p.x, p.y, p.size, p.size)
     }
     c.globalAlpha = 1
-    const lead = g.cores[0]
-    if (g.time - this.trailTime >= 0.018) {
-      if (this.trailTime < 0)
-        for (const q of this.trail) {
-          q.x = lead.x
-          q.y = lead.y
-        }
-      this.trailHead = (this.trailHead + 1) % this.trail.length
-      this.trail[this.trailHead].x = lead.x
-      this.trail[this.trailHead].y = lead.y
-      this.trailTime = g.time
+    this.wake(col)
+    if (g.aiming) {
+      const x = CX + Math.cos(g.targetAngle) * g.targetRadius, y = CY + Math.sin(g.targetAngle) * g.targetRadius
+      for (let i = 0; i < 4; i++) {
+        c.strokeStyle = col + '93'
+        c.lineWidth = 1
+        c.beginPath()
+        c.arc(x, y, 15, i * Math.PI / 2 + 0.18, i * Math.PI / 2 + 0.72)
+        c.stroke()
+      }
     }
-    c.strokeStyle = col
-    for (let i = 1; i < this.trail.length; i++) {
-      const p = this.trail[(this.trailHead + i) % this.trail.length],
-        q = this.trail[(this.trailHead + i + 1) % this.trail.length]
-      c.globalAlpha = (i / this.trail.length) * 0.55
-      c.lineWidth = 0.5 + (2 * i) / this.trail.length
-      c.beginPath()
-      c.moveTo(p.x, p.y)
-      c.lineTo(q.x, q.y)
-      c.stroke()
-    }
-    c.globalAlpha = 1
     for (const q of g.cores) {
       const a = Math.atan2(q.y - CY, q.x - CX)
       c.strokeStyle = col + '65'
@@ -315,7 +395,7 @@ export class Renderer {
       c.stroke()
       this.circle(q.x, q.y, 12 + Math.sin(g.time * 4) * 1.5, col + '46')
       c.drawImage(this.aura[g.save.skin], q.x - 22, q.y - 22, 44, 44)
-      this.sprites.draw(c, 'core' + g.save.skin, q.x, q.y, 24, g.time * 0.6)
+      this.sprites.draw(c, 'core' + g.save.skin, q.x, q.y, 24, g.time * 0.6, -1, fringe)
     }
     for (const b of g.bolts.items) {
       c.strokeStyle = '#c9acff'
@@ -332,6 +412,23 @@ export class Renderer {
       c.globalAlpha = Math.max(0, r.life / r.max)
       this.circle(r.x, r.y, r.r, r.color, r.end > 150 ? 5 : 1.7)
     }
+    if (g.cinema > 0 && strength > 0) {
+      const size = 90 + progress * (g.finisher === 'boss' ? 130 : 360)
+      c.globalAlpha = (1 - progress) * strength
+      c.drawImage(this.aura[g.finisher === 'boss' ? 1 : 0], g.focusX - size, g.focusY - size, size * 2, size * 2)
+      const radius = 10 + progress * (g.finisher === 'boss' ? 82 : 220)
+      c.lineWidth = 1.6
+      c.strokeStyle = g.finisher === 'boss' ? '#ffdf99' : '#a6ffed'
+      c.beginPath()
+      for (let i = 0; i < 16; i++) {
+        const a = TAU * (i / 16 + 0.018)
+        const x = Math.cos(a), y = Math.sin(a)
+        c.moveTo(g.focusX + x * radius, g.focusY + y * radius)
+        const end = radius + (i % 3 === 0 ? 25 : 10) * (1 - progress)
+        c.lineTo(g.focusX + x * end, g.focusY + y * end)
+      }
+      c.stroke()
+    }
     c.globalCompositeOperation = 'source-over'
     c.globalAlpha = 1
     c.lineCap = 'butt'
@@ -343,6 +440,7 @@ export class Renderer {
       c.fillText(l.text, l.x, l.y)
     }
     c.globalAlpha = 1
+    c.setTransform(k, 0, 0, k, this.ox * this.ratio, this.oy * this.ratio)
     if (g.boss?.alive) {
       const b = g.boss
       c.fillStyle = '#0d1222cc'
@@ -355,12 +453,12 @@ export class Renderer {
       c.fillStyle = '#f881a6'
       c.fillRect(83, 34, (234 * b.hp) / b.max, 3)
     }
-    if (g.banner > 0) {
+    if (g.banner > 0 && g.cinema === 0 && (g.wave % 5 !== 0 || g.boss?.alive)) {
       c.globalAlpha = Math.min(1, g.banner * 2)
       c.font = 'bold 11px monospace'
       c.fillStyle = g.wave % 5 === 0 ? '#ff9cad' : '#92e8d9'
       c.fillText(
-        g.wave % 5 === 0 ? 'B O S S   T I D E' : 'W A V E   ' + String(g.wave).padStart(2, '0'),
+        g.wave % 5 === 0 ? '首 領 潮 汐' : '第 ' + String(g.wave).padStart(2, '0') + ' 波',
         CX,
         CY - 86,
       )
@@ -368,22 +466,33 @@ export class Renderer {
     }
     if (g.wave === 1 && g.waveTime < 5) {
       c.globalAlpha = Math.min(1, 5 - g.waveTime)
-      c.font = '12px system-ui'
+      c.font = '13px system-ui'
       c.fillStyle = '#c5dedb'
-      c.fillText('按住並拖曳，讓光核迎向暗潮', CX, CY + 119)
+      c.fillText(g.save.control === 'relative' ? '在下方滑動拇指，即可移動光核' :
+        g.save.control === 'offset' ? '拖曳時，光核瞄向指尖上方' : '按住並拖曳，讓光核迎向暗潮', CX, CY + 170)
       c.globalAlpha = 1
     }
-    if (g.burstFlash > 0.3) {
-      c.fillStyle = '#cbfff0'
-      c.font = 'bold 21px system-ui'
-      c.fillText('星潮爆發', CX, CY - 55)
+    if (g.cinema > 0) {
+      const boss = g.finisher === 'boss'
+      const y = CY + 86
+      c.globalAlpha = Math.min(1, g.cinema * 6)
+      c.fillStyle = boss ? '#ffdb98' : '#b6ffeb'
+      c.fillRect(CX - 66, y - 9, 17, 1)
+      c.fillRect(CX + 49, y - 9, 17, 1)
+      c.font = 'bold 20px system-ui'
+      c.fillText(boss ? '首領擊破' : '星潮爆發', CX, y)
+      if (boss) {
+        c.font = '12px system-ui'
+        c.fillText(BOSSES[g.defeatedBoss], CX, y + 20)
+      }
+      c.globalAlpha = 1
     }
-    if (g.flash > 0 || g.burstFlash > 0) {
+    if (strength > 0 && (g.flash > 0 || g.burstFlash > 0)) {
       c.fillStyle =
         g.burstFlash > 0
-          ? 'rgba(97,255,212,' + g.burstFlash * 0.24 + ')'
-          : 'rgba(255,85,122,' + g.flash * 0.2 + ')'
-      c.fillRect(0, 0, W, H)
+          ? 'rgba(97,255,212,' + g.burstFlash * 0.18 * strength + ')'
+          : 'rgba(255,85,122,' + g.flash * 0.32 * strength + ')'
+      c.fillRect(-marginX, -marginY, W + marginX * 2, H + marginY * 2)
     }
   }
 }

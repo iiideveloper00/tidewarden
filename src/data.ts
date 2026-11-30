@@ -67,12 +67,14 @@ export function daily(key = dateKey()) {
   return { key, seed, ...variants[Math.floor(random(seed ^ 92341)() * variants.length)] }
 }
 export type Family = 'beam' | 'field' | 'hull'
+export const RARITIES = { common: '常規', rare: '稀有', stellar: '星耀' } as const
 export interface Card {
   id: string
   name: string
   family: Family
   icon: string
   desc: string
+  rarity: keyof typeof RARITIES
 }
 const cards: [string, string, Family, string, string][] = [
   ['power', '聚焦透鏡', 'beam', 'aim', '光彈基礎傷害提高 28%。'],
@@ -100,7 +102,11 @@ const cards: [string, string, Family, string, string][] = [
   ['mend', '星屑再生', 'hull', 'plus', '每擊破六隻暗潮，恢復燈塔耐久。'],
   ['wake', '潮痕放射', 'field', 'activity', '光核定期釋出衝擊環，傷害周圍暗潮。'],
 ]
-export const CARDS: Card[] = cards.map(([id, name, family, icon, desc]) => ({ id, name, family, icon, desc }))
+const rare = new Set(['split', 'seek', 'well', 'slow', 'drone', 'blast', 'wake'])
+const stellar = new Set(['core', 'arc', 'nova'])
+export const CARDS: Card[] = cards.map(([id, name, family, icon, desc]) => ({
+  id, name, family, icon, desc, rarity: stellar.has(id) ? 'stellar' : rare.has(id) ? 'rare' : 'common',
+}))
 export const FAMILIES = { beam: '光束', field: '星域', hull: '守備' }
 export const BOSSES = ['旋幕水母', '裂晶王冠', '撞星巨鰭', '喚群夜魟']
 export const CORES = [
@@ -157,6 +163,10 @@ export interface Save {
   volume: number
   shake: boolean
   effects: boolean
+  haptics: boolean
+  intensity: number
+  control: 'relative' | 'offset' | 'direct'
+  hand: 'left' | 'right'
   dailyKey: string
   dailyBest: number
 }
@@ -174,15 +184,24 @@ export function readSave(): Save {
     volume: 0.55,
     shake: true,
     effects: true,
+    haptics: true,
+    intensity: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.75,
+    control: 'relative',
+    hand: 'right',
     dailyKey: '',
     dailyBest: 0,
   }
   try {
-    const v = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')
+    const raw = localStorage.getItem(SAVE_KEY)
+    const v = JSON.parse(raw || '{}')
+    if (raw && v && typeof v === 'object') base.control = 'direct'
     for (const key of ['dust', 'best', 'kills', 'runs', 'dailyBest'] as const)
       if (Number.isSafeInteger(v[key]) && v[key] >= 0) base[key] = v[key]
-    for (const key of ['muted', 'shake', 'effects'] as const)
+    for (const key of ['muted', 'shake', 'effects', 'haptics'] as const)
       if (typeof v[key] === 'boolean') base[key] = v[key]
+    if (Number.isFinite(v.intensity)) base.intensity = Math.min(1, Math.max(0, v.intensity))
+    if (v.control === 'relative' || v.control === 'offset' || v.control === 'direct') base.control = v.control
+    if (v.hand === 'left' || v.hand === 'right') base.hand = v.hand
     if (Number.isFinite(v.volume)) base.volume = Math.min(1, Math.max(0, v.volume))
     if (Array.isArray(v.skins)) base.skins = [0, ...[1, 2, 3].filter((i) => v.skins.includes(i))]
     if (base.skins.includes(v.skin)) base.skin = v.skin

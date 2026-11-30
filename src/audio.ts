@@ -1,5 +1,5 @@
-type Scene = 'deck' | 'battle' | 'boss' | 'pause'
-type Cue = 'tap' | 'shoot' | 'hit' | 'kill' | 'hurt' | 'burst' | 'upgrade' | 'wave' | 'boss' | 'over'
+type Scene = 'deck' | 'battle' | 'crisis' | 'boss' | 'burst' | 'pause'
+type Cue = 'tap' | 'shoot' | 'hit' | 'kill' | 'hurt' | 'burst' | 'upgrade' | 'wave' | 'boss' | 'defeat' | 'over'
 type Bus = 'music' | 'effects'
 
 interface AudioGraph {
@@ -40,7 +40,8 @@ const SCORE = [
   [32, 59, 63, 68, 70],
 ] as const
 const ARP = [1, 3, 2, 4, 3, 2, 4, 2] as const
-const TEMPO = { deck: 86, battle: 108, boss: 120 } as const
+const TEMPO = { deck: 86, battle: 108, crisis: 114, boss: 120, burst: 120 } as const
+const KILL_SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19] as const
 const hz = (note: number) => 440 * 2 ** ((note - 69) / 12)
 const QUIET = 0.0001
 
@@ -91,6 +92,11 @@ export class Soundscape {
 
   setScene(scene: Scene): void {
     if (this.scene === scene) return
+    // Combat layers enter on the next sixteenth, keeping the harmony and beat position.
+    if (scene !== 'pause' && scene !== 'deck' && this.scene !== 'pause' && this.scene !== 'deck') {
+      this.scene = scene
+      return
+    }
     this.stopMusic()
     this.scene = scene
     this.step = 0
@@ -244,7 +250,22 @@ export class Soundscape {
     const chord = SCORE[bar % SCORE.length]
     const deck = this.scene === 'deck'
     const boss = this.scene === 'boss'
+    const crisis = this.scene === 'crisis'
+    const surge = this.scene === 'burst'
     const note = (pitch: number, timbre: Timbre) => this.sound('music', time, hz(pitch), timbre)
+
+    if (crisis && (beat % 8 === 0 || beat % 8 === 3)) {
+      note(chord[0] + 12, { type: 'triangle', level: beat % 8 ? 0.12 : 0.21, duration: tick * 1.6,
+        endHz: hz(chord[0]), cutoff: 560 })
+    }
+    if (boss && beat % 4 === 2) {
+      note(chord[0] + (beat === 14 ? 19 : 7), { type: 'sawtooth', level: 0.115,
+        duration: tick * 2.4, attack: 0.035, cutoff: 780, pan: -0.2 })
+    }
+    if (surge && beat % 2 === 1) {
+      const crest = chord[1 + (Math.floor(beat / 2) % 4)] + 12
+      note(crest, { type: 'sine', level: 0.12, duration: tick * 3.3, pan: beat % 4 === 1 ? -0.5 : 0.5 })
+    }
 
     if (beat === 0) {
       for (let i = 1; i <= 4; i++) {
@@ -293,7 +314,7 @@ export class Soundscape {
       })
       if (!deck) this.sound('music', time, 175, { level: 0.072, duration: 0.11, endHz: 108 })
     }
-    if (beat % (deck ? 8 : 4) === 2 || (boss && beat % 4 === 0)) {
+    if (beat % (deck ? 8 : 4) === 2 || (boss && beat % 4 === 0) || (crisis && beat % 4 === 3)) {
       this.sound('music', time, 0, {
         type: 'noise',
         level: deck ? 0.028 : 0.048,
@@ -305,7 +326,7 @@ export class Soundscape {
     }
   }
 
-  play(name: Cue): void {
+  play(name: Cue, combo = 1): void {
     const graph = this.graph
     if (!graph || this.muted || !this.volume || document.hidden || graph.context.state !== 'running') return
     const now = graph.context.currentTime
@@ -333,9 +354,11 @@ export class Soundscape {
       case 'hit':
         tone(0, { type: 'noise', level: 0.08, duration: 0.061, cutoff: 1430, filter: 'bandpass' })
         break
-      case 'kill':
-        chime([80, 87], 0.046, 0.088)
+      case 'kill': {
+        const rise = KILL_SCALE[Math.max(0, Math.min(combo - 1, KILL_SCALE.length - 1))]
+        chime([69 + rise, 76 + rise], 0.038, 0.102)
         break
+      }
       case 'hurt':
         tone(168, { type: 'sawtooth', level: 0.18, duration: 0.27, cutoff: 630, endHz: 57 })
         tone(0, { type: 'noise', level: 0.11, duration: 0.12, cutoff: 1300 })
@@ -354,6 +377,10 @@ export class Soundscape {
       case 'boss':
         tone(123, { type: 'sawtooth', level: 0.19, duration: 0.68, attack: 0.07, cutoff: 760, endHz: 98 })
         tone(146, { type: 'triangle', level: 0.13, duration: 0.67, attack: 0.05, endHz: 110 }, 0.27)
+        break
+      case 'defeat':
+        tone(156, { level: 0.22, endHz: 44, duration: 0.56 })
+        chime([66, 73, 78, 85], 0.095, 0.15)
         break
       case 'over':
         chime([76, 71, 68, 61], 0.17, 0.15)
