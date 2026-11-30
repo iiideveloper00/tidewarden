@@ -3,6 +3,9 @@ import { AFFIXES, CAPTAINS, frontAt, Kind, SPECIES } from './encounters'
 import { Game, type Enemy } from './game'
 import { CX, CY, H, W, clamp } from './space'
 import { Sprites } from './sprites'
+import { SECTORS } from './campaign'
+import { planet } from './atlas-art'
+import { FOG_REACH } from './weather'
 
 function glowSprite(r: number, g: number, b: number) {
   const canvas = document.createElement('canvas')
@@ -20,7 +23,7 @@ function glowSprite(r: number, g: number, b: number) {
   c.fillRect(0, 0, 64, 64)
   return canvas
 }
-function makeSky(seed: number) {
+function makeSky(seed: number, sector?: number) {
   const canvas = document.createElement('canvas')
   canvas.width = 220
   canvas.height = 336
@@ -41,6 +44,7 @@ function makeSky(seed: number) {
       (noise[(a + 53) & 4095] * (1 - u) + noise[(a + 54) & 4095] * u) * v
     )
   }
+  const tone = sector === undefined ? [8,69,80] : SECTORS[sector].sky
   for (let y = 0; y < 336; y++)
     for (let x = 0; x < 220; x++) {
       const k = (y * 220 + x) * 4
@@ -51,12 +55,18 @@ function makeSky(seed: number) {
         cloud(x * 0.2, y * 0.2) * 0.16
       const strength = Math.max(0, 1 - Math.abs(x - column) / 95) * fog ** 2
       const purple = Math.max(0, 1 - Math.hypot(x - 12, (y - 256) * 0.63) / 126) * fog
-      pixels.data[k] = 5 + strength * 8 + purple * 44
-      pixels.data[k + 1] = 13 + strength * 69 + purple * 6
-      pixels.data[k + 2] = 24 + strength * 80 + purple * 42
+      const band = strength * (sector === undefined ? 1 : 1.8)
+      pixels.data[k] = 5 + band * tone[0] + purple * 44
+      pixels.data[k + 1] = 13 + band * tone[1] + purple * 6
+      pixels.data[k + 2] = 24 + band * tone[2] + purple * 42
       pixels.data[k + 3] = 255
     }
   ctx.putImageData(pixels, 0, 0)
+  if (sector !== undefined) {
+    ctx.globalAlpha = 0.43
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(planet(sector), sector % 2 ? 126 : -18, 14, 104, 85)
+  }
   return canvas
 }
 export class Renderer {
@@ -90,7 +100,7 @@ export class Renderer {
     private readonly wavefront: HTMLElement,
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!
-    this.sky = makeSky(game.seed)
+    this.sky = makeSky(game.seed, game.passage?.sector)
     const rng = random(game.seed ^ 0x32155)
     this.stars = Array.from({ length: 158 }, () => ({
       x: rng() * (W + 18) - 9,
@@ -326,6 +336,7 @@ export class Renderer {
     c.globalAlpha = 1
     c.translate(this.panX, this.panY)
     c.scale(this.zoom, this.zoom)
+    g.weather?.draw(c, g)
     c.lineWidth = 0.65
     c.strokeStyle = '#76c2c016'
     for (let i = 0; i < 6; i++) {
@@ -404,6 +415,7 @@ export class Renderer {
         c.stroke()
       }
       c.globalAlpha = e.submerged ? 0.12 : e.hidden ? 0.21 : 1
+      if (!boss && g.weather?.active('mist') && (g.cores[0].x - e.x) ** 2 + (g.cores[0].y - e.y) ** 2 > FOG_REACH ** 2) c.globalAlpha *= 0.38
       if (e.flash > 0) c.globalCompositeOperation = 'lighter'
       this.sprites.draw(
         c,
@@ -589,7 +601,9 @@ export class Renderer {
         CX,
         CY - 86,
       )
-      const debut = SPECIES.find((s, i) => i >= Kind.Brood && s.wave === g.wave)
+      const debut = g.weather
+        ? SPECIES[g.weather.sector.kinds[Math.min(g.wave, g.weather.sector.kinds.length - 1)]]
+        : SPECIES.find((s, i) => i >= Kind.Brood && s.wave === g.wave)
       const front = frontAt(g.wave)
       if (front) {
         c.font = 'bold 16px system-ui'

@@ -4,8 +4,11 @@ import { deepBossStep } from './deep-bosses'
 import { center, clamp, CX, CY, d2, Grid, H, Pool, W, type Point } from './space'
 import type { Soundscape } from './audio'
 import { Haptics } from './haptics'
+import { FINAL_WAVE, KEEPERS, SECTORS, type Passage } from './campaign'
+import { FOG_REACH, SAFE_ORBIT, Weather } from './weather'
 
-export type Phase = 'battle' | 'upgrade' | 'over'
+export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
+export type Voyage = 'standard' | 'daily' | Passage
 export type Enemy = ReturnType<typeof enemy>
 function enemy() {
   return {
@@ -109,6 +112,10 @@ export class Game {
   readonly variant: typeof variantBase
   readonly seed: number
   readonly dailyKey: string
+  readonly passage?: Passage
+  readonly weather?: Weather
+  readonly keeper?: (typeof KEEPERS)[number]
+  readonly depth: number
   readonly rand: () => number
   private draftRandom: () => number
   private encounters: () => number
@@ -175,7 +182,7 @@ export class Game {
   constructor(
     readonly save: Save,
     readonly audio: Soundscape,
-    mode: 'standard' | 'daily',
+    mode: Voyage,
     seed?: number,
     day = daily(),
   ) {
@@ -186,10 +193,18 @@ export class Game {
     this.fxRandom = random(this.seed ^ 0xe2f01)
     this.lootRandom = random(this.seed ^ 0x1a69)
     this.encounters = random(this.seed)
+    this.passage = typeof mode === 'object' ? { ...mode } : undefined
+    this.depth = this.passage?.depth ?? 0
+    if (this.passage) this.weather = new Weather(SECTORS[this.passage.sector], this.seed, this.depth >= 10 ? 2 : 5)
+    this.keeper = !this.dailyKey && save.campaign ? KEEPERS[save.campaign.keeper] : undefined
     this.talents = this.dailyKey ? {} : { ...save.talents }
-    this.variant = this.dailyKey ? day : variantBase
+    this.variant = this.dailyKey ? day : this.passage ? {
+      fire: 1, speed: this.depth >= 1 ? 1.12 : 1, hull: this.depth >= 6 ? 0.82 : 1,
+      tide: this.depth >= 4 ? 0.8 : 1, count: (1 + this.passage.sector * 0.07) * (this.depth >= 3 ? 1.18 : 1),
+    } : variantBase
     this.maxHp = this.hp = Math.round((100 + 12 * this.perm('armor')) * this.variant.hull)
     this.cores.push({ x: CX + Math.cos(this.angle) * this.radius, y: CY + Math.sin(this.angle) * this.radius })
+    if (this.keeper) this.equip(this.keeper.weapon)
     this.startWave()
   }
   lv(id: string) {
@@ -213,13 +228,14 @@ export class Game {
     this.waveTime = 0
     this.phase = 'battle'
     this.spawned = 0
+    this.weather?.reset()
     this.boss = undefined
     this.encounters = random(this.seed ^ Math.imul(this.wave, 0x45d9f3b))
     this.frontAngle = frontAt(this.wave) ? this.encounters() * TAU : 0
     this.frontRank = 0
     this.total = Math.min(142, Math.round((8 + this.wave * 2.4) * this.variant.count))
     if (this.wave % 5 === 0) this.total = Math.ceil(this.total * 0.4)
-    this.nextElite = this.wave >= 4 ? Math.floor(this.total * 0.38) : -1
+    this.nextElite = this.depth >= 7 ? 0 : this.wave >= 4 ? Math.floor(this.total * 0.38) : -1
     this.budget = this.total
     this.spawnTime = 0.4
     this.fireTime = 0.1
@@ -230,7 +246,7 @@ export class Game {
     this.grid.rebuild(this.enemies.items)
     this.audio.play(this.wave % 5 === 0 ? 'boss' : 'wave')
     if (this.wave % 5 === 0) {
-      this.boss = this.spawn(0, bossAt(this.wave))
+      this.boss = this.spawn(0, this.weather?.sector.boss ?? bossAt(this.wave))
     }
     this.updateScore(0)
   }
@@ -314,6 +330,10 @@ export class Game {
         ? 95 + this.wave * 18 + 0.96 * this.wave ** 2
         : (6.8 + this.wave * 1.15 + 0.065 * this.wave ** 2) * species.hull
     e.r = boss >= 0 ? 22 : species.radius
+    if (this.passage) {
+      const armor = 1 + this.passage.sector * 0.09
+      e.hp = e.max *= armor * (boss >= 0 && this.depth >= 9 ? 1.4 : 1)
+    }
     e.speed = boss >= 0 ? 30 : (species.speed + Math.min(30, this.wave * 0.68)) * this.variant.speed
     if (kind === Kind.Ward) e.barrier = Math.ceil(e.max * 0.48)
     e.attack = boss >= 0 ? 2.3 : 2.8 + rng() * 2
@@ -321,8 +341,10 @@ export class Game {
   }
   private spawnGroup() {
     const first = this.spawned === 0
-    const unlocked = SPECIES.filter(s => s.wave <= this.wave)
-    const debut = SPECIES.findIndex((s, i) => i >= Kind.Brood && s.wave === this.wave)
+    const roster = this.weather?.sector.kinds
+    const unlocked = roster ?? SPECIES.map((_, i) => i).filter(k => SPECIES[k].wave <= this.wave)
+    const size = roster ? Math.min(roster.length, this.wave + 1) : unlocked.length
+    const debut = roster ? roster[size - 1] : SPECIES.findIndex((s, i) => i >= Kind.Brood && s.wave === this.wave)
     const front = frontAt(this.wave)
     const packSize = Math.min(4 + 3 * this.latePressure, 1 + this.wave / 4)
     const group = Math.min(this.budget, 1 + Math.floor(this.encounters() * packSize))
@@ -331,7 +353,7 @@ export class Game {
       let kind =
         first && !count && debut >= 0
           ? debut
-          : SPECIES.indexOf(unlocked[Math.floor(this.encounters() * unlocked.length)])
+          : unlocked[Math.floor(this.encounters() * size)]
       let entry: Point | undefined
       if (front && (this.spawned + count) % 9 < 6) {
         const bearing =
@@ -353,7 +375,8 @@ export class Game {
         e.hp = e.max = e.max * 1.55
         e.r += 2
         if (e.affix === 'swift') e.speed *= 1.4
-        this.nextElite = this.wave >= 14 ? index + Math.max(12, 25 - Math.floor(this.wave / 4)) : -1
+        this.nextElite = this.depth >= 7 && this.nextElite === 0 ? Math.floor(this.total * 0.54) :
+          this.wave >= 14 ? index + Math.max(12, 25 - Math.floor(this.wave / 4)) : -1
       }
       if (kind === Kind.Wing && this.budget - count >= 2) {
         for (const side of [-1, 1]) {
@@ -390,6 +413,7 @@ export class Game {
   fire(x: number, y: number, a: number, speed: number, damage: number, hostile = false, homing = 0, lockId = 0) {
     const p = this.bullets.take()
     if (!p) return
+    if (hostile && this.depth >= 5) speed *= 1.2
     p.x = x
     p.y = y
     p.vx = Math.cos(a) * speed
@@ -410,7 +434,8 @@ export class Game {
     const sources = drone ? this.drones : this.cores
     let fired = false
     for (const s of sources) {
-      const target = this.nearest(s.x, s.y, -1, (drone ? 145 : 180) + 12 * this.lv('speed'))
+      const range = this.weather?.active('mist') ? FOG_REACH : (drone ? 145 : 180) + 12 * this.lv('speed')
+      const target = this.nearest(s.x, s.y, -1, range)
       if (!target) continue
       fired = true
       const a = Math.atan2(target.y - s.y, target.x - s.x)
@@ -427,11 +452,12 @@ export class Game {
         }
         continue
       }
+      const lockRange = this.weather?.active('mist') ? FOG_REACH : 210
       const locks =
         !drone && this.lv('prism')
           ? this.grid
-              .near(s.x, s.y, 210, this.targets)
-              .filter(e => !e.hidden && !e.submerged && d2(e, s) < 210 ** 2)
+              .near(s.x, s.y, lockRange, this.targets)
+              .filter(e => !e.hidden && !e.submerged && d2(e, s) < lockRange ** 2)
               .sort((l, r) => d2(s, l) - d2(s, r))
           : []
       for (let i = 0; i < count; i++) {
@@ -609,7 +635,7 @@ export class Game {
         if (other.alive && d2(e, other) < 55 ** 2) this.damage(other, e.max * 0.75)
     }
     this.combo = this.comboTime > 0 ? this.combo + 1 : 1
-    this.comboTime = 2.8
+    this.comboTime = this.depth >= 8 ? 1.8 : 2.8
     this.tide = Math.min(
       100,
       this.tide +
@@ -682,7 +708,7 @@ export class Game {
       this.delayPulse('ember', CX, CY, 1.16, 45)
     }
     this.tide = 0
-    this.hp = Math.min(this.maxHp, this.hp + 5 * this.lv('nova'))
+    this.hp = Math.min(this.maxHp, this.hp + 5 * this.lv('nova') + (this.keeper?.trait === 'afterglow' ? 10 : 0))
     if (this.lv('slow')) this.slow = 2 + this.lv('slow') * 0.4
     return true
   }
@@ -778,6 +804,8 @@ export class Game {
     e.angle = a + swerve
     let speed = e.speed
     const range = Math.sqrt(d2(e, center))
+    if (this.weather?.active('undertow') && range > 91) speed *= 1.65
+    if (this.weather?.active('gravity')) this.weather.pull(e, dt)
     e.attack -= dt
     e.revealed -= dt
     e.traitTime -= dt
@@ -942,6 +970,7 @@ export class Game {
   }
   private shotStep(p: ReturnType<typeof shot>, dt: number) {
     if (p.enemy && this.slow > 0) dt *= 0.48
+    if (this.weather?.active('gravity')) this.weather.pull(p, dt)
     if (p.canReturn && !p.returning && (p.life < 1.14 || p.x < 5 || p.y < 5 || p.x > W - 5 || p.y > H - 5)) {
       p.returning = true
       p.hits.length = 0
@@ -958,10 +987,11 @@ export class Game {
     }
     if (p.homing && (p.steer -= dt) <= 0) {
       p.steer = 0.07
+      const fog = this.weather?.active('mist')
       const lock = p.lockId
-        ? this.enemies.items.find(e => e.id === p.lockId && e.alive && !e.hidden && !e.submerged)
+        ? this.enemies.items.find(e => e.id === p.lockId && e.alive && !e.hidden && !e.submerged && (!fog || d2(e,p) < FOG_REACH ** 2))
         : undefined
-      const t = lock ?? this.nearest(p.x, p.y, p.hits.at(-1), 155)
+      const t = lock ?? this.nearest(p.x, p.y, p.hits.at(-1), fog ? FOG_REACH : 155)
       if (t) {
         const speed = Math.hypot(p.vx, p.vy),
           a = Math.atan2(p.vy, p.vx),
@@ -983,11 +1013,13 @@ export class Game {
         if (d2(p, c) < (13 + this.lv('blade') * 2) ** 2) {
           p.alive = false
           this.emit(p.x, p.y, 6, GOLD)
-          this.tide = Math.min(100, this.tide + 1.5)
+          this.tide = Math.min(100, this.tide + (this.keeper?.trait === 'conductor' ? 6.5 : 1.5))
           return
         }
       if (d2(p, center) < 19 ** 2) {
         p.alive = false
+        // Stray rounds may reach the tower during the final shatter animation.
+        if (this.passage && this.defeatedBoss >= 0 && this.budget === 0 && !this.enemies.items.some(e => e.alive)) return
         this.hurt(p.damage)
       }
       return
@@ -1032,9 +1064,16 @@ export class Game {
   private waveEnd() {
     for (const item of this.drops.items) this.collect(item)
     this.drops.sweep()
+    if (this.passage && this.wave === FINAL_WAVE && this.defeatedBoss === this.weather?.sector.boss) {
+      this.phase = 'victory'
+      this.audio.setScene('pause')
+      this.audio.play('evolve')
+      return
+    }
     this.phase = 'upgrade'
     const respite = this.time < 180 ? 4 : 1
-    this.hp = Math.min(this.maxHp, this.hp + respite + this.lv('repair') * 6 + this.perm('regen') * 3)
+    const repair = respite + this.lv('repair') * 6 + this.perm('regen') * 3 + (this.keeper?.trait === 'relief' ? 4 : 0)
+    this.hp = Math.min(this.maxHp, this.hp + Math.floor(repair * (this.depth >= 2 ? 0.5 : 1)))
     const choices = CARDS.filter(c => this.lv(c.id) < 5)
     // Once every system is fully upgraded the three basic systems remain draftable.
     if (choices.length < 3)
@@ -1056,8 +1095,7 @@ export class Game {
     this.audio.setScene('pause')
     this.audio.play('upgrade')
   }
-  choose(id: string) {
-    if (this.phase !== 'upgrade' || !this.offers.some(c => c.id === id)) return false
+  private equip(id: string) {
     this.levels[id] = this.lv(id) + 1
     if (id === 'hull') {
       this.maxHp += 22
@@ -1067,6 +1105,10 @@ export class Game {
     if (id === 'shield') this.shield++
     if (id === 'core') this.cores.push({ ...center })
     if (id === 'drone') this.drones.push({ ...center })
+  }
+  choose(id: string) {
+    if (this.phase !== 'upgrade' || !this.offers.some(c => c.id === id)) return false
+    this.equip(id)
     this.audio.play('tap')
     this.startWave()
     const evolved = EVOLUTIONS.find(e => e.id === id)
@@ -1109,6 +1151,7 @@ export class Game {
     }
     if (this.cinema > 0) dt *= 0.24 + 0.76 * (1 - this.cinema / this.cinemaDuration) ** 2
     this.waveTime += dt
+    this.weather?.step(this, dt)
     this.comboTime -= dt
     if (this.comboTime <= 0) this.combo = 0
     this.banner -= dt
@@ -1146,12 +1189,14 @@ export class Game {
       this.salvo()
       this.volley++
       this.fireTime = 0.37 / (1 + 0.19 * this.lv('tempo') + 0.05 * this.perm('cadence')) / this.variant.fire
+      if (this.weather?.active('storm') && this.radius > SAFE_ORBIT) this.fireTime *= 2
       if (this.lv('echo') && this.volley % Math.max(2, 7 - this.lv('echo')) === 0) this.echoTime = 0.12
     }
     if (this.echoTime >= 0 && (this.echoTime -= dt) < 0) this.salvo()
     if (this.drones.length && (this.droneTime -= dt) <= 0) {
       this.salvo(true)
       this.droneTime = 0.68 / (1 + 0.12 * this.lv('tempo'))
+      if (this.keeper?.trait === 'beekeeper') this.droneTime *= 0.7
     }
     if (this.lv('wake') && (this.wakeTime -= dt) <= 0) {
       const r = 38 + this.lv('wake') * 7

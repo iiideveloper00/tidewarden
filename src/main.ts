@@ -1,8 +1,12 @@
 import './style.css'
+import './atlas.css'
+import { KEEPERS, SECTORS, FINAL_WAVE, depthLimit, keeperOpen, nextSector, sectorOpen, type Passage } from './campaign'
+import { crewMarkup, depthsMarkup, keeperArt, mapMarkup, routeDetails } from './atlas'
+import { paintArt, paintChart } from './atlas-art'
 import { CARDS, CORES, EVOLUTIONS, cardName, dateKey, daily, FAMILIES, persist, RARITIES, readSave, TALENTS } from './data'
 import { AFFIXES, bossAt, CAPTAINS, Kind, ROTATION, SPECIES } from './encounters'
 import { Soundscape } from './audio'
-import { Game, type Result } from './game'
+import { Game, type Result, type Voyage } from './game'
 import { icon, logo } from './icons'
 import { Renderer } from './render'
 import { Sprites } from './sprites'
@@ -25,7 +29,7 @@ const controlTips = {
 }
 let stored = persist(save)
 let game: Game | undefined, paint: Renderer | undefined, result: Result | undefined
-let mode: 'standard' | 'daily' = 'standard',
+let mode: Voyage = 'standard',
   page = '',
   paused = false,
   evaluated = false,
@@ -36,6 +40,9 @@ let selectedCore = save.skin,
   hudTick = 0,
   lastHud = ''
 let activeDay = dateKey()
+let route: Passage = { sector: nextSector(save.campaign), depth: 0 }
+let mapScroll = 0, crewFromMap = false, previewKeeper = save.campaign.keeper
+let previewDepth = 0
 const root = $('#app')
 root.innerHTML = `<header class="topbar"><div class="top-inner"><div class="identity">${logo}<strong>TIDEWARDEN</strong><span class="identity-divider"></span><span class="terminal-title">守夜終端</span></div>
 <div class="tools"><div class="wallet">${icon('gem', 17)}<b data-dust></b><span>星塵</span></div><i></i><button class="iconbtn" data-action="mute" aria-label="靜音"></button><button class="iconbtn" data-action="settings" aria-label="設定">${icon('settings', 19)}</button></div></div></header>
@@ -74,18 +81,47 @@ function home() {
       <div class="hero-copy"><div class="genre"><span class="signal"><i></i><i></i><i></i></span> ROGUELITE <b>/</b> 星域防衛</div>
         <h1>星潮守夜人</h1><div class="wordmark">TIDEWARDEN</div>
         <p>暗潮將至，孤燈未熄。<br>駕馭光核，守住星海中的最後一道防線。</p>
-        <div class="hero-actions"><button class="primary" data-action="start">${icon('play', 19)}開始守夜</button><button class="secondary" data-action="guide">${icon('book', 18)}操作指南</button></div>
+        <div class="hero-actions"><button class="primary" data-action="map">${icon('branch', 19)}星域戰役</button><button class="secondary" data-action="start">${icon('play', 16)}無盡守夜</button></div>
       </div>
       <div class="location"><i></i> 漂流燈塔 <span>/ DRIFT BEACON</span></div>
     </section>
     <section class="record" aria-label="守夜紀錄">${stat('wave', '最高波次', pad(save.best))}${stat('aim', '累計擊破', format(save.kills).padStart(2, '0'))}${stat('flag', '守夜次數', pad(save.runs))}</section>
     <section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><span>PREPARATION DECK</span><div class="rule"></div></div>
+      <button class="deck-crew" data-action="keepers">${keeperArt(save.campaign.keeper)}<span>守夜人名冊</span><small>現任 · ${KEEPERS[save.campaign.keeper].name}</small>${icon('chevron',16)}</button>
       <div class="module-grid">${moduleCard('daily', 'DAILY CHALLENGE', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', 'TALENT TREE', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', 'CORE HANGAR', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
     </section><button class="archive-entry" data-action="archive"><canvas aria-hidden="true" data-tile="boss4" width="76" height="76"></canvas><span><strong>暗潮圖鑑</strong><em>暗潮生態、首領航跡與武器進化</em></span>${icon('chevron',18)}</button>
-    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.2</span></footer>
+    <button class="deck-guide" data-action="guide">${icon('book',16)}操作指南</button>
+    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.3</span></footer>
   </div>`
   refreshTools()
   drawTiles(deck)
+  paintArt(deck)
+}
+function mapPanel(center = false) {
+  const log = save.campaign
+  modal('map', '已通航 ' + log.clears.filter(d => d >= 0).length + '／' + SECTORS.length + '　·　上下滑動航線', '星域戰役', mapMarkup(save, route))
+  paintChart($('.chart-paper'), log.clears)
+  paintArt(body)
+  drawTiles(body)
+  const scroller = $('.chart-scroll')
+  if (center) {
+    const node = $<HTMLButtonElement>('.star-node[aria-pressed=true]')
+    scroller.scrollTop = node.offsetTop - scroller.clientHeight / 2
+  } else scroller.scrollTop = mapScroll
+}
+function crewPanel(id: number) {
+  previewKeeper = id
+  modal('keepers', '戰役與無盡守夜共用派任', '守夜人名冊', crewMarkup(save, id))
+  paintArt(body)
+}
+function depthPanel(depth: number) {
+  previewDepth = depth
+  modal('depths', '逐級累加規則', '深潮等級', depthsMarkup(save, depth))
+  if (depth > 0) $('.depth-list li:nth-child(' + depth + ')').scrollIntoView({ block: 'nearest' })
+}
+function closeCrew() {
+  if (crewFromMap) mapPanel()
+  else { shut(); home() }
 }
 function drawTiles(parent: HTMLElement) {
   for (const tile of parent.querySelectorAll<HTMLCanvasElement>('canvas[data-tile]')) {
@@ -124,7 +160,7 @@ function archive(tab: ArchiveTab = 'tides') {
   }
   const intro = {
     tides: '第四波起，帶詞綴的菁英會掉寶箱。靠近即可取得補給，清場時燈塔也會回收剩餘掉落物。',
-    bosses: '每五波出現一隻首領。血條上的兩道刻度標出變招時機，第四十波後重新輪替。',
+    bosses: '無盡與每日每五波遇上一隻首領，第四十波後重新輪替。戰役的第五波由所選星域的首領鎮守。血條刻度標出變招時機。',
     evolutions: '主武器達五級、搭配裝備達一級，下一次選卡就會出現金色進化卡。',
   }
   modal(
@@ -148,6 +184,7 @@ function archive(tab: ArchiveTab = 'tides') {
 }
 function modal(name: string, eyebrow: string, title: string, content: string, close = true) {
   page = name
+  dialog.className = name === 'map' ? 'atlas-screen' : name === 'depths' ? 'depth-screen' : ''
   body.innerHTML = `<div class="modal-head"><div><span class="micro">${eyebrow}</span><h2 id="dialog-title">${title}</h2></div>${close ? `<button class="iconbtn" data-action="back" aria-label="返回">${icon('close', 18)}</button>` : ''}</div>${content}`
   if (!dialog.open) dialog.showModal()
   dialog.scrollTop = 0
@@ -183,7 +220,7 @@ function guide() {
     'guide',
     'FIELD MANUAL',
     '操作指南',
-    `<div class="guide-list">${rows.map(([ic, t, d]) => `<div>${icon(ic, 24)}<article><h3>${t}</h3><p>${d}</p></article></div>`).join('')}</div><button class="primary wide" data-action="${game ? 'back' : 'start'}">${icon(game ? 'check' : 'play', 16)}${game ? '回到暫停選單' : '開始守夜'}</button>`,
+    `<div class="guide-list">${rows.map(([ic, t, d]) => `<div>${icon(ic, 24)}<article><h3>${t}</h3><p>${d}</p></article></div>`).join('')}</div><button class="primary wide" data-action="${game ? 'back' : 'map'}">${icon(game ? 'check' : 'branch', 16)}${game ? '回到暫停選單' : '前往戰役星圖'}</button>`,
   )
 }
 function dailyPanel() {
@@ -200,7 +237,7 @@ function talents() {
     'talents',
     'TALENT TREE',
     '天賦星圖',
-    `<div class="panel-line"><span>永久強化 · 一般守夜生效</span><b class="currency">${icon('gem', 15)} ${format(save.dust)}</b></div>
+    `<div class="panel-line"><span>永久強化 · 戰役與無盡生效</span><b class="currency">${icon('gem', 15)} ${format(save.dust)}</b></div>
     <div class="talent-grid">${TALENTS.map((t) => {
       const lv = save.talents[t.id] || 0,
         locked = t.parent && !save.talents[t.parent],
@@ -262,9 +299,10 @@ function pause() {
   sound.setScene('pause')
   modal(
     'pause',
-    'SIGNAL PAUSED',
+    game.keeper ? game.keeper.role + ' · ' + game.keeper.name : '標準配裝',
     '守夜暫停',
-    `<div class="panel-line"><span>${mode === 'daily' ? '每日挑戰' : '一般守夜'}</span><b>第 ${pad(game.wave)} 波 · ${clock(game.time)}</b></div>
+    `<div class="panel-line"><span>${game.weather ? game.weather.sector.name + ' · 深潮 ' + game.depth : mode === 'daily' ? '每日挑戰' : '無盡守夜'}</span><b>第 ${pad(game.wave)} 波 · ${clock(game.time)}</b></div>
+    ${game.weather ? '<p class="muted">' + game.weather.sector.weather + '　' + game.weather.sector.tip + '</p>' : ''}
     <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button><button class="secondary" data-action="archive">${icon('archive', 16)}暗潮圖鑑</button><button class="secondary" data-action="guide">${icon('book', 16)}操作指南</button><button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="retire">結算並返航</button></div>`,
     false,
   )
@@ -298,8 +336,23 @@ function finish(retired = false) {
   cancelAnimationFrame(frameId)
   result = game.result()
   const r = result
+  const won = game.phase === 'victory' && !retired
+  const log = save.campaign
+  const previousDepth = depthLimit(log)
+  const crewBefore = KEEPERS.map((_, i) => keeperOpen(log, save.kills, i))
+  const notices: string[] = []
+  if (game.passage && won) {
+    const { sector, depth } = game.passage
+    const first = log.clears[sector] < 0
+    log.clears[sector] = Math.max(log.clears[sector], depth)
+    if (first) notices.push(SECTORS[sector + 1] ? '新航線開放 · ' + SECTORS[sector + 1].name : '五個星域全線通航')
+    if (depthLimit(log) > previousDepth) notices.push('深潮 ' + depthLimit(log) + ' 已開放')
+  }
   save.dust += r.dust
   save.kills += r.kills
+  KEEPERS.forEach((k,i) => {
+    if (!crewBefore[i] && keeperOpen(log, save.kills, i)) notices.push('守夜人加入 · ' + k.name)
+  })
   save.runs++
   save.best = Math.max(save.best, r.wave)
   if (r.dailyKey) {
@@ -311,15 +364,18 @@ function finish(retired = false) {
   sound.setScene('pause')
   modal(
     'result',
-    'WATCH REPORT',
-    retired ? '守夜返航' : '守夜結算',
-    `<div class="reward">${icon('gem', 32)}<div><small>本局取得星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
+    game.passage ? game.weather!.sector.name + '　／　深潮 ' + game.depth : '守夜航行紀錄',
+    won ? '星域通航' : retired ? '守夜返航' : '守夜結算',
+    `${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
+    <div class="reward">${icon('gem', 32)}<div><small>本局取得星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
     <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
-    <div class="result-actions"><button class="secondary" data-action="home">返回甲板</button><button class="primary" data-action="again">${icon('play', 15)}再次守夜</button></div>`,
+    <div class="result-actions"><button class="secondary" data-action="home">返回甲板</button>${game.passage ? '<button class="primary" data-action="result-map">' + icon('branch',16) + '返回星圖</button>' : '<button class="primary" data-action="again">' + icon('play',15) + '再次守夜</button>'}</div>`,
     false,
   )
 }
 function back() {
+  if (page === 'keepers') { closeCrew(); return }
+  if (page === 'depths') { mapPanel(); return }
   if (page === 'archive' && game?.phase === 'upgrade') {
     upgrades()
     return
@@ -374,10 +430,15 @@ function hud(force = false) {
     g.spawned,
     g.budget,
     g.musicScene,
+    g.weather?.stage,
   ].join('/')
   if (!force && key === lastHud) return
   lastHud = key
-  $('#hud-wave').textContent = pad(g.wave)
+  $('#hud-wave').textContent = pad(g.wave) + (g.passage ? '／' + FINAL_WAVE : '')
+  if (g.weather) {
+    const w = g.weather
+    $('#weather-signal').textContent = w.stage === 'calm' ? w.sector.weather + ' · 平靜' : w.stage === 'warning' ? w.sector.weather + '將至' : w.sector.alarm
+  }
   $('#hud-hp').textContent = Math.ceil(g.hp) + ' / ' + g.maxHp
   $('#hull-fill').style.width = (100 * g.hp) / g.maxHp + '%'
   $('#hud-kills').textContent = format(g.kills)
@@ -395,7 +456,7 @@ function hud(force = false) {
   $('#tide-fill').style.width = g.tide + '%'
   $('#burst-tip').textContent = g.tide >= 100 ? '雙擊戰場或按此釋放' : '連續擊破蓄能'
   const next = 5 * Math.ceil(g.wave / 5)
-  $('#next-boss').textContent = '第 ' + pad(next) + ' 波 · ' + CAPTAINS[bossAt(next)].name
+  $('#next-boss').textContent = '第 ' + pad(next) + ' 波 · ' + CAPTAINS[g.weather?.sector.boss ?? bossAt(next)].name
 }
 function loop(t: number) {
   if (!game || !paint || evaluated) return
@@ -417,7 +478,7 @@ function loop(t: number) {
       hud(true)
       upgrades()
     }
-    if (game.phase === 'over') {
+    if (game.phase === 'over' || game.phase === 'victory') {
       hud(true)
       finish()
       return
@@ -434,6 +495,15 @@ function clearTap() {
 let resetTouch = clearTap
 function wireArena() {
   const canvas = $<HTMLCanvasElement>('#arena')
+  // Mobile browsers can suppress the compatibility click immediately after a drag.
+  // Touchend retains its starting target, so a drag from the arena cannot fire a button.
+  $('.thumb-bar').addEventListener('touchend', (e) => {
+    const button = (e.target as Element).closest<HTMLButtonElement>('button')
+    if (!button || button.disabled || e.changedTouches.length !== 1) return
+    e.preventDefault()
+    const touch = e.changedTouches[0]
+    if (button.contains(document.elementFromPoint(touch.clientX, touch.clientY))) button.click()
+  }, { passive: false })
   let pointer: number | undefined,
     downX = 0,
     downY = 0,
@@ -517,7 +587,8 @@ function refreshLoadout() {
     }).join('')
     : '<p class="muted">通過第一波後選擇升級。</p>'
 }
-function start(m: 'standard' | 'daily') {
+function start(m: Voyage) {
+  if (typeof m === 'object' && (!sectorOpen(save.campaign, m.sector) || m.depth < 0 || m.depth > depthLimit(save.campaign))) return
   cancelAnimationFrame(frameId)
   resetTouch()
   game?.haptics.cancel()
@@ -535,6 +606,7 @@ function start(m: 'standard' | 'daily') {
   document.body.classList.add('playing')
   battle.innerHTML = `<div class="combat-layout"><aside class="combat-side"><small class="micro">ORBITAL DEFENSE</small><h2>${m === 'daily' ? '每日挑戰' : '守夜航行'}</h2><p>${m === 'daily' ? daily(game.dailyKey).name : '漂流燈塔防衛線'}</p><div class="radar"><i></i>${logo}</div><span class="side-title">守夜數據</span><div class="readout">擊破暗潮<b id="hud-kills"></b></div><div class="readout">連擊<b id="hud-combo"></b></div><div class="readout">守夜時間<b id="hud-time"></b></div><div class="readout">護盾格數<b id="hud-shield"></b></div></aside>
    <div class="arena-shell"><div class="arena-head"><div class="wave-id"><small>波次</small><strong id="hud-wave"></strong></div><div class="hull"><div><span>${icon('shield', 13)}燈塔耐久</span><b id="hud-hp"></b></div><div class="track"><i id="hull-fill"></i></div></div><b id="battle-signal"></b></div>
+    ${game.weather ? `<div class="sailing-strip" style="--accent:${game.weather.sector.color}"><span>${game.weather.sector.name} · 深潮 ${game.depth}</span><strong id="weather-signal"></strong></div>` : ''}
     <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，雙擊施放星潮爆發。"></canvas><span id="field-chain"></span></div>
     <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button></div><div class="wavefront" aria-hidden="true" hidden></div>
    </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
@@ -556,6 +628,55 @@ document.addEventListener('click', async (e) => {
   sound.unlock()
   if (a !== 'mute' && a !== 'burst') sound.play('tap')
   switch (a) {
+    case 'map':
+      mapPanel(true)
+      break
+    case 'result-map':
+      if (game?.passage && game.phase === 'victory') {
+        const { sector, depth } = game.passage
+        route = { sector: Math.min(SECTORS.length - 1, sector + 1), depth }
+      }
+      leave()
+      mapPanel(true)
+      break
+    case 'sector':
+      route.sector = Number(id)
+      body.querySelectorAll<HTMLButtonElement>('.star-node').forEach(b => b.setAttribute('aria-pressed', String(b === btn)))
+      $('#route-detail').innerHTML = routeDetails(save, route)
+      paintArt($('#route-detail'))
+      drawTiles($('#route-detail'))
+      break
+    case 'keepers':
+      crewFromMap = page === 'map'
+      if (crewFromMap) mapScroll = $('.chart-scroll').scrollTop
+      crewPanel(save.campaign.keeper)
+      break
+    case 'preview-keeper':
+      crewPanel(Number(id))
+      break
+    case 'equip-keeper':
+      if (keeperOpen(save.campaign, save.kills, previewKeeper)) {
+        save.campaign.keeper = previewKeeper
+        write()
+        home()
+        if (crewFromMap) mapPanel()
+        else shut()
+      }
+      break
+    case 'depths':
+      mapScroll = $('.chart-scroll').scrollTop
+      depthPanel(route.depth)
+      break
+    case 'depth-step':
+      depthPanel(Math.max(0, Math.min(depthLimit(save.campaign), previewDepth + Number(id))))
+      break
+    case 'map-back':
+      route.depth = previewDepth
+      mapPanel()
+      break
+    case 'campaign-start':
+      start({ ...route })
+      break
     case 'start':
       start('standard')
       break

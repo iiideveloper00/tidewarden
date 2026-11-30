@@ -1,3 +1,5 @@
+import { emptyLog, readLog, type CampaignLog } from './campaign'
+
 export const TAU = Math.PI * 2
 export function random(seed: number) {
   let state = seed >>> 0
@@ -170,6 +172,7 @@ export const TALENTS = [
   },
 ]
 export interface Save {
+  campaign: CampaignLog
   dust: number
   best: number
   kills: number
@@ -191,6 +194,7 @@ export interface Save {
 export const SAVE_KEY = 'tidewarden.harbor.v1'
 export function readSave(): Save {
   const base: Save = {
+    campaign: emptyLog(),
     dust: 0,
     best: 0,
     kills: 0,
@@ -226,6 +230,7 @@ export function readSave(): Save {
     for (const t of TALENTS)
       base.talents[t.id] = Math.min(5, Math.max(0, Math.floor(Number(v.talents?.[t.id]) || 0)))
     if (typeof v.dailyKey === 'string') base.dailyKey = v.dailyKey
+    base.campaign = readLog(v.campaign, base.kills)
   } catch {
     /* Fresh profile if browser storage is unavailable. */
   }

@@ -1,5 +1,5 @@
 type Scene = 'deck' | 'battle' | 'crisis' | 'boss' | 'burst' | 'pause'
-type Cue = 'tap' | 'shoot' | 'hit' | 'kill' | 'hurt' | 'burst' | 'upgrade' | 'wave' | 'boss' | 'defeat' | 'over' | 'loot' | 'evolve'
+type Cue = 'tap' | 'shoot' | 'hit' | 'kill' | 'hurt' | 'burst' | 'upgrade' | 'wave' | 'boss' | 'defeat' | 'over' | 'loot' | 'evolve' | 'weather'
 type Bus = 'music' | 'effects'
 
 interface AudioGraph {
@@ -380,6 +380,10 @@ export class Soundscape {
         break
       case 'wave':
         chime([61, 68, 75], 0.11, 0.14)
+        break
+      case 'weather':
+        tone(392, { level: 0.11, duration: 0.23, endHz: 370 })
+        tone(494, { type: 'triangle', level: 0.095, duration: 0.32, endHz: 440 }, 0.18)
         break
       case 'boss':
         tone(123, { type: 'sawtooth', level: 0.19, duration: 0.68, attack: 0.07, cutoff: 760, endHz: 98 })
