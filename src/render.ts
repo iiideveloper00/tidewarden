@@ -1,5 +1,6 @@
-import { BOSSES, CORES, random, TAU } from './data'
-import { ENEMY_ART, Game } from './game'
+import { CORES, random, TAU } from './data'
+import { AFFIXES, CAPTAINS, frontAt, Kind, SPECIES } from './encounters'
+import { Game, type Enemy } from './game'
 import { CX, CY, H, W, clamp } from './space'
 import { Sprites } from './sprites'
 
@@ -123,8 +124,10 @@ export class Renderer {
   }
   point(x: number, y: number) {
     const r = this.canvas.getBoundingClientRect()
-    return { x: ((x - r.left - this.ox) / this.scale - this.panX) / this.zoom,
-      y: ((y - r.top - this.oy) / this.scale - this.panY) / this.zoom }
+    return {
+      x: ((x - r.left - this.ox) / this.scale - this.panX) / this.zoom,
+      y: ((y - r.top - this.oy) / this.scale - this.panY) / this.zoom,
+    }
   }
   dragDistance(pixels: number) {
     return pixels / this.scale
@@ -138,7 +141,10 @@ export class Renderer {
     c.stroke()
   }
   private wake(color: string) {
-    const c = this.ctx, g = this.game, lead = g.cores[0], trail = this.trail
+    const c = this.ctx,
+      g = this.game,
+      lead = g.cores[0],
+      trail = this.trail
     if (this.trailTime < 0) {
       for (const q of trail) {
         q.x = lead.x
@@ -149,7 +155,8 @@ export class Renderer {
       const prev = trail[this.trailHead]
       this.trailHead = (this.trailHead + 1) % trail.length
       const q = trail[this.trailHead]
-      const dx = lead.x - prev.x, dy = lead.y - prev.y
+      const dx = lead.x - prev.x,
+        dy = lead.y - prev.y
       const length = Math.max(1, Math.hypot(dx, dy))
       q.x = lead.x
       q.y = lead.y
@@ -165,8 +172,9 @@ export class Renderer {
       for (let n = 0; n < trail.length; n++) {
         const i = edge ? trail.length - 1 - n : n
         const q = trail[(this.trailHead + 1 + i) % trail.length]
-        const width = (edge ? -1 : 1) * 3.2 * i / (trail.length - 1)
-        const x = q.x + q.nx * width, y = q.y + q.ny * width
+        const width = ((edge ? -1 : 1) * 3.2 * i) / (trail.length - 1)
+        const x = q.x + q.nx * width,
+          y = q.y + q.ny * width
         if (edge === 0 && n === 0) c.moveTo(x, y)
         else c.lineTo(x, y)
       }
@@ -179,7 +187,8 @@ export class Renderer {
         const q = trail[(this.trailHead + 1 + i) % trail.length]
         const t = i / (trail.length - 1)
         const spread = (layer ? -1 : 1) * Math.sin(t * Math.PI) * 4.5
-        const x = q.x + q.nx * spread, y = q.y + q.ny * spread
+        const x = q.x + q.nx * spread,
+          y = q.y + q.ny * spread
         if (i === 0) c.moveTo(x, y)
         else c.lineTo(x, y)
       }
@@ -189,6 +198,84 @@ export class Renderer {
       c.stroke()
     }
     c.globalAlpha = 1
+  }
+  private sight(x: number, y: number, tx: number, ty: number, color: string) {
+    const c = this.ctx
+    c.setLineDash([4, 6])
+    c.strokeStyle = color
+    c.lineWidth = 1.2
+    c.beginPath()
+    c.moveTo(x, y)
+    c.lineTo(tx, ty)
+    c.stroke()
+    c.setLineDash([])
+  }
+  private warnings(e: Enemy) {
+    const c = this.ctx
+    if (e.boss >= 4 && e.age < 1.6 && this.game.save.intensity > 0) {
+      const t = e.age / 1.6,
+        fade = Math.sin(Math.PI * t) * this.game.save.intensity
+      const ink = CAPTAINS[e.boss].color
+      c.save()
+      c.globalAlpha = fade
+      c.strokeStyle = ink
+      if (e.boss === 4) {
+        for (let i = 0; i < 3; i++) {
+          c.beginPath()
+          c.ellipse(e.x, e.y + 18 + i * 5, 18 + t * 34 + i * 7, 4 + i * 2, 0, 0, TAU)
+          c.stroke()
+        }
+      } else if (e.boss === 5) {
+        for (const side of [-1, 1]) {
+          const x = e.x + side * (28 + t * 50),
+            y = e.y - 12 + t * 29
+          for (const offset of [-7, 0, 7]) this.sight(e.x + side * 12, e.y + offset, x, y + offset * 2, ink)
+          this.circle(x, y, 7, ink, 2)
+        }
+      } else if (e.boss === 6) {
+        for (let i = 0; i < 6; i++) {
+          const a = i * 2.4
+          this.circle(e.x + Math.cos(a) * (12 + t * 35), e.y + 16 + Math.sin(a) * 11 - t * 46, 2 + (i % 3), ink)
+        }
+      } else {
+        const radius = 68 * (1 - t)
+        for (const side of [-1, 1]) {
+          const x = e.x + Math.cos(t * Math.PI) * radius * side,
+            y = e.y + Math.sin(t * Math.PI) * radius * side
+          this.circle(x, y, 19, ink, 2)
+          this.circle(x + side * 3, y, 15, ink)
+        }
+      }
+      c.restore()
+    }
+    if (e.boss === 7 && e.age > 1.6) {
+      this.sight(e.x, e.y, e.anchorX, e.anchorY, '#eab18348')
+      c.globalAlpha = 0.65
+      this.sprites.draw(c, 'boss7', e.anchorX, e.anchorY, 40, -e.age * 0.2)
+      c.globalAlpha = 1
+    }
+    if (e.windup <= 0) return
+    const col = e.boss >= 0 ? CAPTAINS[e.boss].color : '#ff9b9b'
+    if (e.boss === 5) {
+      for (const x of [e.anchorX, e.otherX]) {
+        this.sight(e.x, e.y, x, e.anchorY, col)
+        this.sight(x, e.anchorY, CX, CY, col)
+        this.circle(x, e.anchorY, 5 + e.windup * 6, col, 2)
+      }
+    } else if (e.boss === 6) {
+      this.sight(e.x, e.y, e.anchorX, e.anchorY, col + '88')
+      this.circle(e.anchorX, e.anchorY, 12 + e.windup * 25, col, 2)
+      this.circle(e.anchorX, e.anchorY, 12, col)
+    } else if (e.boss === 4 || e.boss === 7) {
+      this.circle(e.x, e.y, 15 + e.windup * 35, col, 2)
+      if (e.boss === 7 || e.stage === 3) {
+        this.circle(e.anchorX, e.anchorY, 12 + e.windup * 18, col)
+        this.sight(e.anchorX, e.anchorY, CX, CY, col)
+      }
+    } else if (e.kind === Kind.Fuse) {
+      this.circle(e.x, e.y, 77, '#ff94934d')
+      this.circle(e.x, e.y, 10 + e.windup * 22, col, 2)
+    } else this.sight(e.x, e.y, CX, CY, col)
   }
   draw() {
     const c = this.ctx,
@@ -229,8 +316,7 @@ export class Renderer {
     for (const s of this.stars) {
       c.globalAlpha = 0.2 + s.layer * 0.55 + Math.sin(g.time * (0.5 + s.layer) + s.x) * 0.13
       const x = (s.x / W) * (W + 2 * marginX) - marginX + offsetX * s.layer * 1.8
-      const y =
-        (((s.y / H) * (H + 2 * marginY) + g.time * s.layer * 1.8) % (H + 2 * marginY + 18)) - marginY - 8
+      const y = (((s.y / H) * (H + 2 * marginY) + g.time * s.layer * 1.8) % (H + 2 * marginY + 18)) - marginY - 8
       c.fillRect(x, y, s.s, s.s)
       if (s.layer > 0.975) {
         c.fillRect(x - 1.5, y + 0.5, 4, 0.5)
@@ -309,26 +395,43 @@ export class Renderer {
       if (!e.alive) continue
       const boss = e.boss >= 0
       if (boss) c.drawImage(this.aura[3], e.x - 42, e.y - 42, 84, 84)
-      if (e.windup > 0) {
-        c.setLineDash([4, 6])
-        c.strokeStyle = '#ff8797'
+      this.warnings(e)
+      if (e.submerged) {
+        c.strokeStyle = e.boss >= 0 ? '#9ae6d5' : '#e7bf8d'
+        c.lineWidth = 1.5
         c.beginPath()
-        c.moveTo(e.x, e.y)
-        c.lineTo(e.x + e.dx * 240, e.y + e.dy * 240)
+        c.ellipse(e.x, e.y, 9 + ((e.age * 9) % 8), 4, e.angle, 0, TAU)
         c.stroke()
-        c.setLineDash([])
       }
+      c.globalAlpha = e.submerged ? 0.12 : e.hidden ? 0.21 : 1
       if (e.flash > 0) c.globalCompositeOperation = 'lighter'
       this.sprites.draw(
         c,
-        boss ? 'boss' + e.boss : ENEMY_ART[e.kind],
+        boss ? 'boss' + e.boss : SPECIES[e.kind].art,
         e.x,
         e.y,
         (boss ? 62 : e.r * 3) * (1 + 0.035 * Math.sin(e.age * 4)),
         boss ? (e.boss === 2 ? e.angle : Math.sin(e.age) * 0.1) : e.angle,
       )
       if (e.flash > 0) c.globalCompositeOperation = 'source-over'
-      if (!boss && e.hp < e.max) {
+      c.globalAlpha = 1
+      if (e.barrier > 0) {
+        this.circle(e.x, e.y, e.r + 4, '#90dfff', 1.8)
+        this.circle(e.x, e.y, e.r + 6, '#6bc4ff55')
+      }
+      if (e.frozen > 0) this.circle(e.x, e.y, e.r + 3, '#bcffec', 2)
+      if (e.affix && !e.submerged && !e.hidden) {
+        const mark = AFFIXES[e.affix]
+        const x = clamp(e.x, 24, W - 24),
+          y = clamp(e.y - e.r - 8, 20, H - 16)
+        c.fillStyle = '#0b1624e8'
+        c.fillRect(x - 20, y - 11, 40, 14)
+        c.fillStyle = mark.color
+        c.font = 'bold 11px system-ui'
+        c.textAlign = 'center'
+        c.fillText('◆ ' + mark.name, x, y)
+      }
+      if (!boss && !e.hidden && !e.submerged && e.hp < e.max) {
         const length = e.r * 2
         c.fillStyle = '#483644'
         c.fillRect(e.x - length / 2, e.y - e.r - 5, length, 2)
@@ -336,13 +439,21 @@ export class Renderer {
         c.fillRect(e.x - length / 2, e.y - e.r - 5, (length * e.hp) / e.max, 2)
       }
     }
+    for (const item of g.drops.items) {
+      const chest = item.kind === 'chest'
+      const y = item.y + Math.sin(item.age * 4) * 2
+      this.circle(item.x, y, chest ? 16 : 11, chest ? '#ffd888a6' : '#a5e9d877')
+      this.sprites.draw(c, item.kind, item.x, y, chest ? 31 : 22)
+    }
+    for (const pulse of g.pulses.items) {
+      if (pulse.kind === 'quake') this.circle(pulse.x, pulse.y, 5 + pulse.delay * 29, '#ffcc84', 1.5)
+    }
     for (const s of g.shards.items) {
-      c.globalAlpha = Math.min(1, s.life / s.max * 2.5)
+      c.globalAlpha = Math.min(1, (s.life / s.max) * 2.5)
       this.sprites.draw(c, s.sprite, s.x, s.y, s.size, s.angle, s.part, s.sprite.startsWith('boss') ? fringe : 0)
     }
     c.globalAlpha = 1
-    for (const drone of g.drones)
-      this.sprites.draw(c, 'drone', drone.x, drone.y, 19, g.time * 1.6 + Math.PI / 2)
+    for (const drone of g.drones) this.sprites.draw(c, 'drone', drone.x, drone.y, 19, g.time * 1.6 + Math.PI / 2)
     c.globalCompositeOperation = 'lighter'
     c.lineCap = 'round'
     // All rounds of the same faction share a radius for the duration of a wave.
@@ -352,7 +463,18 @@ export class Renderer {
         hot = layer % 2 === 1,
         trail = hot ? 0.023 : 0.045
       c.globalAlpha = hot ? 1 : 0.28
-      c.strokeStyle = hostile ? (hot ? '#ffa4ac' : '#fa6991') : hot ? '#b9ffec' : col
+      const gold = g.lv('prism') || g.lv('return') || g.lv('quake')
+      c.strokeStyle = hostile
+        ? hot
+          ? '#ffa4ac'
+          : '#fa6991'
+        : gold
+          ? hot
+            ? '#fff2ac'
+            : '#ffc363'
+          : hot
+            ? '#b9ffec'
+            : col
       c.lineWidth = (hostile ? 3.1 : 2 + g.lv('mass') * 0.8) * (hot ? 1 : 2.5)
       c.beginPath()
       for (const p of g.bullets.items) {
@@ -377,12 +499,13 @@ export class Renderer {
     c.globalAlpha = 1
     this.wake(col)
     if (g.aiming) {
-      const x = CX + Math.cos(g.targetAngle) * g.targetRadius, y = CY + Math.sin(g.targetAngle) * g.targetRadius
+      const x = CX + Math.cos(g.targetAngle) * g.targetRadius,
+        y = CY + Math.sin(g.targetAngle) * g.targetRadius
       for (let i = 0; i < 4; i++) {
         c.strokeStyle = col + '93'
         c.lineWidth = 1
         c.beginPath()
-        c.arc(x, y, 15, i * Math.PI / 2 + 0.18, i * Math.PI / 2 + 0.72)
+        c.arc(x, y, 15, (i * Math.PI) / 2 + 0.18, (i * Math.PI) / 2 + 0.72)
         c.stroke()
       }
     }
@@ -398,7 +521,7 @@ export class Renderer {
       this.sprites.draw(c, 'core' + g.save.skin, q.x, q.y, 24, g.time * 0.6, -1, fringe)
     }
     for (const b of g.bolts.items) {
-      c.strokeStyle = '#c9acff'
+      c.strokeStyle = b.color
       c.lineWidth = 1.8
       c.globalAlpha = Math.min(1, b.life * 8)
       c.beginPath()
@@ -422,7 +545,8 @@ export class Renderer {
       c.beginPath()
       for (let i = 0; i < 16; i++) {
         const a = TAU * (i / 16 + 0.018)
-        const x = Math.cos(a), y = Math.sin(a)
+        const x = Math.cos(a),
+          y = Math.sin(a)
         c.moveTo(g.focusX + x * radius, g.focusY + y * radius)
         const end = radius + (i % 3 === 0 ? 25 : 10) * (1 - progress)
         c.lineTo(g.focusX + x * end, g.focusY + y * end)
@@ -445,31 +569,53 @@ export class Renderer {
       const b = g.boss
       c.fillStyle = '#0d1222cc'
       c.fillRect(70, 15, 260, 28)
-      c.fillStyle = '#ffb1bd'
-      c.font = 'bold 11px system-ui'
-      c.fillText(BOSSES[b.boss], CX, 28)
+      const info = CAPTAINS[b.boss]
+      c.fillStyle = info.color
+      c.font = 'bold 13px system-ui'
+      c.fillText(info.name + '　·　' + info.stages[b.stage - 1], CX, 29)
       c.fillStyle = '#513449'
       c.fillRect(83, 34, 234, 3)
-      c.fillStyle = '#f881a6'
+      c.fillStyle = info.color
       c.fillRect(83, 34, (234 * b.hp) / b.max, 3)
+      c.fillStyle = '#131d29'
+      for (const f of [0.33, 0.66]) c.fillRect(83 + 234 * f, 33, 2, 5)
     }
     if (g.banner > 0 && g.cinema === 0 && (g.wave % 5 !== 0 || g.boss?.alive)) {
       c.globalAlpha = Math.min(1, g.banner * 2)
-      c.font = 'bold 11px monospace'
-      c.fillStyle = g.wave % 5 === 0 ? '#ff9cad' : '#92e8d9'
+      c.font = 'bold 13px system-ui'
+      c.fillStyle = g.boss ? CAPTAINS[g.boss.boss].color : '#92e8d9'
       c.fillText(
-        g.wave % 5 === 0 ? '首 領 潮 汐' : '第 ' + String(g.wave).padStart(2, '0') + ' 波',
+        g.boss ? CAPTAINS[g.boss.boss].entry : '第 ' + String(g.wave).padStart(2, '0') + ' 波',
         CX,
         CY - 86,
       )
+      const debut = SPECIES.find((s, i) => i >= Kind.Brood && s.wave === g.wave)
+      const front = frontAt(g.wave)
+      if (front) {
+        c.font = 'bold 16px system-ui'
+        c.fillText(front.name, CX, CY - 62)
+        c.font = '13px system-ui'
+        c.fillText(front.notice, CX, CY - 42)
+      }
+      if (debut || g.boss) {
+        c.font = 'bold 15px system-ui'
+        c.fillText(g.boss ? CAPTAINS[g.boss.boss].name : debut!.name + ' · ' + debut!.trait, CX, CY - 63)
+      }
       c.globalAlpha = 1
     }
     if (g.wave === 1 && g.waveTime < 5) {
       c.globalAlpha = Math.min(1, 5 - g.waveTime)
       c.font = '13px system-ui'
       c.fillStyle = '#c5dedb'
-      c.fillText(g.save.control === 'relative' ? '在下方滑動拇指，即可移動光核' :
-        g.save.control === 'offset' ? '拖曳時，光核瞄向指尖上方' : '按住並拖曳，讓光核迎向暗潮', CX, CY + 170)
+      c.fillText(
+        g.save.control === 'relative'
+          ? '在下方滑動拇指，即可移動光核'
+          : g.save.control === 'offset'
+            ? '拖曳時，光核瞄向指尖上方'
+            : '按住並拖曳，讓光核迎向暗潮',
+        CX,
+        CY + 170,
+      )
       c.globalAlpha = 1
     }
     if (g.cinema > 0) {
@@ -483,8 +629,18 @@ export class Renderer {
       c.fillText(boss ? '首領擊破' : '星潮爆發', CX, y)
       if (boss) {
         c.font = '12px system-ui'
-        c.fillText(BOSSES[g.defeatedBoss], CX, y + 20)
+        c.fillText(CAPTAINS[g.defeatedBoss].name, CX, y + 20)
       }
+      c.globalAlpha = 1
+    }
+    if (g.pickupTime > 0) {
+      c.font = 'bold 13px system-ui'
+      const width = c.measureText(g.pickupText).width + 28
+      c.globalAlpha = Math.min(1, g.pickupTime * 4)
+      c.fillStyle = '#14212def'
+      c.fillRect(CX - width / 2, H - 33, width, 24)
+      c.fillStyle = '#ffdb96'
+      c.fillText(g.pickupText, CX, H - 16)
       c.globalAlpha = 1
     }
     if (strength > 0 && (g.flash > 0 || g.burstFlash > 0)) {

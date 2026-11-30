@@ -1,0 +1,251 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+
+// Load the same TypeScript modules as the phone client without starting a listener.
+const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
+try {
+  const { Game } = await server.ssrLoadModule('/src/game.ts')
+  const { daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
+  const { Kind, SPECIES, ROTATION, bossAt } = await server.ssrLoadModule('/src/encounters.ts')
+  const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
+  const dt = 1 / 60
+  const origin = { x: CX + 90, y: CY }
+  const sound = { play() {}, setScene() {} }
+  const run = (seed = 17) => new Game({ talents: {}, effects: false, haptics: false }, sound, 'standard', seed)
+  const dummy = (g, x = origin.x, y = origin.y, kind = Kind.Skate) => {
+    const e = g.spawn(kind, -1, { x, y })
+    e.max = e.hp = 1000
+    g.grid.rebuild(g.enemies.items)
+    return e
+  }
+  function check(name, fn) {
+    fn()
+    console.log('✓', name)
+  }
+
+  check('八種暗潮能分裂、揭形、破盾、引爆、狙擊、治療、潛行與解隊', () => {
+    const g = run()
+    const brood = g.spawn(Kind.Brood, -1, origin)
+    g.damage(brood, brood.hp)
+    assert.equal(g.enemies.items.filter(e => e.alive && e.kind === Kind.Mote).length, 2)
+    const veil = dummy(g, CX + 94, CY, Kind.Veil)
+    veil.age = 2.4
+    g.enemyStep(veil, dt)
+    assert.ok(veil.hidden)
+    g.damage(veil, 2, false, 'contact')
+    assert.ok(!veil.hidden && veil.revealed > 0)
+    const ward = g.spawn(Kind.Ward, -1, origin)
+    const barrier = ward.barrier
+    g.damage(ward, barrier + 1, false, 'shot')
+    assert.equal(ward.hp, ward.max - 1)
+    ward.attack = 0
+    g.enemyStep(ward, dt)
+    assert.ok(ward.barrier > 0)
+    const fuse = dummy(g, CX + 56, CY, Kind.Fuse)
+    g.enemyStep(fuse, dt)
+    const hull = g.hp
+    g.damage(fuse, fuse.hp)
+    assert.ok(veil.hp < 998 && g.hp === hull)
+    const liveFuse = dummy(g, CX + 56, CY, Kind.Fuse)
+    for (let f = 0; f < 100 && liveFuse.alive; f++) g.enemyStep(liveFuse, dt)
+    assert.ok(g.hp < hull && !liveFuse.alive)
+    const sniper = dummy(g, CX, CY - 140, Kind.Lance)
+    sniper.attack = 0
+    for (let f = 0; f < 80; f++) g.enemyStep(sniper, dt)
+    assert.equal(sniper.y, CY - 140)
+    assert.ok(g.bullets.items.some(p => p.enemy && p.vy > 190))
+    const nurse = dummy(g, CX, CY - 119, Kind.Nurse)
+    sniper.hp = 400
+    nurse.attack = 0
+    g.enemyStep(nurse, dt)
+    assert.ok(sniper.hp > 400 && g.bolts.items.length)
+    const borer = dummy(g, CX, CY - 130, Kind.Borer)
+    borer.age = 2
+    g.enemyStep(borer, dt)
+    g.damage(borer, 20)
+    assert.ok(borer.submerged && borer.hp === borer.max)
+    borer.age = 3.3
+    g.enemyStep(borer, dt)
+    assert.ok(!borer.submerged)
+    g.wave = 10
+    g.startWave()
+    g.spawnGroup()
+    const wing = g.enemies.items.find(e => e.leaderId)
+    assert.ok(wing)
+    const lead = g.enemies.items.find(e => e.id === wing.leaderId)
+    g.damage(lead, lead.hp)
+    g.enemyStep(wing, dt)
+    assert.ok(!wing.leaderId && wing.revealed > 0)
+  })
+
+  check('菁英詞綴、寶箱拾取與清場回收不會重複發獎', () => {
+    const patrol = run()
+    for (let wave = 1; wave <= 20; wave++) {
+      if (wave > 1) patrol.startWave()
+      while (patrol.budget > 0) patrol.spawnGroup()
+      const swift = patrol.enemies.items.find(e => e.affix === 'swift')
+      if (swift) {
+        const base = SPECIES[swift.kind].speed + wave * 0.68
+        assert.ok(Math.abs(swift.speed - base * 1.4) < 1e-8)
+        break
+      }
+      assert.ok(wave < 20, '固定巡航種子應出現迅捷菁英')
+      patrol.enemies.clear()
+    }
+    const g = run()
+    const plated = dummy(g)
+    plated.affix = 'plated'
+    g.damage(plated, 10, false, 'shot')
+    assert.equal(plated.hp, 994)
+    plated.affix = 'mirror'
+    g.damage(plated, 10, false, 'shot')
+    g.damage(plated, 10, false, 'shot')
+    assert.equal(g.bullets.items.filter(p => p.enemy).length, 1)
+    plated.affix = 'leech'
+    plated.traitTime = 0
+    plated.x = CX + 70
+    const hp = plated.hp
+    g.enemyStep(plated, dt)
+    assert.ok(plated.hp > hp && g.hp < g.maxHp)
+    g.damage(plated, plated.hp)
+    assert.equal(g.elites, 1)
+    const chest = g.drops.items.find(d => d.kind === 'chest')
+    const value = chest.value
+    Object.assign(chest, g.cores[0])
+    g.lootStep(dt)
+    assert.equal(g.lootDust, value)
+    g.drop(origin, 'chest', 16)
+    g.waveEnd()
+    assert.equal(g.lootDust, value + 16)
+    assert.equal(g.result().dust, Math.floor(g.kills * 0.7) + value + 16)
+    g.waveEnd()
+    assert.equal(g.lootDust, value + 16)
+  })
+
+  check('金卡僅在配方齊全後出現，可延後選取，同一進化只裝配一次', () => {
+    for (const recipe of EVOLUTIONS) {
+      const g = run()
+      g.levels[recipe.base] = 4
+      g.levels[recipe.partner] = 1
+      g.waveEnd()
+      assert.ok(!g.offers.some(c => c.id === recipe.id))
+      assert.ok(g.choose(recipe.base))
+      g.levels[recipe.partner] = 0
+      g.waveEnd()
+      assert.ok(!g.offers.some(c => c.id === recipe.id))
+      assert.ok(g.choose(recipe.partner))
+      g.waveEnd()
+      assert.equal(g.offers[0].id, recipe.id)
+      assert.ok(g.choose(g.offers[1].id))
+      g.waveEnd()
+      assert.equal(new Set(g.offers.map(c => c.id)).size, 3)
+      assert.ok(g.choose(recipe.id))
+      assert.ok(!g.choose(recipe.id))
+      g.waveEnd()
+      assert.ok(!g.offers.some(c => c.id === recipe.id))
+    }
+  })
+
+  check('八種進化各自改變戰鬥行為', () => {
+    const g = run()
+    const a = dummy(g),
+      b = dummy(g, CX + 68, CY + 18),
+      c = dummy(g, CX + 85, CY + 26)
+    Object.assign(g.levels, { split: 5, seek: 1, prism: 1 })
+    g.salvo()
+    assert.equal(new Set(g.bullets.items.map(p => p.lockId)).size, 3)
+    Object.assign(g.levels, { return: 1, pierce: 5 })
+    g.fire(CX + 60, CY, 0, 100, 10)
+    const needle = g.bullets.items.at(-1)
+    needle.hits.push(a.id)
+    needle.life = 1.1
+    g.shotStep(needle, dt)
+    assert.ok(needle.returning && needle.vx < 0 && !needle.hits.includes(a.id))
+    Object.assign(g.levels, { blast: 5, quake: 1, push: 1, arc: 5, well: 1, storm: 1 })
+    const impact = { x: a.x, y: a.y }
+    g.onHit(a, needle)
+    assert.ok(g.bolts.items.some(l => l.tx === b.x || l.tx === c.x))
+    assert.ok(g.bolts.items.filter(l => l.x === impact.x && l.y === impact.y).length >= 2)
+    assert.equal(g.pulses.items[0].kind, 'quake')
+    const prior = b.hp
+    g.pulseStep(0.4)
+    assert.ok(b.hp < prior)
+    g.drones.push({ x: CX + 45, y: CY })
+    g.levels.hive = 1
+    g.bullets.clear()
+    g.salvo(true)
+    assert.equal(g.bullets.items.length, 2)
+    assert.notEqual(g.bullets.items[0].y, g.bullets.items[1].y)
+    Object.assign(g.levels, { blade: 5, razor: 1, wake: 5, undertow: 1 })
+    const contact = dummy(g, g.cores[0].x, g.cores[0].y)
+    g.bullets.clear()
+    g.orbitStep(dt)
+    assert.ok(contact.hp < contact.max && g.bullets.items.length >= 6)
+    g.wakeTime = 0
+    g.step(dt)
+    assert.ok(g.pulses.items.some(p => p.kind === 'undertow'))
+    g.pulseStep(0.5)
+    assert.ok(contact.frozen > 0)
+    const boss = g.spawn(0, 4, origin)
+    Object.assign(g.levels, { ember: 1, nova: 5 })
+    g.tide = 100
+    assert.ok(g.burst())
+    const postBurst = boss.hp
+    g.pulseStep(1.2)
+    assert.ok(Math.abs(postBurst - boss.hp - boss.max * 0.1) < 1e-8)
+  })
+
+  check('四十波首領輪替與四隻新首領的三段攻勢', () => {
+    assert.deepEqual(
+      Array.from({ length: 8 }, (_, i) => bossAt((i + 1) * 5)),
+      ROTATION,
+    )
+    assert.equal(bossAt(45), bossAt(5))
+    for (const id of [4, 5, 6, 7]) {
+      const g = run(),
+        boss = g.spawn(0, id, origin)
+      const counts = []
+      for (const fraction of [1, 0.6, 0.28]) {
+        boss.hp = boss.max * fraction
+        boss.windup = boss.repeat = boss.attack = 0
+        boss.age = 3
+        g.bullets.clear()
+        for (let f = 0; f < 180; f++) g.enemyStep(boss, dt)
+        counts.push(g.bullets.items.length)
+        assert.equal(boss.stage, counts.length)
+        assert.ok(Number.isFinite(boss.x) && counts.at(-1) > 0)
+      }
+      assert.ok(counts[1] >= counts[0] && counts[2] >= counts[1])
+      if (id === 6) assert.ok(g.enemies.items.some(e => e.kind === Kind.Borer))
+      else assert.ok(counts[2] > counts[0])
+    }
+  })
+
+  check('同一天的挑戰在不同天賦與粒子設定下仍得到相同的前三分鐘', () => {
+    const logs = [false, true].map(effects => {
+      const g = new Game(
+        { talents: effects ? { focus: 5, armor: 5 } : {}, effects, haptics: false },
+        sound,
+        'daily',
+        undefined,
+        daily('2026-11-30'),
+      )
+      const choices = []
+      for (let frame = 0; frame < 180 * 60; frame++) {
+        if (g.phase === 'upgrade') {
+          choices.push(g.offers.map(c => c.id))
+          assert.ok(g.choose(g.offers[0].id))
+        }
+        g.targetAngle = frame * 0.016
+        if (g.tide === 100 && (g.boss || g.enemies.items.length >= 4)) g.burst()
+        g.step(dt)
+        assert.notEqual(g.phase, 'over')
+      }
+      assert.ok(g.bosses >= 1 && g.lootDust > 0)
+      return [choices, g.hp, g.result()]
+    })
+    assert.deepEqual(logs[0], logs[1])
+  })
+} finally {
+  await server.close()
+}

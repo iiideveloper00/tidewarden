@@ -67,7 +67,7 @@ export function daily(key = dateKey()) {
   return { key, seed, ...variants[Math.floor(random(seed ^ 92341)() * variants.length)] }
 }
 export type Family = 'beam' | 'field' | 'hull'
-export const RARITIES = { common: '常規', rare: '稀有', stellar: '星耀' } as const
+export const RARITIES = { common: '常規', rare: '稀有', stellar: '星耀', evolved: '黃金進化' } as const
 export interface Card {
   id: string
   name: string
@@ -108,7 +108,25 @@ export const CARDS: Card[] = cards.map(([id, name, family, icon, desc]) => ({
   id, name, family, icon, desc, rarity: stellar.has(id) ? 'stellar' : rare.has(id) ? 'rare' : 'common',
 }))
 export const FAMILIES = { beam: '光束', field: '星域', hull: '守備' }
-export const BOSSES = ['旋幕水母', '裂晶王冠', '撞星巨鰭', '喚群夜魟']
+export interface Evolution extends Card {
+  base: string
+  partner: string
+}
+const recipes = [
+  ['prism', '萬向星梭', 'split', 'seek', '六枚星梭分頭鎖敵。目標稀少時，多餘星梭會集中追擊。'],
+  ['return', '返航貫星針', 'pierce', 'mass', '穿透針飛出後折返塔心，返程可再擊中同一目標。'],
+  ['quake', '雙震礁炮', 'blast', 'push', '爆點留下金色震核，稍後再爆一次，將暗潮向外推開。'],
+  ['storm', '岔流雷網', 'arc', 'well', '每次命中都會連鎖放電，首個節點另分出一條電弧。'],
+  ['hive', '剪翼蜂巢', 'drone', 'echo', '每架蜂機改以雙翼交叉射擊，兩翼的追蹤彈在目標處會合。'],
+  ['undertow', '回瀾潮環', 'wake', 'slow', '光核放射後，塔心再推出冰環，使圈內暗潮短暫定身。'],
+  ['razor', '彗尾刃輪', 'blade', 'speed', '光核撞擊時旋出六枚刃片，掃過身後與兩翼的暗潮。'],
+  ['ember', '餘燼潮爐', 'nova', 'tide', '爆發之後再引發兩次全場餘震，各削去首領最大耐久的 5%。'],
+]
+export const EVOLUTIONS: Evolution[] = recipes.map(([id, name, base, partner, desc]) => {
+  const card = CARDS.find(c => c.id === base)!
+  return { id, name, base, partner, desc, icon: card.icon, family: card.family, rarity: 'evolved' }
+})
+export const cardName = (id: string) => CARDS.find(c => c.id === id)!.name
 export const CORES = [
   { name: '晨汐', color: '#63ffdf', cost: 0, desc: '冷白晶心，環繞著青綠的潮光。' },
   { name: '日珀', color: '#ffbe67', cost: 60, desc: '橙金色的晶格，封存了初升的恆星。' },

@@ -1,5 +1,6 @@
 import './style.css'
-import { BOSSES, CARDS, CORES, dateKey, daily, FAMILIES, persist, RARITIES, readSave, TALENTS } from './data'
+import { CARDS, CORES, EVOLUTIONS, cardName, dateKey, daily, FAMILIES, persist, RARITIES, readSave, TALENTS } from './data'
+import { AFFIXES, bossAt, CAPTAINS, Kind, ROTATION, SPECIES } from './encounters'
 import { Soundscape } from './audio'
 import { Game, type Result } from './game'
 import { icon, logo } from './icons'
@@ -80,9 +81,70 @@ function home() {
     <section class="record" aria-label="守夜紀錄">${stat('wave', '最高波次', pad(save.best))}${stat('aim', '累計擊破', format(save.kills).padStart(2, '0'))}${stat('flag', '守夜次數', pad(save.runs))}</section>
     <section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><span>PREPARATION DECK</span><div class="rule"></div></div>
       <div class="module-grid">${moduleCard('daily', 'DAILY CHALLENGE', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', 'TALENT TREE', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', 'CORE HANGAR', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
-    </section><footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.1</span></footer>
+    </section><button class="archive-entry" data-action="archive"><canvas aria-hidden="true" data-tile="boss4" width="76" height="76"></canvas><span><strong>暗潮圖鑑</strong><em>暗潮生態、首領航跡與武器進化</em></span>${icon('chevron',18)}</button>
+    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.2</span></footer>
   </div>`
   refreshTools()
+  drawTiles(deck)
+}
+function drawTiles(parent: HTMLElement) {
+  for (const tile of parent.querySelectorAll<HTMLCanvasElement>('canvas[data-tile]')) {
+    sprites.draw(tile.getContext('2d')!, tile.dataset.tile!, tile.width / 2, tile.height / 2, tile.width * 0.92)
+  }
+}
+type ArchiveTab = 'tides' | 'bosses' | 'evolutions'
+function archive(tab: ArchiveTab = 'tides') {
+  const portrait = (art: string) =>
+    `<canvas aria-hidden="true" data-tile="${art}" width="72" height="72"></canvas>`
+  let entries: string
+  if (tab === 'tides') {
+    entries = [...SPECIES.slice(Kind.Brood), ...SPECIES.slice(0, Kind.Brood)]
+      .map(
+        s =>
+          `<article class="archive-specimen">${portrait(s.art)}<div><small>第 ${pad(s.wave)} 波起 · ${s.trait}</small><h3>${s.name}</h3><p>${s.tip}</p></div></article>`,
+      )
+      .join('')
+    entries +=
+      '<h3 class="folio-heading">菁英詞綴</h3>' +
+      Object.values(AFFIXES)
+        .map(a => `<p class="affix-note"><b style="color:${a.color}">◆ ${a.name}</b>${a.tip}</p>`)
+        .join('')
+  } else if (tab === 'bosses') {
+    entries = ROTATION.map((id, i) => {
+      const b = CAPTAINS[id]
+      return `<article class="archive-specimen" style="--ink:${b.color}">${portrait('boss' + id)}<div><small>第 ${pad((i + 1) * 5)} 波 · ${b.entry}</small><h3>${b.name}</h3><p class="stage-list">${b.stages.join(' › ')}</p><p>${b.tip}</p></div></article>`
+    }).join('')
+  } else {
+    entries = EVOLUTIONS.map(e => {
+      const owned = game?.lv(e.id)
+      const base = Math.min(5, game?.lv(e.base) ?? 0),
+        support = !!game?.lv(e.partner)
+      return `<article class="archive-recipe"><div class="recipe-head">${icon(e.icon, 22)}<h3>${e.name}</h3><small>${owned ? '已進化' : base === 5 && support ? '可進化' : FAMILIES[e.family]}</small></div><p>${e.desc}</p><div class="ingredients"><span>${cardName(e.base)} <b>${game ? base + '/' : ''}5 級</b></span><span>${cardName(e.partner)} <b>${game ? (support ? '已裝配' : '缺少') : '1 級'}</b></span></div></article>`
+    }).join('')
+  }
+  const intro = {
+    tides: '第四波起，帶詞綴的菁英會掉寶箱。靠近即可取得補給，清場時燈塔也會回收剩餘掉落物。',
+    bosses: '每五波出現一隻首領。血條上的兩道刻度標出變招時機，第四十波後重新輪替。',
+    evolutions: '主武器達五級、搭配裝備達一級，下一次選卡就會出現金色進化卡。',
+  }
+  modal(
+    'archive',
+    '守夜觀測誌',
+    '暗潮圖鑑',
+    `<nav class="archive-tabs" aria-label="圖鑑分類">${(
+      [
+        ['tides', '暗潮'],
+        ['bosses', '首領'],
+        ['evolutions', '進化'],
+      ] as const
+    )
+      .map(
+        ([key, name]) =>
+          `<button data-action="archive-tab" data-id="${key}" aria-pressed="${key === tab}">${name}</button>`,
+      )
+      .join('')}</nav><p class="folio-intro">${intro[tab]}</p><div class="folio">${entries}</div>`,
+  )
+  drawTiles(body)
 }
 function modal(name: string, eyebrow: string, title: string, content: string, close = true) {
   page = name
@@ -203,7 +265,7 @@ function pause() {
     'SIGNAL PAUSED',
     '守夜暫停',
     `<div class="panel-line"><span>${mode === 'daily' ? '每日挑戰' : '一般守夜'}</span><b>第 ${pad(game.wave)} 波 · ${clock(game.time)}</b></div>
-    <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button><button class="secondary" data-action="guide">${icon('book', 16)}操作指南</button><button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="retire">結算並返航</button></div>`,
+    <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button><button class="secondary" data-action="archive">${icon('archive', 16)}暗潮圖鑑</button><button class="secondary" data-action="guide">${icon('book', 16)}操作指南</button><button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="retire">結算並返航</button></div>`,
     false,
   )
 }
@@ -216,12 +278,15 @@ function upgrades() {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `<p class="muted">潮水暫退。為下一波裝配一項強化。</p><div class="upgrade-list ${save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) =>
-      `<button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" style="--delay:${i * 75}ms"><span class="card-turn">
+    `<div class="draft-heading"><p class="muted">為下一波裝配一項強化。</p><button data-action="recipes">${icon('book',15)}配方</button></div><div class="upgrade-list ${save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+      const recipe = EVOLUTIONS.find(e => e.base === c.id || e.id === c.id)
+      const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
+        '進化搭配 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : '')) : ''
+      return `<button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" style="--delay:${i * 75}ms"><span class="card-turn">
       <span class="card-back" aria-hidden="true">${logo}</span>
       <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
-      <small><b>${RARITIES[c.rarity]}</b> · ${FAMILIES[c.family]} · ${g.lv(c.id) + 1} 級</small><strong>${c.name}</strong><em>${c.desc}</em>
-      </span>${icon('chevron', 14)}</span></span></button>`).join('')}</div>`,
+      <small><b>${RARITIES[c.rarity]}</b> · ${FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em>${c.desc}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}
+      </span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>`,
     false,
   )
 }
@@ -249,11 +314,16 @@ function finish(retired = false) {
     'WATCH REPORT',
     retired ? '守夜返航' : '守夜結算',
     `<div class="reward">${icon('gem', 32)}<div><small>本局取得星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
+    <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
     <div class="result-actions"><button class="secondary" data-action="home">返回甲板</button><button class="primary" data-action="again">${icon('play', 15)}再次守夜</button></div>`,
     false,
   )
 }
 function back() {
+  if (page === 'archive' && game?.phase === 'upgrade') {
+    upgrades()
+    return
+  }
   if (page === 'result' || page === 'upgrade') return
   if (page === 'pause') {
     resume()
@@ -325,7 +395,7 @@ function hud(force = false) {
   $('#tide-fill').style.width = g.tide + '%'
   $('#burst-tip').textContent = g.tide >= 100 ? '雙擊戰場或按此釋放' : '連續擊破蓄能'
   const next = 5 * Math.ceil(g.wave / 5)
-  $('#next-boss').textContent = '第 ' + pad(next) + ' 波 · ' + BOSSES[(next / 5 - 1) % 4]
+  $('#next-boss').textContent = '第 ' + pad(next) + ' 波 · ' + CAPTAINS[bossAt(next)].name
 }
 function loop(t: number) {
   if (!game || !paint || evaluated) return
@@ -441,7 +511,10 @@ function refreshLoadout() {
   const g = game,
     up = CARDS.filter((c) => g.lv(c.id))
   $('#loadout').innerHTML = up.length
-    ? up.map((c) => `<span>${icon(c.icon, 13)}${c.name} <b>${g.lv(c.id)}</b></span>`).join('')
+    ? up.map((c) => {
+      const evolution = EVOLUTIONS.find(e => e.base === c.id && g.lv(e.id))
+      return `<span>${icon(c.icon, 13)}${evolution?.name ?? c.name} <b>${evolution ? '進化' : g.lv(c.id)}</b></span>`
+    }).join('')
     : '<p class="muted">通過第一波後選擇升級。</p>'
 }
 function start(m: 'standard' | 'daily') {
@@ -500,6 +573,15 @@ document.addEventListener('click', async (e) => {
       break
     case 'guide':
       guide()
+      break
+    case 'archive':
+      archive()
+      break
+    case 'recipes':
+      archive('evolutions')
+      break
+    case 'archive-tab':
+      archive(id as ArchiveTab)
       break
     case 'talents':
       talents()

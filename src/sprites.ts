@@ -39,6 +39,13 @@ class Tile {
     }
   }
 
+  oval(x: number, y: number, rx: number, ry: number, color: string) {
+    for (let row = -ry; row <= ry; row++) {
+      const half = Math.round(rx * Math.sqrt(1 - (row / ry) ** 2))
+      this.box(x - half, y + row, half * 2 + 1, 1, color)
+    }
+  }
+
   poly(color: string, ...points: number[]) {
     const rows = points.filter((_, index) => index % 2 === 1)
     const first = Math.max(0, Math.floor(Math.min(...rows)))
@@ -862,6 +869,150 @@ function drone(t: Tile) {
   t.line('#dffff0', 8, 18, 19, 22)
 }
 
+// Paired shell plates, fins and luminous organs share the atlas' integer scanlines.
+function brood(t: Tile) {
+  for (const sign of [-1, 1]) {
+    const y = (n: number) => 32 + n * sign
+    t.poly('#582d57', 5, y(4), 18, y(21), 38, y(24), 56, y(10), 48, y(2), 27, y(5))
+    t.poly('#b65078', 9, y(7), 21, y(18), 38, y(21), 52, y(10), 38, y(9), 26, y(4))
+    t.poly('#f0909f', 16, y(9), 26, y(17), 41, y(17), 32, y(10))
+    t.line('#ffe0b1', 20, y(12), 31, y(15), 38, y(15))
+  }
+  t.oval(33, 32, 10, 5, '#76385c')
+  t.box(31, 30, 7, 3, '#ffe5b9')
+}
+function veil(t: Tile) {
+  t.poly('#544875', 2, 40, 11, 23, 23, 20, 34, 30, 46, 30, 54, 21, 62, 24, 56, 38, 43, 43, 29, 40, 20, 28, 13, 29)
+  t.poly('#9a85ca', 4, 36, 12, 23, 22, 22, 35, 33, 47, 33, 55, 23, 60, 25, 55, 33, 44, 38, 32, 36, 21, 26, 13, 26)
+  t.poly('#574f8b', 24, 22, 20, 8, 32, 18, 38, 29)
+  t.line('#e1d6ff', 8, 30, 17, 23, 23, 24, 35, 34, 47, 34)
+  t.box(54, 26, 4, 3, '#fff2bd')
+}
+function ward(t: Tile) {
+  for (const y of [14, 43]) {
+    t.poly('#92677a', 5, y + 5, 18, y, 44, y + 2, 49, y + 7, 26, y + 5, 10, y + 9)
+  }
+  t.poly('#214968', 11, 32, 22, 14, 42, 10, 57, 22, 59, 35, 47, 52, 23, 47)
+  t.poly('#39778e', 15, 31, 27, 18, 44, 14, 52, 23, 39, 31, 22, 39)
+  t.poly('#75c2c9', 28, 18, 44, 14, 51, 22, 39, 25)
+  t.poly('#305671', 27, 40, 42, 29, 55, 25, 53, 36, 45, 46)
+  t.line('#d0f6e4', 42, 12, 54, 20, 58, 31, 53, 40)
+  t.box(49, 29, 5, 3, '#ffe394')
+}
+function fuse(t: Tile) {
+  for (let i = 0; i < 9; i++) {
+    const a = (i * Math.PI * 2) / 9
+    t.poly(
+      '#e27a66',
+      32 + Math.cos(a - 0.25) * 16,
+      32 + Math.sin(a - 0.25) * 16,
+      32 + Math.cos(a) * 29,
+      32 + Math.sin(a) * 29,
+      32 + Math.cos(a + 0.25) * 15,
+      32 + Math.sin(a + 0.25) * 15,
+    )
+  }
+  t.oval(32, 32, 18, 17, '#803c50')
+  t.oval(31, 29, 14, 13, '#be574e')
+  t.poly('#f8a55d', 21, 28, 28, 18, 33, 25, 29, 31, 33, 38, 25, 34)
+  t.oval(40, 31, 4, 5, '#ffe9a4')
+}
+function lance(t: Tile) {
+  t.poly('#744d75', 2, 13, 21, 23, 42, 28, 62, 32, 39, 38, 15, 40, 3, 51, 10, 34)
+  t.poly('#bb7296', 8, 19, 24, 26, 42, 30, 58, 32, 22, 33, 12, 29)
+  t.poly('#79547d', 22, 26, 20, 12, 35, 24, 41, 29)
+  t.line('#ffceaf', 15, 29, 32, 31, 59, 32)
+  t.box(38, 28, 6, 3, '#fff1c4')
+}
+function nurse(t: Tile) {
+  for (const y of [14, 24, 36, 46]) t.line('#69a99b', 30, 32, 21, y, 14, y + 2, 6, y - 2)
+  for (const [x, y] of [
+    [31, 19],
+    [38, 22],
+    [41, 40],
+    [31, 43],
+    [25, 32],
+  ]) {
+    t.oval(x, y, 8, 9, '#3a776d')
+    t.oval(x - 1, y - 2, 5, 6, '#82bda0')
+  }
+  t.oval(39, 31, 9, 9, '#b3d7a6')
+  t.oval(42, 31, 4, 5, '#fff5bc')
+}
+function borer(t: Tile) {
+  for (let i = 0; i < 5; i++) {
+    const y = 33 + Math.round(Math.sin(i) * 4)
+    t.oval(10 + i * 8, y, 7 + i, 6 + i, '#77505a')
+    t.line('#d79a7a', 7 + i * 8, y - 2, 10 + i * 8, y - 5 - i, 13 + i * 8, y - 4 - i)
+  }
+  t.poly('#d2aa80', 40, 21, 61, 31, 41, 43, 47, 32)
+  t.line('#f8e1aa', 43, 23, 56, 30, 48, 29)
+  t.box(41, 30, 4, 2, '#fff4c4')
+}
+function wing(t: Tile) {
+  t.poly('#475587', 3, 6, 28, 20, 58, 30, 54, 36, 24, 44, 2, 58, 15, 35, 26, 32, 15, 27)
+  t.poly('#8998c6', 8, 11, 29, 23, 48, 29, 29, 31, 16, 26)
+  t.poly('#626eaa', 9, 51, 19, 37, 48, 32, 34, 39)
+  t.line('#c8d5f8', 12, 14, 29, 24, 44, 28)
+  t.box(43, 30, 11, 4, '#ffdda0')
+}
+function bell(t: Tile) {
+  for (const [x, y] of [
+    [14, 46],
+    [25, 50],
+    [39, 51],
+    [49, 45],
+  ]) {
+    t.line('#bf8356', x, y, x - 2, y + 7, x + 1, y + 11)
+    t.box(x - 1, y + 9, 4, 4, '#ffd48f')
+  }
+  t.poly('#855347', 4, 46, 11, 37, 15, 19, 27, 7, 39, 5, 50, 17, 51, 33, 60, 45, 50, 50, 17, 50)
+  t.poly('#d1955e', 7, 43, 15, 36, 19, 19, 29, 10, 37, 9, 42, 17, 34, 21, 30, 35, 23, 43)
+  t.poly('#a9684c', 32, 38, 39, 22, 47, 18, 49, 33, 55, 42, 43, 44)
+  t.line('#ffe4a2', 18, 27, 26, 15, 35, 13, 39, 18, 34, 25, 29, 24, 30, 20, 33, 19)
+  t.line('#ffda88', 6, 44, 21, 47, 44, 47, 56, 44)
+  t.box(32, 37, 8, 3, '#ffe9b5')
+}
+function weaver(t: Tile) {
+  for (const s of [-1, 1]) {
+    const x = (n: number) => 32 + s * n
+    for (let j = 0; j < 3; j++) {
+      t.poly('#89496e', x(4), 22 + j * 7, x(16 + j * 3), 11 + j * 8, x(29), 5 + j * 18, x(22 + j * 2), 21 + j * 7, x(8), 34 + j * 5)
+      t.line('#ec9cc6', x(9), 25 + j * 7, x(18 + j * 2), 15 + j * 8, x(27), 9 + j * 17)
+    }
+  }
+  t.poly('#824564', 32, 4, 42, 19, 39, 38, 34, 57, 29, 60, 23, 38, 23, 20)
+  t.poly('#d37fa6', 32, 8, 37, 20, 33, 38, 28, 48, 26, 24)
+  t.line('#ffe4ca', 32, 14, 32, 32, 29, 39)
+  t.box(34, 43, 3, 7, '#ffc2d9')
+}
+function whale(t: Tile) {
+  t.poly('#37626d', 2, 19, 11, 25, 16, 28, 24, 20, 44, 16, 56, 21, 62, 33, 59, 42, 43, 49, 23, 44, 12, 36, 2, 44, 6, 31)
+  t.poly('#588f90', 16, 30, 28, 21, 45, 19, 55, 24, 59, 34, 47, 32, 32, 36, 23, 37)
+  t.poly('#93c2ac', 22, 38, 36, 39, 51, 34, 59, 35, 55, 41, 42, 45, 30, 43)
+  t.poly('#46777e', 27, 35, 41, 33, 34, 47, 22, 54)
+  t.line('#b1dac1', 46, 21, 43, 12, 47, 7, 52, 7)
+  t.oval(53, 8, 4, 4, '#ffdf93')
+  t.box(52, 27, 4, 3, '#ffecc0')
+  t.line('#436f78', 38, 41, 49, 37, 56, 37)
+}
+function eclipse(t: Tile) {
+  for (const [x, y, r] of [
+    [44, 20, 15],
+    [24, 38, 21],
+  ]) {
+    t.oval(x, y, r, r, '#784559')
+    t.oval(x - 1, y - 2, r - 2, r - 2, '#d68d66')
+    t.oval(x + 2, y + 1, r - 5, r - 5, '#402e4f')
+    t.oval(x + 4, y, r - 8, r - 8, '#273046')
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4
+      t.line('#ffe2a0', x + Math.cos(a) * (r - 4), y + Math.sin(a) * (r - 4), x + Math.cos(a) * r, y + Math.sin(a) * r)
+    }
+    t.poly('#ffd795', x - 7, y, x, y - 3, x + 7, y, x, y + 3)
+  }
+}
+
 const designs: Record<string, (tile: Tile) => void> = {
   tower,
   core0: (t) => crystal(t, 0),
@@ -876,6 +1027,25 @@ const designs: Record<string, (tile: Tile) => void> = {
   boss1: bifurcated,
   boss2: leviathan,
   boss3: summoner,
+  brood, veil, ward, fuse, lance, nurse, borer, wing,
+  boss4: bell, boss5: weaver, boss6: whale, boss7: eclipse,
+  chest: t => {
+    t.poly('#68475a', 6,24, 16,15, 48,15, 58,24, 56,48, 10,50)
+    t.poly('#deab68', 10,24, 17,18, 46,18, 53,24, 52,30, 10,32)
+    t.poly('#a96d4e', 12,35, 52,33, 52,44, 13,46)
+    t.box(27,26,9,12,'#ffe6a2'); t.box(30,30,3,5,'#87614d')
+    t.line('#fff0b8', 13,24, 19,20, 45,20)
+  },
+  repair: t => {
+    t.poly('#477978', 14,12, 45,12, 53,23, 49,48, 38,54, 15,49, 9,30)
+    t.poly('#80b798', 16,17, 44,17, 46,45, 17,46)
+    t.box(27,21,8,20,'#e4ffbe'); t.box(21,27,20,8,'#e4ffbe')
+  },
+  tide: t => {
+    t.poly('#367683', 31,5, 49,29, 48,43, 36,54, 21,51, 14,37)
+    t.poly('#80ddd6', 31,11, 40,29, 32,45, 20,39)
+    t.line('#d3fff2', 30,18, 24,31, 24,36)
+  },
   drone,
 }
 
