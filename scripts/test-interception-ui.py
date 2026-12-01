@@ -317,6 +317,44 @@ def play_relay(browser, url, relative):
     context.close()
 
 
+def play_reserve(browser, url):
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                  has_touch=True, is_mobile=True)
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    profile = {'runs': 1, 'typeSize': 'larger'}
+    page.add_init_script(f'localStorage.setItem({json.dumps(KEY)}, {json.dumps(json.dumps(profile))})')
+    page.goto(url)
+    page.locator('[data-action=start]').first.tap()
+    page.evaluate('interceptionFixture.finishWave()')
+    readiness = page.locator('.draft-readiness > div').filter(has=page.get_by_text('潮汐', exact=True))
+    expect(readiness).to_contain_text('40%')
+    reserve = page.locator('.draft-reserve')
+    reserve.locator('summary').tap()
+    selector = reserve.get_by_label('要保留的卡片')
+    assert selector.bounding_box()['height'] >= 44
+    held_option = selector.locator('option').nth(1)
+    held = held_option.get_attribute('value')
+    name = held_option.text_content()
+    selector.select_option(held)
+    expect(reserve.locator('summary')).to_contain_text(name)
+    page.locator('[data-action=recipes]').tap()
+    page.locator('.sheet-return button').tap()
+    expect(selector).to_have_value(held)
+    page.locator(f'.card-slot:not([data-id="{held}"])').first.tap()
+    expect(page.locator('.draft-readiness')).to_be_hidden()
+    page.evaluate('interceptionFixture.finishWave()')
+    held_card = page.locator(f'.card-slot[data-id="{held}"]')
+    expect(held_card).to_have_count(1)
+    expect(held_card).to_contain_text('上波保留')
+    assert page.locator('dialog').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    held_card.tap()
+    expect(page.locator('.draft-readiness')).to_be_hidden()
+    assert not errors, errors
+    context.close()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--engine', choices=['chromium', 'webkit', 'both'], default='both')
@@ -338,6 +376,8 @@ if __name__ == '__main__':
                         play_draft(browser, f'http://127.0.0.1:{server.server_port}/', args.screens, engine == 'chromium')
                         play_relay(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium')
                         print(engine, '390×844 relay placement and catch, combo relay, clean tide and draft return passed', flush=True)
+                        play_reserve(browser, f'http://127.0.0.1:{server.server_port}/')
+                        print(engine, '390×844 departure readout, reserve selection, return and equip passed', flush=True)
                     finally:
                         browser.close()
             finally:

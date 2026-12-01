@@ -930,6 +930,35 @@ dialog::backdrop {
   gap: 8px;
   margin-top: 8px;
 }
+.draft-readiness {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 8px 0;
+  padding: 5px 2px;
+  border: 1px solid #34545a;
+  border-radius: 8px;
+  background: #14272c;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.draft-readiness > div + div { border-inline-start: 1px solid #34545a; }
+.draft-readiness dt, .draft-readiness small { color: #bacdd0; font-size: .75rem; }
+.draft-readiness dt, .draft-readiness dd { display: inline; }
+.draft-readiness dd { margin: 0 0 0 .25em; color: #d2f9ef; font-weight: 700; font-size: .85rem; }
+.draft-readiness small { display: block; }
+.draft-reserve label { display: block; color: #bacdd0; font-size: .85rem; }
+.draft-reserve select {
+  width: 100%;
+  min-height: 44px;
+  margin-block: 4px 8px;
+  padding-inline: 10px;
+  border: 1px solid #587e79;
+  border-radius: 6px;
+  color: #d2f9ef;
+  background: #182c31;
+  font: inherit;
+}
+.card-copy .carried-upgrade { color: #91f1d9; }
 .card-slot {
   --up: #8ee3cc;
   --edge: #375951;

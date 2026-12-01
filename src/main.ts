@@ -57,7 +57,7 @@ let bookTab: BookTab = 'missions', bookPeriod: Period = 'day', medalGroup = '全
 let archiveTab: ArchiveTab = 'tides'
 let starChart: ReturnType<typeof bindConstellation> | undefined
 let game: Game | undefined, paint: Renderer | undefined
-const draftSections = ['.tide-brief', '.opening-brief', '.oath-dock', '.draft-debrief', '.supply-shop']
+const draftSections = ['.tide-brief', '.opening-brief', '.oath-dock', '.draft-debrief', '.draft-reserve', '.supply-shop']
 let draftView = { scroll: 0, open: [] as string[] }
 let mode: Voyage = 'standard',
   page = '',
@@ -444,6 +444,17 @@ function upgrades(reforged = false) {
   }
   const duty = g.dailyKey ? orderSignal(g, save.records.dailyOrders[g.dailyKey] ?? 0) : undefined
   const departure = departureStatus(g)
+  const reserveChoices = g.reservableUpgrades
+  const queued = reserveChoices.find(card => card.id === g.queuedUpgrade)
+  const reserve = reserveChoices.length ? `<details class="tide-brief draft-reserve"><summary>保留下波升級 <b>${queued?.name ?? '可選一張'}</b></summary>
+    <p>先裝配另一張。下次補給會再提供這張卡一次。</p>
+    <label for="reserve-upgrade">要保留的卡片</label>
+    <select id="reserve-upgrade"><option value="">不保留</option>${reserveChoices.map(card =>
+      `<option value="${card.id}" ${card === queued ? 'selected' : ''}>${card.name}</option>`).join('')}</select></details>` : ''
+  const readiness = g.canCounterCurrent ? `<dl class="draft-readiness" aria-label="出航狀態">
+    <div><dt>耐久</dt><dd>${Math.ceil(g.hp)}／${g.maxHp}</dd><small>${g.waveRecovered > 0 ? '整備 ＋' + Math.ceil(g.waveRecovered) : '目前全滿'}</small></div>
+    <div><dt>潮汐</dt><dd>${Math.floor(g.tide)}%</dd><small>餘潮 ${Math.floor(g.tideReserve)}%</small></div>
+    <div><dt>護盾</dt><dd>${g.shield} 格</dd><small>${g.lv('shield') ? '上限 ' + g.lv('shield') + ' 格' : '可藉裝配取得'}</small></div></dl>` : ''
   const debrief = `<details class="tide-brief draft-debrief"><summary>本波戰況 <b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '無損'} · ${Math.ceil(g.waveTime)} 秒</b></summary>${watchRecap(g)}</details>`
   const draftNote = g.trial?.beam ? '本週僅提供光束升級。' : ''
   const time=g.splits.at(-1), best=save.records.boards.rush?.[0]?.splits?.[g.wave-1]
@@ -453,7 +464,7 @@ function upgrades(reforged = false) {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `${split}<div class="draft-controls">${forgeBench(g)}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${departure ? `<button class="draft-orders secondary" data-action="draft-orders">${icon('flag',16)}<span>出航指令</span><b>${departure}</b>${icon('chevron',14)}</button>` : ''}${openingBriefing(g)}${oathDock(g)}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+    `${split}<div class="draft-controls">${forgeBench(g)}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${departure ? `<button class="draft-orders secondary" data-action="draft-orders">${icon('flag',16)}<span>出航指令</span><b>${departure}</b>${icon('chevron',14)}</button>` : ''}${openingBriefing(g)}${oathDock(g)}${readiness}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
       const recipe = g.recipes.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
         '進化 ' + Math.min(5, g.lv(recipe.base) + 1) + '／5 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : ' 未裝配')) : ''
@@ -461,7 +472,7 @@ function upgrades(reforged = false) {
       <span class="card-back" aria-hidden="true">${logo}</span>
       <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
       <small><b>${RARITIES[c.rarity]}</b> · ${i === 0 && g.signatureCard?.id === c.id ? '專武補給' : FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) ? g.lv(c.id) + ' → ' : '') + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em class="draft-preview">${draftPreview(g, c)}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}${trackedPart === c.id ? '<span class="recipe-hint tracked-part">指定進化零件</span>' : ''}${g.isSuppliedCard(c.id) ? '<span class="recipe-hint supplied-part">本次換入</span>' : ''}
-    </span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>${comparison}${debrief}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}${forgeDock(g)}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div></div>`,
+    ${g.isCarriedUpgrade(c) ? '<span class="recipe-hint carried-upgrade">上波保留</span>' : ''}</span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>${reserve}${comparison}${debrief}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}${forgeDock(g)}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div></div>`,
     false,
   )
   if (!reforged) {
@@ -1215,6 +1226,11 @@ document.addEventListener('click', async (e) => {
 })
 document.addEventListener('change', e => {
   const input = e.target as HTMLSelectElement
+  if (input.id === 'reserve-upgrade' && page === 'upgrade' && game?.reserveUpgrade(input.value)) {
+    sound.play('equip')
+    upgrades(true)
+    $('#reserve-upgrade').focus({ preventScroll: true })
+  }
   if (input.id === 'recipe-track' && page === 'recipes' && game?.trackRecipe(input.value)) {
     sound.play('equip')
     const part = game.trackedPart

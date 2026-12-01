@@ -31,6 +31,46 @@ try {
     console.log('✓', name)
   }
 
+  check('保留補給只在裝配另一張後生效，換補保護卡片且不可連續保留', () => {
+    const g = run(), reference = run()
+    g.waveEnd()
+    reference.waveEnd()
+    const [held, installed] = g.reservableUpgrades
+    assert(g.reserveUpgrade(held.id))
+    assert(!g.reserveUpgrade('invalid'))
+    assert(g.choose(installed.id))
+    assert(reference.choose(installed.id))
+    g.waveEnd()
+    reference.waveEnd()
+    assert.deepEqual(g.offers.slice(0, 3), reference.offers)
+    assert(g.offers.includes(held) && g.isCarriedUpgrade(held))
+    assert.equal(g.offers.filter(card => card === held).length, 1)
+    assert(!g.reserveUpgrade(held.id))
+    for (const family of ['beam', 'field', 'hull'])
+      assert(!g.supplyPlan(family).some(item => item.outgoing === held))
+    const heldNow = g.reservableUpgrades[0]
+    assert(g.reserveUpgrade(heldNow.id) && g.choose(heldNow.id))
+    g.waveEnd()
+    assert(!g.offers.some(card => g.isCarriedUpgrade(card)))
+  })
+
+  check('磁吸鎖定後可立刻換線，拾取只回復實際缺損，波間修復單獨記錄', () => {
+    const g = run()
+    g.hp = g.maxHp - 2
+    Object.assign(g.cores[0], origin)
+    g.drop({ x: origin.x + 36, y: origin.y }, 'repair', 7)
+    g.lootStep(dt)
+    assert.equal(g.drops.items[0].core, g.cores[0])
+    g.cores[0].x = CX - 130
+    for (let i = 0; i < 30; i++) g.lootStep(dt)
+    assert.equal(g.drops.items.length, 0)
+    assert.equal(g.hp, g.maxHp)
+    assert.equal(g.pickupText, '修復 ＋2')
+    g.hp -= 3
+    g.waveEnd()
+    assert.equal(g.waveRecovered, Math.min(3, g.waveRecovery()))
+  })
+
   check('留燈固定位置與容量，光核優先攔截，留燈成果獨立記入戰報', () => {
     const g = run()
     g.cores[0].x = CX + 140

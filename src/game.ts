@@ -120,7 +120,7 @@ export class Game {
   readonly bolts = new Pool(line, 95)
   readonly rings = new Pool(ring, 40)
   readonly shards = new Pool(shard, 128, 40)
-  readonly drops = new Pool(() => ({ alive: false, x: 0, y: 0, kind: 'chest' as Loot, age: 0, value: 0 }), 80)
+  readonly drops = new Pool(() => ({ alive: false, x: 0, y: 0, kind: 'chest' as Loot, age: 0, value: 0, core: undefined as Point | undefined }), 80)
   readonly pulses = new Pool(() => ({ alive: false, x: 0, y: 0, kind: 'quake' as Pulse, delay: 0, damage: 0 }), 80)
   readonly haptics = new Haptics()
   readonly grid = new Grid<Enemy>()
@@ -378,6 +378,21 @@ export class Game {
   targetRadius = 87
   offers: Card[] = []
   private draftBase: Card[] = []
+  private reservedUpgrade?: Card
+  private carriedUpgrade?: Card
+  queuedUpgrade = ''
+  waveRecovered = 0
+
+  get reservableUpgrades() {
+    return this.canCounterCurrent && (!this.passage || this.wave + 1 < FINAL_WAVE) ? this.offers.filter(card => card.rarity !== 'evolved' &&
+      card !== this.carriedUpgrade && card !== this.signatureCard && this.lv(card.id) < 5) : []
+  }
+  reserveUpgrade(id: string) {
+    if (this.phase !== 'upgrade' || (id && !this.reservableUpgrades.some(card => card.id === id))) return false
+    this.queuedUpgrade = id
+    return true
+  }
+  isCarriedUpgrade(card: Card) { return card === this.carriedUpgrade }
   private beforeSupply?: { cards: Card[]; track?: string }
   boss: Enemy | undefined
   private echoTime = -1
@@ -882,7 +897,7 @@ export class Game {
   }
   private drop(e: Point, kind: Loot, value: number) {
     const item = this.drops.take()
-    if (item) Object.assign(item, { x: clamp(e.x, 14, W - 14), y: clamp(e.y, 14, H - 14), age: 0, kind, value })
+    if (item) Object.assign(item, { x: clamp(e.x, 14, W - 14), y: clamp(e.y, 14, H - 14), age: 0, kind, value, core: undefined })
   }
   private collect(item: (typeof this.drops.items)[number]) {
     if (!item.alive) return
@@ -894,15 +909,16 @@ export class Game {
     }
     const heal = item.kind === 'repair' ? item.value : item.kind === 'chest' ? 5 : 0
     const charge = item.kind === 'tide' ? item.value : item.kind === 'chest' ? 10 : 0
-    const recovery = heal ? heal + 2 * this.perm('patch') : 0
-    this.hp = Math.min(this.maxHp, this.hp + recovery)
+    const recovery = heal ? Math.min(this.maxHp - this.hp, heal + 2 * this.perm('patch')) : 0
+    this.hp += recovery
     const charged = Math.min(100 - this.tide, charge)
     this.tide += charged
     const reserve = this.bankTide((charge - charged) / 2)
     const gained = [charged > 0 ? '潮汐 ＋' + Number(charged.toFixed(1)) + '%' : '',
       reserve > 0 ? '餘潮 ＋' + Number(reserve.toFixed(1)) + '%' : ''].filter(Boolean).join(' · ')
-    const msg = item.kind === 'chest' ? '寶箱 · 星塵 ＋' + item.value + (gained ? ' · ' + gained : '')
-      : heal ? '修復 ＋' + recovery : gained || '潮汐已滿'
+    const repair = recovery > 0 ? '修復 ＋' + Math.ceil(recovery) : ''
+    const msg = item.kind === 'chest' ? ['寶箱 · 星塵 ＋' + item.value, repair, gained].filter(Boolean).join(' · ')
+      : heal ? repair || '耐久已滿' : gained || '潮汐已滿'
     this.pickupText = msg
     this.pickupTime = 1.4
     this.ripple(item.x, item.y, 27, GOLD)
@@ -912,16 +928,23 @@ export class Game {
     const reach = (48 + this.perm('magnet') * 7) ** 2
     for (const item of this.drops.items) {
       item.age += dt
-      let core: Point | undefined
-      for (const candidate of this.cores) {
-        if (d2(candidate, item) < reach) { core = candidate; break }
+      let core = item.core
+      if (!core) {
+        for (const candidate of this.cores) {
+          if (d2(candidate, item) < reach) { core = candidate; break }
+        }
+        if (this.canCounterCurrent && core) {
+          item.core = core
+          this.ripple(item.x, item.y, 18, GOLD, 0.25)
+        }
       }
-      const dest = core ?? center
+      // A tagged pickup heads to the tower even if the light core changes lanes.
+      const dest = item.core ? center : core ?? center
       if (core || item.age > 4) {
         const dist = Math.sqrt(d2(item, dest))
-        if (dist < 12) this.collect(item)
+        if (dist < 12 || (core && d2(item, core) < 12 ** 2)) this.collect(item)
         else {
-          const f = Math.min(1, (dt * (core ? 225 : 135)) / dist)
+          const f = Math.min(1, (dt * (item.core ? 325 : core ? 225 : 135)) / dist)
           item.x += (dest.x - item.x) * f
           item.y += (dest.y - item.y) * f
         }
@@ -1439,7 +1462,8 @@ export class Game {
       this.cleanTide += this.waveCleanTide
     }
     this.phase = 'upgrade'
-    this.hp = Math.min(this.maxHp, this.hp + this.waveRecovery())
+    this.waveRecovered = Math.min(this.maxHp - this.hp, this.waveRecovery())
+    this.hp += this.waveRecovered
     const deck = this.trial?.beam ? beamDeck : CARDS
     const reserved = this.signatureCard
     const choices = deck.filter(c => this.lv(c.id) < 5 && (!reserved ||
@@ -1463,6 +1487,9 @@ export class Game {
     }
     while (this.offers.length < 3 && choices.length)
       this.offers.push(...choices.splice(Math.floor(this.draftRandom() * choices.length), 1))
+    this.carriedUpgrade = this.reservedUpgrade && this.lv(this.reservedUpgrade.id) < 5 ? this.reservedUpgrade : undefined
+    this.reservedUpgrade = undefined
+    if (this.carriedUpgrade && !this.offers.includes(this.carriedUpgrade)) this.offers.push(this.carriedUpgrade)
     this.draftBase = [...this.offers]
     if (this.mode === 'standard') this.applyDraftTrack()
     this.audio.setScene('pause')
@@ -1488,15 +1515,17 @@ export class Game {
     const wanted = this.trackedPart
     if (!wanted || this.offers.some(c => c.id === wanted)) return
     const card = this.recipes.find(e => e.id === wanted) ?? CARDS.find(c => c.id === wanted)
-    const replaceable = this.offers.slice().reverse().find(c => c.rarity !== 'evolved')
+    const replaceable = this.offers.slice().reverse().find(c => c.rarity !== 'evolved' && c !== this.carriedUpgrade)
     const slot = replaceable ? this.offers.indexOf(replaceable) : -1
     if (card && slot >= 0) this.offers[slot] = card
+    else if (card && this.carriedUpgrade && this.offers.includes(this.carriedUpgrade)) this.offers.push(card)
   }
   trackRecipe(id: string) {
     if (this.phase !== 'upgrade' || this.mode !== 'standard') return false
     if (id && !this.recipes.some(e => e.id === id && !this.lv(e.id))) return false
     this.trackedRecipe = id || undefined
     if (!this.resupplied) this.applyDraftTrack()
+    if (!this.offers.some(card => card.id === this.queuedUpgrade)) this.queuedUpgrade = ''
     return true
   }
   supplyPlan(family: Family) {
@@ -1505,7 +1534,7 @@ export class Game {
     // Shopping uses a separate stream, preserving future drafts and encounters.
     const rng = random(this.seed ^ Math.imul(this.wave, 0x5139a) ^ family.charCodeAt(0))
     return this.offers.flatMap((card, slot) =>
-      card.rarity === 'evolved' || card.id === protectedPart || !pool.length
+      card.rarity === 'evolved' || card.id === protectedPart || card.id === this.queuedUpgrade || card === this.carriedUpgrade || !pool.length
         ? [] : [{ slot, outgoing: card, incoming: pool.splice(Math.floor(rng() * pool.length), 1)[0] }])
   }
   isSuppliedCard(id: string) {
@@ -1530,6 +1559,7 @@ export class Game {
     this.resupplied = undefined
     this.vouchers++
     if (track !== this.trackedRecipe) this.applyDraftTrack()
+    if (!this.offers.some(card => card.id === this.queuedUpgrade)) this.queuedUpgrade = ''
     return true
   }
   private workSignal(dt: number) {
@@ -1597,6 +1627,8 @@ export class Game {
     if (this.phase !== 'upgrade') return false
     const card = this.offers.find(c => c.id === id)
     if (!card) return false
+    this.reservedUpgrade = id === this.queuedUpgrade ? undefined : this.reservableUpgrades.find(c => c.id === this.queuedUpgrade)
+    this.queuedUpgrade = ''
     this.waveCard = this.forgedPart ? this.forgedPart.name + '、' + card.name : card.name
     this.equip(id)
     this.picks++

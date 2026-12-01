@@ -560,6 +560,16 @@ export class Renderer {
     for (const item of g.drops.items) {
       const chest = item.kind === 'chest'
       const y = item.y + Math.sin(item.age * 4) * 2
+      if (item.core) {
+        const distance = Math.hypot(item.x - CX, item.y - CY)
+        const wake = 18 / Math.max(18, distance)
+        c.strokeStyle = chest ? '#ffd888b0' : '#a5e9d8b0'
+        c.lineWidth = 2
+        c.beginPath()
+        c.moveTo(item.x, y)
+        c.lineTo(item.x + (item.x - CX) * wake, y + (item.y - CY) * wake)
+        c.stroke()
+      }
       this.circle(item.x, y, chest ? 16 : 11, chest ? '#ffd888a6' : '#a5e9d877')
       this.sprites.draw(c, item.kind, item.x, y, chest ? 31 : 22)
     }

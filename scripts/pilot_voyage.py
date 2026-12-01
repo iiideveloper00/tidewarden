@@ -4,7 +4,7 @@ import math
 import re
 import time
 from pathlib import Path
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect, sync_playwright
 
 KEY = 'tidewarden.harbor.v1'
 DIRECTIONS = ['東', '東南', '南', '西南', '西', '西北', '北', '東北']
@@ -104,8 +104,14 @@ def run_route(page, relative=False, screens=None, retire_after_rescue=False):
         i = 0
         while not page.locator('dialog[open]').count():
             assert time.monotonic() < deadline, (wave, 'clear timeout')
-            if button('burst').is_enabled():
-                button('burst').tap()
+            burst = page.locator('[data-action="burst"]:enabled:visible')
+            if burst.count():
+                try:
+                    burst.tap(timeout=650)
+                except PlaywrightTimeout:
+                    # The auto-fire can finish the wave while Playwright is tapping.
+                    if not page.locator('dialog[open]').count():
+                        raise
             if page.locator('dialog[open]').count():
                 break
             a = (.8*i - 1.6)
