@@ -7,7 +7,8 @@ import { type Sprites } from './sprites'
 import { voyageName } from './voyages'
 import { Seascape } from './seascape'
 import { towerKit, Watchtower, type TowerKit } from './watchtower'
-import { KEEPERS } from './campaign'
+import { KEEPERS, SECTORS } from './campaign'
+import { drawPilotLights, type PilotView } from './pilot-lights'
 import { creaturePose, hitExposure } from './creature-art'
 
 // Fifteen state samples per second, plus room for both ends of a partial interval.
@@ -22,6 +23,7 @@ interface Frame {
   actors:Int16Array; ids:Int32Array; shots:Int16Array; lines:Int16Array; rings:Int16Array
   warning:number | null
   sector?:number; evolutionMask?:number; looks?:Uint8Array
+  pilot?: PilotView
 }
 export interface Clip { version:1; title:string; savedAt:number; seed:number; sector?:number; kit?:TowerKit; zen:boolean; start:number; end:number; frames:Frame[] }
 function packed(size:number, previous?:Int16Array) {
@@ -70,6 +72,10 @@ function sample(g:Game, previous?:Frame): Frame {
     tide:Math.floor(g.tide),burst:g.sea?.call ?? g.burstFlash,finish:g.cinema>0 && g.finisher==='boss' ? g.defeatedBoss : -1,
     fx:g.focusX,fy:g.focusY,actors:actors.subarray(0,n),ids:ids.subarray(0,n/5),shots:shots.subarray(0,s),lines,rings,
     sector:g.visualSector, evolutionMask:g.evolutionMask, looks:looks.subarray(0,n/5),
+    pilot:g.pilot && g.pilot.stage !== 'waiting' && g.pilot.farewell < 1 ? {
+      first:g.pilot.first, second:g.pilot.second, stage:g.pilot.stage, hold:g.pilot.hold,
+      crossing:g.pilot.crossing, farewell:g.pilot.farewell,
+    } : undefined,
     warning:g.trial?.barrage && g.barrageIn<1.35 ? g.barrageAngle : null }
 }
 export class VoyageRecorder {
@@ -168,6 +174,7 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
       c.setLineDash([]);circle(x,y,11,'#ffcb70')
     }
     tower.draw(c,f.evolutionMask ?? 0,t,Math.atan2(coreY-CY,coreX-CX),quiet)
+    if (f.pilot) drawPilotLights(c,f.pilot,t,quiet,SECTORS[sector].color)
     const a=f.actors
     for (let i=0;i<a.length;i+=5) {
       const id=a[i]

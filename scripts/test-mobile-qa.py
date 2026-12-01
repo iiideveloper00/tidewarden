@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 import re
 from playwright.sync_api import expect, sync_playwright
+from pilot_voyage import run_route
 
 
 KEY = 'tidewarden.harbor.v1'
@@ -430,6 +431,12 @@ def check(browser, engine, url):
     pilot.tap('back')
     pilot.tap('back')
     pilot.tap('back')
+    if engine == 'webkit':
+        pilot.tap('settings')
+        page.locator('label:has(input[data-setting="control"][value="direct"])').tap()
+        pilot.tap('back')
+    run_route(page, relative=engine == 'chromium')
+    pilot.tap('home')
     pilot.tap('start')
     pilot.tap('pause')
     pilot.tap('retire')

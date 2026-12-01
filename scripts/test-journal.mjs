@@ -110,6 +110,7 @@ try {
     })
     Object.assign(s.journal, { combo: 60, claims: 99, dailyRuns: 90 })
     s.campaign.clears.fill(10)
+    s.campaign.flags.fill(1)
     for (const key of Object.keys(s.journal.totals)) s.journal.totals[key] = 999
     s.journal.seen = [
       ...SPECIES.map((s) => 'tide/' + s.art),

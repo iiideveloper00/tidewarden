@@ -4,8 +4,9 @@ import { createServer } from 'vite'
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
   const { Game } = await server.ssrLoadModule('/src/game.ts')
+  const { VoyageRecorder } = await server.ssrLoadModule('/src/replay.ts')
   const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
-  const { emptyLog, readLog, sectorOpen, depthLimit, keeperOpen, KEEPERS, SECTORS } = await server.ssrLoadModule('/src/campaign.ts')
+  const { emptyLog, readLog, recordPassage, sectorOpen, depthLimit, keeperOpen, KEEPERS, SECTORS } = await server.ssrLoadModule('/src/campaign.ts')
   const { readSave, persist, daily } = await server.ssrLoadModule('/src/data.ts')
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
   const sound = { play() {}, setScene() {} }
@@ -33,7 +34,7 @@ try {
     assert.ok(keeperOpen(migrated.campaign, migrated.kills, 1))
     assert.ok(persist(migrated))
     assert.deepEqual(readSave(), migrated)
-    assert.deepEqual(readLog({ clears: [99, 2, null, 5], keeper: 3 }, 0), { clears: [10,2,-1,-1,-1], keeper: 0 })
+    assert.deepEqual(readLog({ clears: [99, 2, null, 5], keeper: 3 }, 0), { clears: [10,2,-1,-1,-1], flags: [1,1,0,0,0], keeper: 0 })
     assert.deepEqual(readLog({ clears: [], keeper: 77 }, 2), emptyLog())
     const log = emptyLog()
     assert.equal(depthLimit(log), 0)
@@ -46,6 +47,100 @@ try {
     assert.equal(depthLimit(log), 10)
     assert.ok(keeperOpen(log, 60, 3))
     assert.equal(depthLimit({ clears: [0,0,0,0,0], keeper: 0 }), 5)
+  })
+
+  test('各區首次升旗獨立，跨深潮重挑、重讀及損壞旗位不重發舊獎', () => {
+    const log = readLog({clears:[4,0,0,-1,-1], flags:[3,99,1,7,7]}, 0)
+    assert.deepEqual(log.flags, [3,1,1,0,0])
+    const passage = {sector:0,depth:1}
+    assert.deepEqual(recordPassage(log, passage, 2, false), [])
+    assert.deepEqual(recordPassage(log, passage, 0, true).map(f=>f.dust), [18])
+    assert.equal(log.clears[0], 4)
+    assert.deepEqual(recordPassage(readLog(log,0), passage, 2, true), [])
+    assert.deepEqual(recordPassage(log, {sector:1,depth:0}, 2, true).map(f=>f.dust), [12,18])
+    assert.deepEqual(log.flags,[7,7,1,0,0])
+  })
+
+  test('四名守夜人的兩次護送皆可在首領前打造各自專武，額外精鍛保留兩張側牌', () => {
+    for (const [i, keeper] of KEEPERS.entries()) {
+      const g = sail(i, 0, i, 91)
+      const e = g.signature
+      assert.equal(e.base, keeper.weapon)
+      for (let wave = 1; wave < 5; wave++) {
+        if (wave === 1 || wave === 3) {
+          const p = g.pilot
+          for (let tick = 0; tick < 600 && p.stage !== 'home'; tick++) {
+            if (p.stage === 'meet' || p.stage === 'guide') g.move(p.target.x,p.target.y)
+            g.step(dt)
+          }
+          assert.equal(p.stage,'home')
+          for (let j=0;j<40;j++) g.step(dt)
+          assert.equal(g.wicks,1)
+        } else assert.equal(g.pilot,undefined)
+        g.waveEnd()
+        if (g.wicks) {
+          const sides = g.offers.slice(1)
+          const id = g.signatureCard.id, level = g.lv(id)
+          assert.ok(!g.forge('hull',0))
+          assert.ok(g.forge(id,level))
+          assert.ok(!g.forge(id,level))
+          assert.deepEqual(g.offers.slice(1),sides)
+        }
+        assert.equal(new Set(g.offers.map(c=>c.id)).size,3)
+        if (wave === 4) assert.equal(g.offers[0].id,e.id)
+        assert.ok(g.choose(g.offers[0].id))
+        assert.ok(!g.forge(e.base,g.lv(e.base)))
+      }
+      assert.equal(g.escorted,2)
+      assert.equal(g.wicks,0)
+      assert.equal(g.lv(e.id),1)
+      assert.equal(g.picks,4)
+      assert.ok(g.discoveries.has('evo/'+e.id))
+    }
+  })
+
+  test('可暫存燈芯到下波再鍛，重複點按舊等級不扣芯，剩餘燈芯在返航折算', () => {
+    const g = sail()
+    g.wicks = 2
+    g.waveEnd()
+    assert.ok(g.choose(g.offers[1].id))
+    g.waveEnd()
+    const {id} = g.signatureCard, level = g.lv(id)
+    const before = g.result().dust
+    assert.ok(g.forge(id,level))
+    assert.ok(!g.forge(id,level))
+    assert.equal(g.wicks,1)
+    assert.equal(g.result().dust,before-8)
+    assert.ok(g.forge(id,level+1))
+    assert.equal(g.result().dust,before-16)
+  })
+
+  test('錯過求援不傷塔，伴星不能代接，回放保留當時的領航進度', () => {
+    const g = sail(2)
+    const p = g.pilot
+    const recorder = new VoyageRecorder()
+    g.spawnTime = Infinity
+    g.equip('core')
+    g.move(2*CX-p.first.x, 2*CY-p.first.y)
+    for (let i=0;i<15*60;i++) {
+      g.step(dt)
+      recorder.capture(g)
+    }
+    assert.ok(Math.hypot(g.cores[1].x-p.first.x,g.cores[1].y-p.first.y)<1)
+    assert.equal(p.stage,'missed')
+    assert.equal(g.hp,g.maxHp)
+    assert.equal(g.wicks,0)
+    const frames = recorder.finish(g).frames
+    assert.ok(frames.some(f=>f.pilot?.stage==='meet'))
+    assert.ok(frames.some(f=>f.pilot?.stage==='missed'))
+    assert.ok(frames.every(f=>!f.pilot || f.pilot.hold===0))
+    g.waveEnd()
+    assert.equal(g.forge(g.signature.base,1),false)
+    for (const mode of ['standard','daily','weekly','rush','zen']) {
+      const other = new Game(profile(0),sound,mode,91)
+      assert.equal(other.pilot,undefined)
+      assert.equal(other.signature,undefined)
+    }
   })
 
   test('雙音軌保留舊靜音與零音量，局部損壞各自轉讀', () => {
@@ -167,7 +262,9 @@ try {
       g.damage(g.boss, g.boss.hp)
       g.step(dt)
       assert.equal(g.phase, 'battle', '仍需清理護衛')
+      assert.equal(g.finishingPassage,false)
       g.enemies.clear()
+      assert.ok(g.finishingPassage, '終點清場後暫停返航仍以通關結算')
       g.fire(CX, CY, 0, 0, 150, true)
       g.shotStep(g.bullets.items.at(-1), dt)
       assert.ok(g.hp > 0, '最後碎裂演出期間的殘彈不能推翻已清場的結果')

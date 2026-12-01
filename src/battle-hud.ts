@@ -6,6 +6,7 @@ import { CAPTAINS, ROTATION, bossAt } from './encounters'
 import { rules, specialModes } from './voyage-dock'
 import { names, TRIAL_WAVES, stopwatch, type Special } from './voyages'
 import { format } from './harbor'
+import { PILOT_BOATS } from './pilot-lights'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 export const pad = (n: number) => String(n).padStart(2, '0')
@@ -17,7 +18,7 @@ export function battleMarkup(game: Game) {
    <div class="arena-shell"><div class="arena-head"><div class="wave-id"><small>${game.sea?'拾燈':m==='rush'?'席次':'波次'}</small><strong id="hud-wave"></strong></div><div class="hull"><div><span>${icon(game.sea?'sun':'shield', 13)}${game.sea?'塔燈':'燈塔耐久'}</span><b id="hud-hp"></b></div><div class="track"><i id="hull-fill"></i></div></div><b id="battle-signal"></b></div>
     ${typeof m==='string' && specialModes.includes(m as Special) ? '<div class="sailing-strip mode-strip"><span>'+names[m]+'</span><strong id="mode-signal">'+(game.trial ? rules(game.trial).map(([name])=>name).join(' · ') : '')+'</strong></div>' : ''}
     ${game.weather ? `<div class="sailing-strip" style="--accent:${game.weather.sector.color}"><span>${game.weather.sector.name} · 深潮 ${game.depth}</span><strong id="weather-signal"></strong></div>` : ''}
-    <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，雙擊施放星潮爆發。"></canvas><span id="field-chain"></span></div>
+    <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，雙擊施放星潮爆發。"></canvas><span id="field-chain"></span>${game.passage ? '<div id="pilot-signal" hidden>'+icon('flag',18)+'<div><small>'+PILOT_BOATS[game.passage.sector]+'</small><span role="status"></span></div><b></b></div>' : ''}</div>
     <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button></div><div class="wavefront" aria-hidden="true" hidden></div>
    </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
 }
@@ -48,6 +49,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean) {
     g.weather?.stage,
     g.mode==='rush' ? Math.floor(g.time*10) : '',
     g.sea?.count,
+    g.pilot?.stage, g.pilot && Math.ceil(g.pilot.remaining), g.pilot?.farewell === 1,
   ].join('/')
   if (!force && key === lastHud) return lastHud
   $('#hud-wave').textContent = g.sea ? String(g.sea.count) : pad(g.wave) + (g.passage ? '／'+FINAL_WAVE : g.mode==='rush' ? '／8' : g.trial ? '／'+TRIAL_WAVES : '')
@@ -56,6 +58,16 @@ export function updateHud(g: Game, lastHud: string, force: boolean) {
   if (g.weather) {
     const w = g.weather
     $('#weather-signal').textContent = w.stage === 'calm' ? w.sector.weather + ' · 平靜' : w.stage === 'warning' ? w.sector.weather + '將至' : w.sector.alarm
+    const p = g.pilot, signal = $('#pilot-signal')
+    signal.hidden = !p || p.stage === 'waiting' || p.farewell === 1
+    if (p && !signal.hidden) {
+      const text = p.stage === 'home' ? '燈船入港 · 燈芯 ＋1' : p.stage === 'missed' ? '船已離開 · 繼續守塔' :
+        '光核靠近' + (p.stage === 'meet' ? '① ' : '② ') + p.target.bearing + '方航燈'
+      const label = signal.querySelector('span')!
+      if (label.textContent !== text) label.textContent = text
+      signal.dataset.stage = p.stage
+      signal.querySelector('b')!.textContent = p.stage === 'meet' || p.stage === 'guide' ? Math.ceil(p.remaining) + ' 秒' : ''
+    }
   }
   $('#hud-hp').textContent = g.sea ? '長明' : Math.ceil(g.hp) + ' / ' + g.maxHp
   $('#hull-fill').style.width = (100 * g.hp) / g.maxHp + '%'

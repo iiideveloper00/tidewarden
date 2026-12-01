@@ -1,5 +1,5 @@
 import type { Battery, Report, Weapon } from './journal'
-import { CARDS, EVOLUTIONS, daily, random, TAU, type Card, type Save } from './data'
+import { CARDS, EVOLUTIONS, daily, random, TAU, type Card, type Evolution, type Save } from './data'
 import { AFFIXES, AFFIX_IDS, bossAt, ROTATION, frontAt, Kind, SPECIES } from './encounters'
 import { enemy, stepEnemy, type Enemy } from './enemy-behavior'
 import { center, clamp, CX, CY, d2, Grid, H, Pool, W, type Point } from './space'
@@ -11,6 +11,7 @@ import { FrameQuality } from './frame-quality'
 import { weeklyTrial, TRIAL_WAVES, type Trial, type Voyage } from './voyages'
 import { LanternSea } from './lanterns'
 import { creaturePose } from './creature-art'
+import { PilotLights, WICK_DUST } from './pilot-lights'
 export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
@@ -98,6 +99,11 @@ export class Game {
   readonly passage?: Passage
   readonly weather?: Weather
   readonly keeper?: (typeof KEEPERS)[number]
+  readonly signature?: Evolution
+  pilot?: PilotLights
+  escorted = 0
+  wicks = 0
+  forgedPart?: Card
   readonly depth: number
   readonly rand: () => number
   private draftRandom: () => number
@@ -192,6 +198,7 @@ export class Game {
     if (this.passage) this.weather = new Weather(SECTORS[this.passage.sector], this.seed, this.depth >= 10 ? 2 : 5)
     const equipped = mode === 'standard' || !!this.passage
     this.keeper = equipped && save.campaign ? KEEPERS[save.campaign.keeper] : undefined
+    if (this.passage) this.signature = EVOLUTIONS.find(e => e.base === this.keeper?.weapon)
     this.talents = equipped ? { ...save.talents } : {}
     this.skin = save.skin
     this.variant = this.dailyKey ? day : this.passage ? {
@@ -237,6 +244,9 @@ export class Game {
   }
   startWave() {
     this.wave++
+    this.forgedPart = undefined
+    this.pilot = this.passage && (this.wave === 1 || this.wave === 3)
+      ? new PilotLights(this.seed, this.passage.sector, this.wave) : undefined
     this.burstMusic = 0
     this.waveTime = 0
     this.phase = 'battle'
@@ -924,7 +934,7 @@ export class Game {
       if (d2(p, center) < 19 ** 2) {
         p.alive = false
         // Stray rounds may reach the tower during the final shatter animation.
-        if ((this.passage || this.trial) && this.defeatedBoss >= 0 && this.budget === 0 && !this.enemies.items.some(e => e.alive)) return
+        if (this.finishingPassage) return
         this.hurt(p.damage)
       }
       return
@@ -969,12 +979,19 @@ export class Game {
       d.y = CY + Math.sin(a) * 47
     }
   }
+  private get atDestination() {
+    return (this.passage && this.wave === FINAL_WAVE && this.defeatedBoss === this.weather?.sector.boss)
+      || (this.trial && this.wave === TRIAL_WAVES && this.defeatedBoss === this.trial.boss)
+      || (this.mode === 'rush' && this.bosses === ROTATION.length)
+  }
+  get finishingPassage() {
+    return !!this.atDestination && this.budget === 0 && !this.enemies.items.some(e => e.alive)
+  }
   private waveEnd() {
     this.waves = this.wave
     for (const item of this.drops.items) this.collect(item)
     this.drops.sweep()
-    if ((this.passage && this.wave === FINAL_WAVE && this.defeatedBoss === this.weather?.sector.boss)
-      || (this.trial && this.wave === TRIAL_WAVES) || (this.mode === 'rush' && this.bosses === ROTATION.length)) {
+    if (this.atDestination) {
       this.phase = 'victory'
       this.audio.setScene('pause')
       this.audio.play('evolve')
@@ -985,18 +1002,21 @@ export class Game {
     const repair = respite + this.lv('repair') * 7 + this.perm('regen') * 3 + (this.keeper?.trait === 'relief' ? 4 : 0)
     this.hp = Math.min(this.maxHp, this.hp + Math.floor(repair * (this.depth >= 2 ? 0.5 : 1)))
     const deck = this.trial?.beam ? beamDeck : CARDS
-    const choices = deck.filter(c => this.lv(c.id) < 5)
+    const reserved = this.signatureCard
+    const choices = deck.filter(c => this.lv(c.id) < 5 && (!reserved ||
+      (c.id !== this.signature!.base && c.id !== this.signature!.partner)))
     // Once every system is fully upgraded the three basic systems remain draftable.
     if (choices.length < 3)
       for (const c of deck.filter(c => (this.trial?.beam ? ['power','tempo','mass'] : ['power','hull','repair']).includes(c.id)))
         if (!choices.includes(c)) choices.push(c)
     const recipes = this.recipes
-    this.offers = recipes.filter(e => this.lv(e.base) >= 5 && this.lv(e.partner) && !this.lv(e.id)).slice(0, 3)
+    const ready = recipes.filter(e => this.lv(e.base) >= 5 && this.lv(e.partner) && !this.lv(e.id) && e.id !== reserved?.id)
+    this.offers = reserved ? [reserved, ...ready.slice(0, 2)] : ready.slice(0, 3)
     // One slot follows the player's most developed recipe. The other slots still explore the full deck.
     const paths = recipes.filter(e => !this.lv(e.id) && !this.offers.includes(e))
     const priority = Math.max(0, ...paths.map(e => Math.min(5, this.lv(e.base))))
     const focus = paths.filter(e => this.lv(e.base) === priority)
-    if (focus.length && this.offers.length < 3) {
+    if (!reserved && focus.length && this.offers.length < 3) {
       const recipe = focus[Math.floor(this.draftRandom() * focus.length)]
       const wanted = priority >= 3 && !this.lv(recipe.partner) ? recipe.partner : recipe.base
       const index = choices.findIndex(c => c.id === wanted)
@@ -1006,6 +1026,41 @@ export class Game {
       this.offers.push(...choices.splice(Math.floor(this.draftRandom() * choices.length), 1))
     this.audio.setScene('pause')
     this.audio.play('upgrade')
+  }
+  get signatureCard(): Card | undefined {
+    const e = this.signature
+    if (!e || this.lv(e.id)) return
+    if (this.lv(e.base) >= 5 && this.lv(e.partner)) return e
+    return CARDS.find(c => c.id === (this.lv(e.base) < 5 ? e.base : e.partner))
+  }
+  get wickDust() { return this.wicks * WICK_DUST }
+  forge(id: string, level: number) {
+    const part = this.signatureCard
+    if (this.phase !== 'upgrade' || !this.wicks || !part || part.id !== id || part.rarity === 'evolved'
+      || this.lv(id) !== level || this.offers[0]?.id !== id) return false
+    this.wicks--
+    this.equip(id)
+    this.forgedPart = part
+    this.offers[0] = this.signatureCard!
+    this.audio.play('forge')
+    return true
+  }
+  private guideBoat(dt: number) {
+    const p = this.pilot!
+    const before = p.stage
+    p.step(dt, this.cores[0])
+    if (p.stage === before) return
+    if (p.stage === 'meet') this.audio.play('pilotCall', p.first.x)
+    if (p.stage === 'guide') {
+      this.ripple(p.first.x, p.first.y, 33, GOLD)
+      this.audio.play('pilotLight', p.first.x)
+    }
+    if (p.stage === 'home') {
+      this.escorted++
+      this.wicks++
+      this.ripple(p.second.x, p.second.y, 40, CYAN)
+      this.audio.play('pilotHome', p.second.x)
+    }
   }
   private equip(id: string) {
     const evolution = EVOLUTIONS.findIndex(e => e.id === id)
@@ -1051,7 +1106,7 @@ export class Game {
       dust:
         Math.floor(
           (this.kills * 0.7 + this.waves * 4 + this.bosses * 12) * (1 + 0.12 * this.perm('salvage')),
-        ) + this.lootDust,
+        ) + this.lootDust + this.wickDust,
     }
   }
   step(dt: number) {
@@ -1122,6 +1177,7 @@ export class Game {
     this.grid.rebuild(this.enemies.items)
     this.pulseStep(dt)
     this.orbitStep(dt)
+    if (this.pilot) this.guideBoat(dt)
     if ((this.fireTime -= dt) <= 0) {
       this.salvo()
       this.volley++

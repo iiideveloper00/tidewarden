@@ -26,8 +26,21 @@ export const SECTORS: Sector[] = [
 ]
 export const FINAL_WAVE = 5
 export interface Passage { sector: number; depth: number }
-export interface CampaignLog { clears: number[]; keeper: number }
-export const emptyLog = (): CampaignLog => ({ clears: SECTORS.map(() => -1), keeper: 0 })
+export interface CampaignLog { clears: number[]; flags: number[]; keeper: number }
+export const emptyLog = (): CampaignLog => ({ clears: SECTORS.map(() => -1), flags: SECTORS.map(() => 0), keeper: 0 })
+export const ROUTE_FLAGS = [
+  { bit: 1, name: '通航旗', goal: '守過五波並擊破首領', dust: 0 },
+  { bit: 2, name: '引燈旗', goal: '同一航次護送兩艘船並通航', dust: 12 },
+  { bit: 4, name: '鑄星旗', goal: '帶著守夜人的進化專武通航', dust: 18 },
+] as const
+export function recordPassage(log: CampaignLog, passage: Passage, escorted: number, evolved: boolean) {
+  const { sector, depth } = passage
+  const earned = 1 | (escorted >= 2 ? 2 : 0) | (evolved ? 4 : 0)
+  const fresh = earned & ~log.flags[sector]
+  log.flags[sector] |= earned
+  log.clears[sector] = Math.max(log.clears[sector], depth)
+  return ROUTE_FLAGS.filter(f => !!(fresh & f.bit))
+}
 export const sectorOpen = (log: CampaignLog, i: number) => i >= 0 && i < SECTORS.length && (i === 0 || log.clears[i - 1] >= 0)
 export const depthLimit = (log: CampaignLog) =>
   Math.min(10, Math.max(log.clears.filter(d => d >= 0).length, Math.max(-1, ...log.clears) + 1))
@@ -62,6 +75,8 @@ export function readLog(value: Partial<CampaignLog> | null | undefined, kills: n
     const best = value?.clears?.[i]
     if (typeof best !== 'number' || !Number.isInteger(best) || best < 0) break
     log.clears[i] = Math.min(10, best)
+    const flags = value?.flags?.[i]
+    log.flags[i] = 1 | (typeof flags === 'number' && Number.isInteger(flags) && flags >= 0 && flags <= 7 ? flags : 0)
   }
   if (typeof value?.keeper === 'number' && keeperOpen(log, kills, value.keeper)) log.keeper = value.keeper
   return log

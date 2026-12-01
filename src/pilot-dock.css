@@ -1,0 +1,70 @@
+#pilot-signal {
+  position:absolute; left:50%; bottom:9%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:8px; max-width:calc(100% - 20px);
+  border:1px solid #998459; border-radius:10px; padding:6px 12px;
+  background:#172b30f5; color:#ffedc6; font:600 .84rem/1.4 var(--sans);
+  white-space:nowrap; pointer-events:none;
+}
+#pilot-signal[hidden] { display:none; }
+#pilot-signal .ico { color:#f2ce88; flex:none; }
+#pilot-signal small { display:block; color:#d9cba8; font:600 .72rem/1.25 var(--sans); }
+#pilot-signal b { color:#ffd589; font-variant-numeric:tabular-nums; }
+#pilot-signal b:empty { display:none; }
+#pilot-signal[data-stage=home] { border-color:#87ceb1; color:#bbf4d8; }
+.forge-bench {
+  margin:0 0 11px; padding:11px 13px; border:1px solid #716448; border-radius:9px;
+  background:linear-gradient(130deg,#383b32,#1e3034 67%,#192930); color:#f6ebce;
+}
+.forge-bench header,.forge-plan,.forge-parts,.forge-action,.route-flags summary,.route-flags li,.flag-bounty {
+  display:flex; align-items:center; gap:7px;
+}
+.forge-bench header { color:#f8dba2; font-size:.9rem; }
+.forge-bench header span { margin-left:auto; color:#f6e8ca; font-size:.81rem; }
+.forge-plan { flex-wrap:wrap; justify-content:space-between; margin:7px 0 4px; }
+.forge-plan strong { font-size:.93rem; }
+.forge-plan span,.forge-parts { color:#c2d2cb; font-size:.77rem; }
+.forge-parts { justify-content:space-between; flex-wrap:wrap; }
+.forge-parts b { color:#e3e0cb; font-variant-numeric:tabular-nums; }
+.forge-meter { display:grid; grid-template-columns:repeat(6,1fr); gap:3px; margin:5px 0 1px; }
+.forge-meter i { height:4px; border-radius:2px; background:#44534f; }
+.forge-meter i:last-child { margin-left:4px; }
+.forge-meter .lit { background:#e0c182; }
+.forge-meter .lit:last-child { background:#93d3c5; }
+.forge-action {
+  color:#312b1f; background:linear-gradient(110deg,#f4db9f,#d6be87);
+  border:1px solid #f5dfa9; border-radius:6px; min-height:44px; padding:6px 10px; margin-top:9px;
+  text-align:left; font:700 .86rem/1.45 var(--sans); width:100%;
+}
+.forge-action b { margin-left:auto; white-space:nowrap; font-size:.78rem; }
+.forge-action:active { background:#f5e7c3; }
+.forge-dock {
+  position:sticky; z-index:2; bottom:0; margin:8px -2px 0; padding:5px 2px max(2px,env(safe-area-inset-bottom));
+  background:linear-gradient(0deg,#14232d 86%,transparent);
+}
+.forge-dock .forge-action { margin:0; }
+.forge-dock p { min-height:44px; display:flex; gap:8px; justify-content:center; align-items:center; margin:0;
+  border:1px solid #526959; border-radius:6px; background:#1d3632; color:#c0ebd2; font-size:.85rem; }
+.route-flags { margin:4px 0 7px; border-block:1px solid #3c5055; }
+.route-flags summary { min-height:44px; color:#ded9bf; font-size:.86rem; cursor:pointer; list-style:none; }
+.route-flags summary::-webkit-details-marker { display:none; }
+.route-flags summary>span:nth-last-child(2) { margin-left:auto; color:#d6d4c1; font-variant-numeric:tabular-nums; }
+.flag-chevron { display:flex; }
+.route-flags[open] .flag-chevron { transform:rotate(90deg); }
+.pennants { display:flex; gap:3px; padding:0 3px 0 1px; }
+.node-caption small { display:flex; align-items:center; gap:6px; }
+.node-caption .pennants { gap:2px; }
+.node-caption .pennants i { width:6px; height:9px; }
+.pennant,.pennants i { width:9px; height:14px; display:inline-block; background:#687779; clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%); }
+.pennant.raised,.pennants .raised { background:linear-gradient(100deg,#e9ca86 45%,#ae8d51 46%,#ebce92); }
+.route-flags ul { margin:0; padding:0 1px 6px; list-style:none; }
+.route-flags li { padding:5px 0; line-height:1.4; }
+.route-flags li .pennant { flex:none; width:11px; height:18px; }
+.route-flags li div { flex:1; display:grid; gap:2px; }
+.route-flags li b { color:#efdfb8; font-size:.85rem; }
+.route-flags li small,.route-flags li em { color:#bbcdce; font:normal .76rem/1.45 var(--sans); }
+.route-flags li em { text-align:right; color:#e7cb94; }
+.pilot-report { margin:10px 0; padding:8px 12px; border:1px solid #4e605a; border-radius:7px; background:#182b30; }
+.pilot-report p { margin:3px 0; font-size:.86rem; color:#dbdfd0; }
+.pilot-report .route-flags { margin:5px 0 0; border-bottom:0; }
+.flag-bounty { justify-content:space-between; padding:7px 0 0; border-top:1px solid #536354; }
+.flag-bounty b { color:#ffda92; }

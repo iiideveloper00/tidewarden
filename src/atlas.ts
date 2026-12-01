@@ -3,6 +3,7 @@ import { DEPTH_RULES, FINAL_WAVE, KEEPERS, SECTORS, depthLimit, keeperOpen, sect
 import { cardName, type Save } from './data'
 import { CAPTAINS, SPECIES } from './encounters'
 import { icon } from './icons'
+import { pennants, routeFlags } from './pilot-dock'
 
 const number = (n: number) => String(n).padStart(2, '0')
 export const keeperArt = (id: number) => `<canvas aria-hidden="true" data-keeper="${id}" width="100" height="116"></canvas>`
@@ -16,7 +17,7 @@ export function mapMarkup(save: Save, route: Passage) {
     `<button class="star-node ${i % 2 ? 'east' : 'west'}" data-action="sector" data-id="${i}"
       style="--accent:${s.color};top:${(82 + i * 126) / CHART_HEIGHT * 100}%" aria-pressed="${route.sector === i}">
       <span class="star-orbit"><canvas data-planet="${i}" width="112" height="92" aria-hidden="true"></canvas></span>
-      <span class="node-caption"><small>星域 ${number(i + 1)}</small><strong>${s.name}</strong><em>${sectorStatus(save, i)}</em></span></button>`,
+      <span class="node-caption"><small>星域 ${number(i + 1)}${pennants(save.campaign.flags[i])}</small><strong>${s.name}</strong><em>${sectorStatus(save, i)}</em></span></button>`,
   ).join('')
   return `<div class="chart-scroll" tabindex="0" aria-label="戰役航線，可上下滑動選取五個星域"><div class="chart-sheet"><canvas class="chart-paper" width="720" height="${CHART_HEIGHT * 2}" aria-hidden="true"></canvas>${nodes}</div></div>
     <div id="route-detail">${routeDetails(save, route)}</div><div id="route-actions">${routeActions(save,route)}</div>`
@@ -33,6 +34,7 @@ export function routeDetails(save: Save, route: Passage) {
     <div class="route-head"><div><small>星域 ${number(sector + 1)}<i></i>${FINAL_WAVE} 波航程</small><h3>${s.name}</h3></div><span class="weather-label">${icon('activity',15)}${s.weather}</span></div>
     <p class="route-tip">${s.tip}</p>
     <div class="route-foes"><canvas data-tile="boss${s.boss}" width="64" height="64" aria-hidden="true"></canvas><div><strong>終點首領 · ${CAPTAINS[s.boss].name}</strong><p>${s.kinds.map(k => SPECIES[k].name).join('、')}</p></div></div>
+    ${routeFlags(save.campaign.flags[sector])}
     <div class="route-options"><button data-action="keepers">${keeperArt(k)}<span><small>守夜人</small><b>${KEEPERS[k].name}</b></span>${icon('chevron',14)}</button>
     <button data-action="depths">${icon('layers',21)}<span><small>深潮等級</small><b>${number(depth)} <em>/ 10</em></b></span>${icon('chevron',14)}</button></div></section>`
 }
