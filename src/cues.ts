@@ -53,6 +53,7 @@ const weapons: Record<Weapon, Gesture> = {
   undertow(e) { sweep(e,'glass',1190,420,.37,.12); grain(e,3100,390,.39,.2); bells(e,[76,71],.08,.09) },
   burst(e) { impact(e,204,38,.72,3400); sweep(e,'veil',185,735,.45,.18,.035,2200,0,.04); bells(e,[62,69,76,81],.057,.13) },
   counter(e) { sweep(e,'wire',420,1010,.24,.14,0,2600); grain(e,1100,4100,.22,.13); bells(e,[73,80,85],.038,.105,'glass',.21) },
+  riposte(e) { sweep(e,'glass',1080,470,.13,.12); grain(e,2300,820,.085,.1) },
   nova(e) { impact(e,240,34,.81,4100); sweep(e,'brass',156,520,.63,.19,.03,2400,0,.06); bells(e,[62,74,81,86],.08,.15) },
   ember(e) { impact(e,139,44,.53,1600); grain(e,3200,600,.37,.12,.08); bells(e,[74,69],.04,.075,'wire') },
   fuse(e) { grain(e,4800,570,.26,.26); sweep(e,'bass',198,51,.26,.19,.02,790) },

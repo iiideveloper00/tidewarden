@@ -59,6 +59,7 @@ export function watchReport(game: Game, previous?: WatchScore) {
       const highlights = [
         entry.order && (entry.order === 'crossfire' ? '裂潮' : '急潮') + (entry.dust ? ' ＋'+entry.dust+' 星塵' : ''),
         haul, pilot, opening, entry.relayCatches !== undefined && '留燈攔 '+entry.relayCatches+' 發',
+        entry.riposteHits > 0 && '折潮箭命中 '+entry.riposteHits+' 發',
         entry.oath && OATHS[entry.oath.id].name+'誓約 · '+oathOutcome(entry.oath, entry.wave, entry.cleared),
       ].filter(Boolean)
       const comparison = previous && splitText(entry, previous)

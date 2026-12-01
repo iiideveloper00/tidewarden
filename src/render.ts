@@ -2,7 +2,7 @@ import { CORES, TAU } from './data'
 import { drawPilotLights } from './pilot-lights'
 import { drawSalvage } from './salvage'
 import { AFFIXES, CAPTAINS, frontAt, Kind, SPECIES } from './encounters'
-import { Game, type Enemy } from './game'
+import { Game, RIPOSTE_COLOR, type Enemy } from './game'
 import { drawRelay } from './relay'
 import { CX, CY, H, W, clamp } from './space'
 import { Sprites } from './sprites'
@@ -160,7 +160,7 @@ export class Renderer {
   dragDistance(pixels: number) {
     return pixels / this.scale
   }
-  private markStraggler(e: Enemy) {
+  private markStraggler(e: Enemy, inRange?: boolean) {
     const c = this.ctx
     const x = clamp(e.x, 20, W - 20), y = clamp(e.y, 30, H - 34)
     const inside = x === e.x && y === e.y
@@ -182,10 +182,11 @@ export class Renderer {
       c.lineTo(4, 0)
       c.lineTo(-5, 7)
     }
+    if (inRange === false) c.setLineDash([3, 2])
     c.strokeStyle = '#081b28'
     c.lineWidth = 5
     c.stroke()
-    c.strokeStyle = '#96f3ff'
+    c.strokeStyle = inRange ? RIPOSTE_COLOR : '#96f3ff'
     c.lineWidth = 2
     c.stroke()
     c.restore()
@@ -598,6 +599,7 @@ export class Renderer {
     // Batch their trails and hot centers into four strokes, even in a dense barrage.
     let crossing: (typeof g.bullets.items)[number] | undefined
     let crossingTime = Infinity
+    let arrows: Path2D | undefined
     for (let layer = 0; layer < 4; layer++) {
       const hostile = layer >= 2,
         hot = layer % 2 === 1,
@@ -623,6 +625,16 @@ export class Renderer {
       c.beginPath()
       for (const p of g.bullets.items) {
         if (!p.alive || p.enemy !== hostile) continue
+        if (p.weapon === 'riposte') {
+          if (hot) {
+            arrows ??= new Path2D()
+            const x = p.vx * .022, y = p.vy * .022
+            arrows.moveTo(p.x - x - y * .42, p.y - y + x * .42)
+            arrows.lineTo(p.x, p.y)
+            arrows.lineTo(p.x - x + y * .42, p.y - y - x * .42)
+          }
+          continue
+        }
         if (hostile && hot && !this.practice && g.phase === 'battle') {
           const t = interceptTime(p)
           if (t < crossingTime) {
@@ -646,6 +658,11 @@ export class Renderer {
         c.lineTo(p.x - p.vx * trail, p.y - p.vy * trail)
       }
       if (!cachedGlyph) c.stroke()
+    }
+    if (arrows) {
+      c.strokeStyle = RIPOSTE_COLOR
+      c.lineWidth = 2
+      c.stroke(arrows)
     }
     if (crossing) {
       const x = crossing.x + crossing.vx * crossingTime
@@ -739,7 +756,7 @@ export class Renderer {
       c.restore()
     }
     const last = !this.practice && g.lastStraggler
-    if (last && g.canMarkStraggler(last)) this.markStraggler(last)
+    if (last && g.canMarkStraggler(last)) this.markStraggler(last, g.canCounterCurrent ? g.inMainRange(last) : undefined)
     if (g.aiming || rejoining) {
       const x = CX + Math.cos(g.targetAngle) * g.targetRadius,
         y = CY + Math.sin(g.targetAngle) * g.targetRadius
@@ -773,6 +790,15 @@ export class Renderer {
       this.circle(q.x, q.y, 12 + Math.sin(g.time * 4) * 1.5, col + '46')
       c.drawImage(this.aura[g.skin], q.x - 22, q.y - 22, 44, 44)
       this.sprites.draw(c, 'core' + g.skin, q.x, q.y, 24, g.time * 0.6, -1, fringe)
+      if (!this.practice && q === g.cores[0] && g.riposteTime > 0) {
+        c.strokeStyle = RIPOSTE_COLOR
+        c.lineWidth = 1.6
+        c.beginPath()
+        c.moveTo(q.x - 6, q.y - 16)
+        c.lineTo(q.x, q.y - 21)
+        c.lineTo(q.x + 6, q.y - 16)
+        c.stroke()
+      }
       if (rush && q === g.cores[0]) {
         c.strokeStyle = '#f6d48b'
         c.lineWidth = 1.4

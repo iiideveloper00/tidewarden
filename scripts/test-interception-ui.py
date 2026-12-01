@@ -30,6 +30,8 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.hurt(60)
         },
         shoot() { game.fire(CX + 210, CY, Math.PI, 122, 4, true) },
+        firePrimary() { game.fireTime = 0 },
+        riposteHits() { return game.riposteHits },
         charge() { game.tide = 100 },
         nearRound() { game.fire(CX - 72, CY, Math.PI, 0, 4, true) },
         lowBoss() { game.boss.hp = 180 },
@@ -56,9 +58,14 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         coreX() { return game.cores[0].x - CX },
         stragglers() {
           game.budget = 0
+          game.fireTime = 120
           game.enemies.clear()
           game.combo = game.comboTime = 0
-          for (let i = 0; i < 3; i++) game.spawn(0, -1, {x: CX - 160 + i * 10, y: CY + 240})
+          for (let i = 0; i < 3; i++) {
+            const enemy = game.spawn(0, -1, {x: CX - 160 + i * 10, y: CY + 198})
+            enemy.speed = 0
+            enemy.attack = 120
+          }
           for (const enemy of game.enemies.items.slice(0, 2)) game.damage(enemy, enemy.max)
         },
         finishWave() {
@@ -119,6 +126,7 @@ def play(browser, url, relative, screens):
     if screens and relative:
         page.screenshot(path=str(screens / 'intercept-bearing.png'))
     expect(count).to_have_text('1／3')
+    expect(clock).to_contain_text('折潮箭')
     meter = page.locator('.intercept-meter')
     assert 0 < meter.evaluate('e=>e.value') <= 4
     page.locator('[data-action=pause]').tap()
@@ -129,6 +137,7 @@ def play(browser, url, relative, screens):
     assert meter.evaluate('e=>e.value') == frozen_meter
     page.locator('[data-action=resume]').tap()
     expect(count).to_have_text('0／3', timeout=6000)
+    expect(clock).not_to_contain_text('折潮箭')
     for progress in ['1／3', '2／3', '0／3']:
         page.evaluate('interceptionFixture.shoot()')
         expect(count).to_have_text(progress)
@@ -140,6 +149,8 @@ def play(browser, url, relative, screens):
     stored = float(reserve.text_content().split('＋')[1].rstrip('%'))
     assert page.evaluate('interceptionFixture.reflected()') == 22
     expect(clock).to_contain_text('追擊破綻')
+    page.evaluate('interceptionFixture.firePrimary()')
+    page.wait_for_function('interceptionFixture.riposteHits() === 1')
     page.locator('[data-action=pause]').tap()
     breach = page.evaluate('interceptionFixture.breach()')
     assert breach > 0
@@ -233,7 +244,9 @@ def play_draft(browser, url, screens, chromium):
     assert page.locator('.arena-head').evaluate('e=>e.scrollWidth <= e.clientWidth')
     assert page.locator('#hud-hp').evaluate('e=>{const r=new Range(); r.selectNodeContents(e); return r.getClientRects().length === 1}')
     page.evaluate('interceptionFixture.stragglers()')
-    expect(page.locator('#field-remaining')).to_have_text('殘敵 1 · 西南方')
+    expect(page.locator('#field-remaining')).to_have_text('殘敵 1 · 西南方 · 往該側靠近')
+    make_helm(page, chromium)(-69, 98)
+    expect(page.locator('#field-remaining')).to_have_text('殘敵 1 · 西南方 · 射程內')
     if screens and chromium:
         page.screenshot(path=str(screens / 'shield-and-straggler.png'))
     chain = page.locator('#field-chain')
@@ -330,18 +343,23 @@ def play_reserve(browser, url):
     page.evaluate('interceptionFixture.finishWave()')
     readiness = page.locator('.draft-readiness > div').filter(has=page.get_by_text('潮汐', exact=True))
     expect(readiness).to_contain_text('40%')
-    reserve = page.locator('.draft-reserve')
-    reserve.locator('summary').tap()
-    selector = reserve.get_by_label('要保留的卡片')
-    assert selector.bounding_box()['height'] >= 44
-    held_option = selector.locator('option').nth(1)
-    held = held_option.get_attribute('value')
-    name = held_option.text_content()
-    selector.select_option(held)
-    expect(reserve.locator('summary')).to_contain_text(name)
+    buttons = page.locator('.reserve-card')
+    selector = buttons.first
+    held = selector.get_attribute('data-id')
+    name = page.locator(f'.card-slot[data-id="{held}"] strong').text_content()
+    selector.scroll_into_view_if_needed()
+    size = selector.bounding_box()
+    assert size['height'] >= 44 and size['width'] >= 44
+    selector.tap()
+    expect(page.locator('.draft-reserve-status')).to_contain_text(name)
+    buttons.nth(1).tap()
+    expect(selector).to_have_attribute('aria-pressed', 'false')
+    buttons.nth(1).tap()
+    expect(page.locator('.reserve-card[aria-pressed=true]')).to_have_count(0)
+    selector.tap()
     page.locator('[data-action=recipes]').tap()
     page.locator('.sheet-return button').tap()
-    expect(selector).to_have_value(held)
+    expect(selector).to_have_attribute('aria-pressed', 'true')
     page.locator(f'.card-slot:not([data-id="{held}"])').first.tap()
     expect(page.locator('.draft-readiness')).to_be_hidden()
     page.evaluate('interceptionFixture.finishWave()')

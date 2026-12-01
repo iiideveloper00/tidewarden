@@ -22,6 +22,7 @@ export const WEAPONS = {
   undertow: '回瀾潮環',
   burst: '星潮爆發',
   counter: '攔彈反潮',
+  riposte: '折潮箭',
   nova: '超新星爐',
   ember: '餘燼潮爐',
   fuse: '刺球殉爆',

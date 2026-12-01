@@ -82,6 +82,7 @@ export interface WatchEntry {
   loss: number
   blocks: number
   precision: number
+  riposteHits: number
   relayCatches?: number
   card?: string
   order?: SurgeOrder
@@ -94,6 +95,8 @@ export interface WatchEntry {
 }
 export const CLEAN_WAVES = 2
 export const OVERDRIVE_STEP = 8
+export const RIPOSTE_WINDOW = 4
+export const RIPOSTE_COLOR = '#a5ffda'
 export const OPENING_COST = 20
 export const OPENING_RUSH_SECONDS = 12
 export const OPENING_RUSH_RATE = 1.5
@@ -249,6 +252,10 @@ export class Game {
   canMarkStraggler(e: Enemy) {
     return !e.hidden && !e.submerged && (!this.weather?.active('mist') || d2(this.cores[0], e) <= FOG_REACH ** 2)
   }
+  private shotRange(drone = false) {
+    return this.weather?.active('mist') ? FOG_REACH : (drone ? 145 : 180) + 12 * this.lv('speed')
+  }
+  inMainRange(e: Enemy) { return d2(this.cores[0], e) < this.shotRange() ** 2 }
   private waveStartKills = 0
   private waveStartBlocks = 0
   get waveKills() { return this.kills - this.waveStartKills }
@@ -280,6 +287,7 @@ export class Game {
     return {
       wave: this.wave, seconds: this.waveTime, kills: this.waveKills, loss: this.hullLoss,
       blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
+      riposteHits: this.riposteHits,
       relayCatches: this.relayPlaced ? this.relayCatches : undefined,
       order: this.activeSurge, dust: this.waveSurgeDust,
       salvage: this.salvage && { name: FINDS[this.salvage.kind].find, stage: this.salvage.stage },
@@ -324,6 +332,9 @@ export class Game {
   private precisionAtWaveStart = 0
   get wavePrecisionBlocks() { return this.precisionBlocks - this.precisionAtWaveStart }
   precisionUntil = 0
+  private riposteUntil = 0
+  riposteHits = 0
+  get riposteTime() { return Math.max(0, this.riposteUntil - this.time) }
   tideReserve = 0
   repairs = 0
   waves = 0
@@ -505,6 +516,7 @@ export class Game {
     this.interceptCount = this.interceptTime = 0
     this.precisionAtWaveStart = this.precisionBlocks
     this.precisionUntil = 0
+    this.riposteUntil = this.riposteHits = 0
     this.counterCurrent = undefined
     this.breachUntil = 0
     this.hullLoss = 0
@@ -789,12 +801,12 @@ export class Game {
     p.canReturn = !hostile && !!this.lv('return')
     p.returning = false
     p.lockId = lockId
+    return p
   }
   private salvo(drone = false, echo = false) {
     const sources = drone ? this.drones : this.cores
     for (const s of sources) {
-      const range = this.weather?.active('mist') ? FOG_REACH : (drone ? 145 : 180) + 12 * this.lv('speed')
-      const target = this.nearest(s.x, s.y, -1, range)
+      const target = this.nearest(s.x, s.y, -1, this.shotRange(drone))
       if (!target) continue
       const a = Math.atan2(target.y - s.y, target.x - s.x)
       const satellite = !drone && s !== this.cores[0]
@@ -838,6 +850,17 @@ export class Game {
           lock?.id,
           drone ? 'drone' : echo ? 'echo' : lock ? 'prism' : i > 0 ? 'split' : s === this.cores[0] ? 'shot' : 'satellite',
         )
+      }
+      if (!drone && !echo && !satellite && this.riposteTime > 0) {
+        const round = this.fire(s.x, s.y, a, 330 + 40 * this.lv('speed'),
+          this.baseShotDamage() * .85, false, 3, target.id, 'riposte')
+        if (round) {
+          round.pierce = 0
+          round.canReturn = false
+          this.riposteUntil = 0
+          this.audio.play('riposte', s.x)
+          this.ripple(s.x, s.y, 26, RIPOSTE_COLOR, .25)
+        }
       }
     }
   }
@@ -1227,6 +1250,7 @@ export class Game {
         this.tide === 100 ? '三連攔 · 滿潮' : this.canCounterCurrent ? '反潮 ＋' + INTERCEPT_BONUS + '%' : '三連攔 ＋' + INTERCEPT_BONUS + '%', GOLD)
     }
     if (precision) {
+      this.riposteUntil = this.time + RIPOSTE_WINDOW
       const charge = Math.min(PRECISION_BONUS, 100 - this.tide)
       this.tide += charge
       this.bankTide(PRECISION_BONUS - charge)
@@ -1258,6 +1282,12 @@ export class Game {
     }
   }
   private onHit(e: Enemy, p: ReturnType<typeof shot>) {
+    if (p.weapon === 'riposte') {
+      this.riposteHits++
+      this.damage(e, p.damage, false, 'shot', p.weapon)
+      this.emit(p.x, p.y, 5, RIPOSTE_COLOR, 48)
+      return
+    }
     const crit = this.rand() < 0.04 + this.lv('crit') * 0.1 + this.perm('lens') * 0.02
     const weapon = p.returning ? 'return' : p.hits.length > 1 ? 'pierce' : p.weapon
     this.damage(e, p.damage * (crit ? 2 : 1), crit, 'shot', weapon)

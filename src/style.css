@@ -946,18 +946,24 @@ dialog::backdrop {
 .draft-readiness dt, .draft-readiness dd { display: inline; }
 .draft-readiness dd { margin: 0 0 0 .25em; color: #d2f9ef; font-weight: 700; font-size: .85rem; }
 .draft-readiness small { display: block; }
-.draft-reserve label { display: block; color: #bacdd0; font-size: .85rem; }
-.draft-reserve select {
-  width: 100%;
+.draft-reserve-status { margin-block: 6px 0; }
+.draft-card-row { display: flex; align-items: stretch; gap: 6px; min-width: 0; }
+.draft-card-row > .card-slot { flex: 1; min-width: 0; }
+.reserve-card {
+  flex: 0 0 52px;
   min-height: 44px;
-  margin-block: 4px 8px;
-  padding-inline: 10px;
-  border: 1px solid #587e79;
-  border-radius: 6px;
-  color: #d2f9ef;
-  background: #182c31;
-  font: inherit;
+  padding: 4px;
+  border: 1px solid #3f6566;
+  border-radius: 8px;
+  color: #c7e1dc;
+  background: #14272c;
+  font-size: .8rem;
+  touch-action: manipulation;
 }
+.reserve-card[aria-pressed='true'] { color: #112922; background: #9de5cf; border-color: #baffea; }
+.reserve-card[aria-pressed='true'] .reserve-idle,
+.reserve-card[aria-pressed='false'] .reserve-held { display: none; }
+.draft-card-row.reserved .upgrade { border-color: #9de5cf; }
 .card-copy .carried-upgrade { color: #91f1d9; }
 .card-slot {
   --up: #8ee3cc;

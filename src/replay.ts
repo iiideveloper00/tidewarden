@@ -1,4 +1,4 @@
-import type { Game } from './game'
+import { RIPOSTE_COLOR, type Game } from './game'
 import { CAPTAINS, SPECIES } from './encounters'
 import { CORES } from './data'
 import { lantern } from './lanterns'
@@ -63,7 +63,7 @@ function sample(g:Game, previous?:Frame): Frame {
   const shots = packed(g.bullets.items.length*5,previous?.shots)
   let s=0
   for (const p of g.bullets.items) if (p.alive) {
-    shots[s++]=p.enemy ? 1 : 0; shots[s++]=Math.round(p.x); shots[s++]=Math.round(p.y)
+    shots[s++]=p.enemy ? 1 : p.weapon === 'riposte' ? 2 : 0; shots[s++]=Math.round(p.x); shots[s++]=Math.round(p.y)
     shots[s++]=Math.round(p.vx); shots[s++]=Math.round(p.vy)
   }
   const lines = packed(g.bolts.items.length*4,previous?.lines), rings = packed(g.rings.items.length*3,previous?.rings)
@@ -202,11 +202,16 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
       }
     }
     const s=f.shots
-    for(let side=0;side<2;side++) {
-      c.strokeStyle=side ? (assist ? '#ffcb70' : '#ff9aad') : (assist ? '#8edfff' : '#92f3d8'); c.lineWidth=side ? 3.5 : 2.3; c.beginPath()
+    for(let side=0;side<3;side++) {
+      c.strokeStyle=side === 2 ? RIPOSTE_COLOR : side ? (assist ? '#ffcb70' : '#ff9aad') : (assist ? '#8edfff' : '#92f3d8')
+      c.lineWidth=side === 1 ? 3.5 : 2.3
+      c.beginPath()
       for(let i=0;i<s.length;i+=5) if(s[i]===side) {
         const x=s[i+1]+s[i+3]*age,y=s[i+2]+s[i+4]*age
-        if (assist && side) {
+        if (side === 2) {
+          const dx = s[i+3] * .022, dy = s[i+4] * .022
+          c.moveTo(x-dx-dy*.42,y-dy+dx*.42);c.lineTo(x,y);c.lineTo(x-dx+dy*.42,y-dy-dx*.42)
+        } else if (assist && side) {
           c.lineWidth=1.5
           c.moveTo(x,y-5);c.lineTo(x+4,y);c.lineTo(x,y+5);c.lineTo(x-4,y);c.closePath()
         } else {

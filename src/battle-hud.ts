@@ -85,8 +85,11 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
         last = enemy
       }
     }
-    const bearing = remaining === 1 && last && g.canMarkStraggler(last)
-      ? ' · '+bearingAt(Math.atan2(last.y - CY, last.x - CX))+'方' : ''
+    let bearing = ''
+    if (remaining === 1 && last && g.canMarkStraggler(last)) {
+      bearing = ' · '+bearingAt(Math.atan2(last.y - CY, last.x - CX))+'方'
+      if (g.canCounterCurrent) bearing += g.inMainRange(last) ? ' · 射程內' : ' · 往該側靠近'
+    }
     const tail = $('#field-remaining')
     const incoming = g.incomingAngle
     const label = remaining > 0 ? '殘敵 ' + remaining + bearing
@@ -140,8 +143,9 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   const shieldLevel = g.lv('shield')
   const shieldClock = g.shield < shieldLevel ? Math.max(1, Math.ceil(g.shieldTime)) : 0
   const precision = g.time < g.precisionUntil
+  const riposte = Math.ceil(g.riposteTime)
   const key = [
-    burstTip, burstReady, bossFinish, repairTip, rejoining, precision, g.tideReserve,
+    burstTip, burstReady, bossFinish, repairTip, rejoining, precision, riposte, g.tideReserve,
     g.wave,
     g.kills,
     Math.ceil(g.hp),
@@ -233,10 +237,10 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     count.parentElement!.classList.toggle('active', g.interceptCount > 0)
     const counter = g.canCounterCurrent && g.counterCurrent && g.time < g.counterCurrent.until
     count.parentElement!.classList.toggle('countering', !!counter)
-    count.parentElement!.classList.toggle('precision', precision)
+    count.parentElement!.classList.toggle('precision', precision || riposte > 0)
     const interceptClock = $('#intercept-clock')
     interceptClock.textContent = g.bossBreach ? '追擊破綻 · ' + Math.ceil(g.bossBreach) + ' 秒'
-      : precision ? '精準攔截' : counter ? '沿彈道反擊'
+      : riposte ? '折潮箭 · '+riposte+' 秒' : precision ? '精準攔截' : counter ? '沿彈道反擊'
         : g.interceptCount ? Math.ceil(g.interceptTime) + ' 秒內續攔' : '循金箭頭攔彈'
     const reserve = $('#tide-reserve')
     reserve.hidden = g.tideReserve === 0

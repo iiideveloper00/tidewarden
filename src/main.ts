@@ -57,7 +57,7 @@ let bookTab: BookTab = 'missions', bookPeriod: Period = 'day', medalGroup = '全
 let archiveTab: ArchiveTab = 'tides'
 let starChart: ReturnType<typeof bindConstellation> | undefined
 let game: Game | undefined, paint: Renderer | undefined
-const draftSections = ['.tide-brief', '.opening-brief', '.oath-dock', '.draft-debrief', '.draft-reserve', '.supply-shop']
+const draftSections = ['.tide-brief', '.opening-brief', '.oath-dock', '.draft-debrief', '.supply-shop']
 let draftView = { scroll: 0, open: [] as string[] }
 let mode: Voyage = 'standard',
   page = '',
@@ -329,7 +329,7 @@ function guide() {
         '每波結束可從三張卡中選一張。同類可疊加，不同系統可組合。每五波將遭遇一隻首領。',
     ],
   ]
-  if (!game || game.canCounterCurrent) rows.splice(1, 0, ['aim', '精準攔截與餘潮', '星域與無盡中，在外圈金箭頭處攔下直奔塔身的敵彈可多蓄 3% 潮汐。溢出的精準獎勵全額存為餘潮，補給和無損獎勵則存一半，上限 18%。爆發與回護會補回餘潮，開場戰術會優先花用餘潮。'])
+  if (!game || game.canCounterCurrent) rows.splice(1, 0, ['aim', '精準攔截與餘潮', '星域與無盡中，在外圈金箭頭處攔下直奔塔身的敵彈可多蓄 3% 潮汐，並備妥折潮箭。四秒內主炮鎖敵開火時會追加一發追蹤箭。溢出的精準獎勵全額存為餘潮，補給和無損獎勵則存一半，上限 18%。爆發與回護會補回餘潮，開場戰術會優先花用餘潮。'])
   if (!game || game.canCounterCurrent) rows.splice(2, 0, ['bolt', '滿潮與首領斬殺線', '星域與無盡中，爆發會等到可傷敵、清彈或修復時才開放。滿潮時，首領血條的小三角標出爆發能擊破的耐久線。按鈕轉成金色並寫著「可擊破首領」時，即可用一次爆發收尾。'])
   if (!game || game.canCounterCurrent) rows.push(
     ['flag', '留燈擋彈', '先把光核移到來彈路徑，點「留燈」花 30% 蓄潮，把燈留在光核當下的位置。每波可用一次，持續 5 秒或擋滿 3 發。燈攔下的敵彈不會蓄潮，也不計入誓約。'],
@@ -423,6 +423,17 @@ function restoreDraftView(view: typeof draftView) {
   }
   dialog.scrollTop = view.scroll
 }
+function updateReserveButtons(g: Game) {
+  for (const button of body.querySelectorAll<HTMLButtonElement>('[data-action="reserve-card"]')) {
+    const held = button.dataset.id === g.queuedUpgrade
+    button.setAttribute('aria-pressed', String(held))
+    button.closest('.draft-card-row')?.classList.toggle('reserved', held)
+  }
+  const status = body.querySelector('.draft-reserve-status')
+  if (status) status.textContent = g.queuedUpgrade
+    ? '已保留'+cardName(g.queuedUpgrade)+' · 選另一張出航'
+    : '點卡片旁的「保留」可留待下波裝配。'
+}
 function upgrades(reforged = false) {
   if (!game) return
   paint?.preparePassage()
@@ -445,14 +456,9 @@ function upgrades(reforged = false) {
   const duty = g.dailyKey ? orderSignal(g, save.records.dailyOrders[g.dailyKey] ?? 0) : undefined
   const departure = departureStatus(g)
   const reserveChoices = g.reservableUpgrades
-  const queued = reserveChoices.find(card => card.id === g.queuedUpgrade)
-  const reserve = reserveChoices.length ? `<details class="tide-brief draft-reserve"><summary>保留下波升級 <b>${queued?.name ?? '可選一張'}</b></summary>
-    <p>先裝配另一張。下次補給會再提供這張卡一次。</p>
-    <label for="reserve-upgrade">要保留的卡片</label>
-    <select id="reserve-upgrade"><option value="">不保留</option>${reserveChoices.map(card =>
-      `<option value="${card.id}" ${card === queued ? 'selected' : ''}>${card.name}</option>`).join('')}</select></details>` : ''
+  const reserve = reserveChoices.length ? '<p class="draft-reserve-status mode-note" role="status"></p>' : ''
   const readiness = g.canCounterCurrent ? `<dl class="draft-readiness" aria-label="出航狀態">
-    <div><dt>耐久</dt><dd>${Math.ceil(g.hp)}／${g.maxHp}</dd><small>${g.waveRecovered > 0 ? '整備 ＋' + Math.ceil(g.waveRecovered) : '目前全滿'}</small></div>
+    <div><dt>耐久</dt><dd>${Math.ceil(g.hp)}／${g.maxHp}</dd><small>${g.waveRecovered > 0 ? '整備 ＋' + Math.ceil(g.waveRecovered) : g.hp >= g.maxHp ? '目前全滿' : '尚缺 ' + Math.ceil(g.maxHp - g.hp)}</small></div>
     <div><dt>潮汐</dt><dd>${Math.floor(g.tide)}%</dd><small>餘潮 ${Math.floor(g.tideReserve)}%</small></div>
     <div><dt>護盾</dt><dd>${g.shield} 格</dd><small>${g.lv('shield') ? '上限 ' + g.lv('shield') + ' 格' : '可藉裝配取得'}</small></div></dl>` : ''
   const debrief = `<details class="tide-brief draft-debrief"><summary>本波戰況 <b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '無損'} · ${Math.ceil(g.waveTime)} 秒</b></summary>${watchRecap(g)}</details>`
@@ -464,20 +470,24 @@ function upgrades(reforged = false) {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `${split}<div class="draft-controls">${forgeBench(g)}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${departure ? `<button class="draft-orders secondary" data-action="draft-orders">${icon('flag',16)}<span>出航指令</span><b>${departure}</b>${icon('chevron',14)}</button>` : ''}${openingBriefing(g)}${oathDock(g)}${readiness}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+    `${split}<div class="draft-controls">${forgeBench(g)}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${departure ? `<button class="draft-orders secondary" data-action="draft-orders">${icon('flag',16)}<span>出航指令</span><b>${departure}</b>${icon('chevron',14)}</button>` : ''}${openingBriefing(g)}${oathDock(g)}${readiness}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}${reserve}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
       const recipe = g.recipes.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
         '進化 ' + Math.min(5, g.lv(recipe.base) + 1) + '／5 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : ' 未裝配')) : ''
-      return `<button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" ${reforged ? '' : 'disabled'} style="--delay:${i * 75}ms"><span class="card-turn">
+      const disabled = reforged ? '' : 'disabled'
+      const hold = reserveChoices.includes(c) ? `<button class="reserve-card" data-action="reserve-card" data-id="${c.id}"
+        aria-label="保留${c.name}到下波" aria-pressed="false" ${disabled}><span class="reserve-idle">保留</span><span class="reserve-held">已留</span></button>` : ''
+      return `<div class="draft-card-row"><button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" ${disabled} style="--delay:${i * 75}ms"><span class="card-turn">
       <span class="card-back" aria-hidden="true">${logo}</span>
       <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
       <small><b>${RARITIES[c.rarity]}</b> · ${i === 0 && g.signatureCard?.id === c.id ? '專武補給' : FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) ? g.lv(c.id) + ' → ' : '') + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em class="draft-preview">${draftPreview(g, c)}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}${trackedPart === c.id ? '<span class="recipe-hint tracked-part">指定進化零件</span>' : ''}${g.isSuppliedCard(c.id) ? '<span class="recipe-hint supplied-part">本次換入</span>' : ''}
-    ${g.isCarriedUpgrade(c) ? '<span class="recipe-hint carried-upgrade">上波保留</span>' : ''}</span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>${reserve}${comparison}${debrief}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}${forgeDock(g)}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div></div>`,
+    ${g.isCarriedUpgrade(c) ? '<span class="recipe-hint carried-upgrade">上波保留</span>' : ''}</span>${icon('chevron', 14)}</span></span></button>${hold}</div>`}).join('')}</div>${comparison}${debrief}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}${forgeDock(g)}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div></div>`,
     false,
   )
+  updateReserveButtons(g)
   if (!reforged) {
     // Give the last steering tap a moment to finish before a new card can accept touch.
-    const cards = body.querySelectorAll<HTMLButtonElement>('.card-slot')
+    const cards = body.querySelectorAll<HTMLButtonElement>('.card-slot, .reserve-card')
     window.setTimeout(() => cards.forEach(card => { card.disabled = false }), 160)
   }
   if (previousView) restoreDraftView(previousView)
@@ -1214,6 +1224,9 @@ document.addEventListener('click', async (e) => {
         body.querySelector<HTMLElement>('[data-action="choose"]')?.focus({preventScroll:true})
       }
       break
+    case 'reserve-card':
+      if (page === 'upgrade' && game?.reserveUpgrade(game.queuedUpgrade === id ? '' : id)) updateReserveButtons(game)
+      break
     case 'choose':
       if (game?.choose(id)) {
         shut()
@@ -1226,11 +1239,6 @@ document.addEventListener('click', async (e) => {
 })
 document.addEventListener('change', e => {
   const input = e.target as HTMLSelectElement
-  if (input.id === 'reserve-upgrade' && page === 'upgrade' && game?.reserveUpgrade(input.value)) {
-    sound.play('equip')
-    upgrades(true)
-    $('#reserve-upgrade').focus({ preventScroll: true })
-  }
   if (input.id === 'recipe-track' && page === 'recipes' && game?.trackRecipe(input.value)) {
     sound.play('equip')
     const part = game.trackedPart

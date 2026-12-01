@@ -13,7 +13,7 @@ const repeatable = new Set<Cue>([...routine,'kill','enemy','critical','block','p
 const cooldown: Partial<Record<Cue,number>> = {
   hit:.12, critical:.16, kill:.076, enemy:.38, shot:.10, split:.13, hive:.14, satellite:.15, drone:.14,
   arc:.18, storm:.20, blast:.18, pierce:.14, return:.20, wake:.22, quake:.22, razor:.19, contact:.17,
-  loot:.15, block:.16, interceptChain:.28, precision:.12, well:.35, shield:.18, bossCast:.08, bossEcho:.08,
+  loot:.15, block:.16, interceptChain:.28, precision:.12, riposte:.09, well:.35, shield:.18, bossCast:.08, bossEcho:.08,
 }
 
 // Authored notes, chord voicings and rhythm grids share the same transport.

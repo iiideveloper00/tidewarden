@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
   const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION, SURGE_PRECISION,
-    WATCH_LOG_LIMIT, COMBO_RELAY_TIME } = await server.ssrLoadModule('/src/game.ts')
+    WATCH_LOG_LIMIT, COMBO_RELAY_TIME, RIPOSTE_WINDOW } = await server.ssrLoadModule('/src/game.ts')
   const { RELAY_COST, RELAY_DURATION, RELAY_CAPACITY } = await server.ssrLoadModule('/src/relay.ts')
   const { VoyageRecorder } = await server.ssrLoadModule('/src/replay.ts')
   const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
@@ -429,6 +429,49 @@ try {
     const daily = new Game({ talents: {}, effects: false, haptics: false }, sound, 'daily', 17)
     daily.intercept(incoming)
     assert.equal(daily.result().precisionBlocks, undefined)
+  })
+
+  check('折潮箭只由精準攔截充能，由主炮鎖敵消耗，命中獨立入帳', () => {
+    const g = run()
+    const incoming = { x: CX + INTERCEPT_RADIUS, y: CY, vx: -120, vy: 0 }
+    const arrows = () => g.bullets.items.filter(p => p.alive && p.weapon === 'riposte')
+    g.intercept({ ...incoming, x: incoming.x - 1 })
+    assert.equal(g.riposteTime, 0)
+    g.intercept(incoming)
+    g.salvo()
+    assert.equal(g.riposteTime, RIPOSTE_WINDOW)
+    const target = dummy(g)
+    g.time += 1
+    g.intercept(incoming)
+    assert.equal(g.riposteTime, RIPOSTE_WINDOW)
+    g.salvo(false, true)
+    assert.equal(g.riposteTime, RIPOSTE_WINDOW)
+    assert.equal(arrows().length, 0)
+    g.levels.pierce = g.levels.return = 1
+    g.salvo()
+    g.salvo()
+    assert.equal(g.riposteTime, 0)
+    assert.equal(arrows().length, 1)
+    const [arrow] = arrows()
+    assert.equal(arrow.lockId, target.id)
+    assert.equal(arrow.pierce, 0)
+    assert.equal(arrow.canReturn, false)
+    const shotKinds = new VoyageRecorder().finish(g).frames[0].shots.filter((_, i) => i % 5 === 0)
+    assert.equal(shotKinds.filter(kind => kind === 2).length, 1)
+    g.onHit(target, arrow)
+    assert.equal(g.result().weapons.riposte.damage, .85 * g.baseShotDamage())
+    assert.equal(g.watchEntries().at(-1).riposteHits, 1)
+    g.intercept(incoming)
+    g.time += RIPOSTE_WINDOW
+    g.salvo()
+    assert.equal(arrows().length, 1)
+    g.intercept(incoming)
+    g.startWave()
+    assert.equal(g.riposteTime, 0)
+    assert.equal(g.riposteHits, 0)
+    const dailyRun = new Game({ talents: {} }, sound, 'daily', 17)
+    dailyRun.intercept(incoming)
+    assert.equal(dailyRun.riposteTime, 0)
   })
 
   check('滿潮保護仍接受清敵彈、可修復或隱蔽敵人，固定挑戰沿用原規則', () => {
