@@ -12,6 +12,7 @@ import { Bloom } from './bloom'
 import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
+import { interceptTime } from './interception'
 
 function glowSprite(r: number, g: number, b: number) {
   const canvas = document.createElement('canvas')
@@ -540,6 +541,8 @@ export class Renderer {
     c.lineCap = 'round'
     // All rounds of the same faction share a radius for the duration of a wave.
     // Batch their trails and hot centers into four strokes, even in a dense barrage.
+    let crossing: (typeof g.bullets.items)[number] | undefined
+    let crossingTime = Infinity
     for (let layer = 0; layer < 4; layer++) {
       const hostile = layer >= 2,
         hot = layer % 2 === 1,
@@ -559,15 +562,21 @@ export class Renderer {
             ? '#b9ffec'
             : col
       c.lineWidth = (hostile ? 3.1 : 2 + g.lv('mass') * 0.8) * (hot ? 1 : 2.5)
-      if (this.tier === 0 && hostile && g.save.colorAssist) {
-        for (const p of g.bullets.items)
-          if (p.alive && p.enemy) c.drawImage(this.hostileGlyph, p.x - 7, p.y - 7, 14, 14)
-        continue
-      }
       c.beginPath()
       for (const p of g.bullets.items) {
         if (!p.alive || p.enemy !== hostile) continue
+        if (hostile && hot && !this.practice && g.phase === 'battle') {
+          const t = interceptTime(p)
+          if (t < crossingTime) {
+            crossing = p
+            crossingTime = t
+          }
+        }
         if (g.save.colorAssist && hostile && hot) {
+          if (this.tier === 0) {
+            c.drawImage(this.hostileGlyph, p.x - 7, p.y - 7, 14, 14)
+            continue
+          }
           c.moveTo(p.x, p.y - 5)
           c.lineTo(p.x + 4, p.y)
           c.lineTo(p.x, p.y + 5)
@@ -579,6 +588,25 @@ export class Renderer {
         c.lineTo(p.x - p.vx * trail, p.y - p.vy * trail)
       }
       c.stroke()
+    }
+    if (crossing) {
+      const x = crossing.x + crossing.vx * crossingTime
+      const y = crossing.y + crossing.vy * crossingTime
+      c.save()
+      c.globalCompositeOperation = 'source-over'
+      c.translate(x, y)
+      c.rotate(Math.atan2(y - CY, x - CX))
+      c.beginPath()
+      c.moveTo(5, -7)
+      c.lineTo(-3, 0)
+      c.lineTo(5, 7)
+      c.strokeStyle = '#0b1722'
+      c.lineWidth = 6
+      c.stroke()
+      c.strokeStyle = g.save.colorAssist ? '#ffc267' : '#ffdca3'
+      c.lineWidth = 2
+      c.stroke()
+      c.restore()
     }
     for (const p of g.sparks.items) {
       c.globalAlpha = clamp(p.life / p.max, 0, 1) * (g.save.quietLight ? 0.45 : 1)

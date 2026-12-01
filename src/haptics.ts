@@ -1,5 +1,6 @@
 const pulses = {
   kill: { pattern: [14], priority: 0, lock: 100 },
+  block: { pattern: [16, 27, 24], priority: 0, lock: 130 },
   hurt: { pattern: [42, 34, 26], priority: 1, lock: 180 },
   burst: { pattern: [22, 24, 70], priority: 2, lock: 210 },
   boss: { pattern: [68, 38, 32, 38, 100], priority: 3, lock: 330 },

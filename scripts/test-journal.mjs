@@ -29,6 +29,23 @@ try {
   }
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, a + ' ≠ ' + b)
 
+  check('返航保留三連攔和回護次數，早期航報仍可讀取', () => {
+    const s = fresh()
+    const report = sail(s).result()
+    report.interceptChains = 2
+    report.repairs = 1
+    settleJournal(s.journal, report, '測試航線')
+    persist(s)
+    assert.equal(readSave().journal.last.interceptChains, 2)
+    assert.equal(readSave().journal.last.repairs, 1)
+    const old = JSON.parse(storage)
+    delete old.journal.last.interceptChains
+    delete old.journal.last.repairs
+    storage = JSON.stringify(old)
+    assert.equal(readSave().journal.last.place, '測試航線')
+    assert.equal(readSave().journal.last.repairs, undefined)
+  })
+
   check('首航訓練與無障礙設定可往返存讀，舊玩家保留操作與航報', () => {
     storage = null
     const first = readSave()

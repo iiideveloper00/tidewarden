@@ -9,6 +9,7 @@ try {
   const { daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
   const { Kind, SPECIES, ROTATION, bossAt } = await server.ssrLoadModule('/src/encounters.ts')
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
+  const { interceptTime, INTERCEPT_RADIUS } = await server.ssrLoadModule('/src/interception.ts')
   const dt = 1 / 60
   const origin = { x: CX + 90, y: CY }
   const sound = { play() {}, setScene() {} }
@@ -23,6 +24,65 @@ try {
     fn()
     console.log('✓', name)
   }
+
+  check('金箭頭預測向塔敵彈的外軌交點，略過擦邊、離塔和先消失的彈道', () => {
+    const p = { x: CX + 220, y: CY + 12, vx: -100, vy: 0, life: 2 }
+    const t = interceptTime(p)
+    assert.ok(t > 0)
+    assert.ok(Math.abs(Math.hypot(p.x + p.vx * t - CX, p.y - CY) - INTERCEPT_RADIUS) < 0.001)
+    assert.equal(interceptTime({ ...p, y: CY + 24 }), Infinity)
+    assert.equal(interceptTime({ ...p, vx: 100 }), Infinity)
+    assert.equal(interceptTime({ ...p, vx: 0 }), Infinity)
+    assert.equal(interceptTime({ ...p, life: 0.5 }), Infinity)
+    assert.equal(interceptTime({ ...p, vx: -30 }), Infinity)
+  })
+
+  check('光核每三攔補潮，逾時或換波歸零，回護只修塔並清近處敵彈', () => {
+    const g = run()
+    g.spawnTime = 100
+    const fire = (x, y, enemy = true) => {
+      g.fire(x, y, 0, 0, 4, enemy)
+      return g.bullets.items.at(-1)
+    }
+    const block = () => {
+      const { x, y } = g.cores[0]
+      const p = fire(x, y)
+      g.shotStep(p, dt)
+      assert.equal(p.alive, false)
+    }
+    block()
+    for (let i = 0; i < 241; i++) g.step(dt)
+    assert.equal(g.interceptCount, 0)
+    g.tide = 0
+    block()
+    block()
+    assert.equal(g.tide, 3)
+    block()
+    assert.equal(g.tide, 16.5)
+    assert.equal(g.interceptChains, 1)
+    assert.equal(g.interceptCount, 0)
+    block()
+    g.startWave()
+    assert.equal(g.interceptCount, 0)
+    g.tide = 100
+    assert.equal(g.repairTide(), false)
+    g.hp = 70
+    g.hullLoss = 30
+    const near = fire(CX + 90, CY)
+    const far = fire(CX + 100, CY)
+    const ally = fire(CX + 60, CY, false)
+    assert.ok(g.repairTide())
+    assert.deepEqual([near.alive, far.alive, ally.alive], [false, true, true])
+    assert.deepEqual([g.tide, g.hp, g.hullLoss, g.blocks, g.bursts, g.repairs], [0, 92, 30, 5, 0, 1])
+    assert.equal(g.repairTide(), false)
+    g.tide = 100
+    assert.ok(g.repairTide())
+    assert.equal(g.hp, 100)
+    g.tide = 100
+    g.hp = 50
+    g.phase = 'upgrade'
+    assert.equal(g.repairTide(), false)
+  })
 
   check('畫格吃緊會降階，持續有餘裕才回升，手動低粒子維持上限', () => {
     const g = run()

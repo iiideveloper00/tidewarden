@@ -17,7 +17,7 @@ import { boardKey, enterRecord, names, stopwatch, voyageName, type Special } fro
 import { boardMarkup, dockArt, rules, specialDock, specialModes } from './voyage-dock'
 import { VoyageRecorder, playClip, storeClip, loadClip, type Clip } from './replay'
 import { bindConstellation, constellationMarkup } from './constellation'
-import { ARCHIVE_SIZE, archiveMarkup, bookMarkup, damageChart, drawEngraving, type ArchiveTab, type BookTab } from './logbook'
+import { ARCHIVE_SIZE, archiveMarkup, bookMarkup, combatChips, damageChart, drawEngraving, type ArchiveTab, type BookTab } from './logbook'
 import { claim, renew, MEDALS, settleJournal, unlockMedals, type Medal, type Period } from './journal'
 import { KEEPERS, ROUTE_FLAGS, SECTORS, depthLimit, keeperOpen, nextSector, recordPassage, sectorOpen, type Passage } from './campaign'
 import { crewMarkup, depthsMarkup, mapMarkup, routeActions, routeDetails } from './atlas'
@@ -282,8 +282,8 @@ function guide() {
       '拖曳光核',
       controlTips[save.control] + '可在設定切換操作方式與慣用手。',
     ],
-    ['aim', '攔截暗潮', '光核自動瞄準最近的敵人。貼近暗潮可造成撞擊傷害；移到敵彈前方可將它攔下。'],
-    ['bolt', '雙擊釋放星潮', '連續擊破會加速蓄潮。潮汐蓄滿時雙擊戰場，或按下潮汐計量條，釋放全場衝擊。'],
+    ['aim', '沿金箭頭攔彈', '光核自動瞄準最近的敵人，也能撞擊暗潮。金箭頭標出來彈預計經過的攔截點。攔下一發後 4 秒內續攔，每湊滿 3 發額外獲得 12% 潮汐。'],
+    ['bolt', '滿潮如何出手', '雙擊戰場或按「星潮爆發」即可清場、削減首領耐久。塔身受損時也可按「回護」，消耗滿潮修復最多 22 點耐久，掃掉塔身附近的敵彈。'],
     [
       'layers',
       '每波選擇升級',
@@ -484,7 +484,7 @@ async function finish(retired = false) {
     ${voyage.passage ? '<div class="pilot-report"><p>本航次護送 <b>'+voyage.escorted+'／2</b> 艘燈船'+(voyage.signature && voyage.lv(voyage.signature.id) ? ' · 已裝配'+voyage.signature.name : '')+'</p>'+(voyage.wicks ? '<p>帶回 '+voyage.wicks+' 枚燈芯 · 已計入航行星塵 ＋'+voyage.wickDust+'</p>' : '')+routeFlags(save.campaign.flags[voyage.passage.sector], freshFlags)+'</div>' : ''}
     ${voyage.mode === 'standard' ? '<p class="haul-summary">本航次打撈 '+voyage.findsTotal+'／'+voyage.acceptedSignals+' 件 · 已計入 '+voyage.findsTotal*FIND_DUST+' 星塵<br>本局最長連續無損 '+voyage.bestClean+' 波</p>'+salvageCollection(save.records.finds,save.records.bestWatch) : ''}
     <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
-    <div class="report-chips"><span>最高連擊 <b>×${r.combo}</b></span><span>爆發 <b>${r.bursts}</b></span><span>攔彈 <b>${r.blocks}</b></span></div>${damageChart(r.weapons,'本局武器傷害')}
+    <div class="report-chips">${combatChips(r)}</div>${damageChart(r.weapons,'本局武器傷害')}
     ${voyageMedals.length ? '<details class="awards-report"><summary>'+icon('star',17)+' 本航次獲得 '+voyageMedals.length+' 枚勳章<span>＋'+voyageMedals.reduce((sum,m)=>sum+m.dust,0)+' 星塵</span></summary>'+voyageMedals.map(m=>'<p>'+icon(m.icon,16)+m.title+'<b>'+(m.skin ? CORES[m.skin].name+'光核 · ' : '')+'＋'+m.dust+'</b></p>').join('')+'</details>' : ''}
     ${actions}`,
     false,
@@ -691,7 +691,7 @@ const navigationSounds: Record<string, Cue> = {
   'pick-core':'select', 'preview-keeper':'select', 'archive-tab':'select', period:'select', 'medal-group':'select',
   start:'depart', again:'depart', 'campaign-start':'depart', 'daily-start':'depart', pause:'pauseUI', resume:'resumeUI',
 }
-const ownFeedback = new Set(['mute','burst','choose','forge','resupply','equip','buy-talent','equip-keeper','claim','audition','audition-effects'])
+const ownFeedback = new Set(['mute','burst','repair-tide','choose','forge','resupply','equip','buy-talent','equip-keeper','claim','audition','audition-effects'])
 document.addEventListener('click', async (e) => {
   const btn = (e.target as Element).closest<HTMLButtonElement>('button[data-action]')
   if (!btn || btn.disabled) return
@@ -947,6 +947,9 @@ document.addEventListener('click', async (e) => {
     case 'burst':
       game?.burst()
       hud(true)
+      break
+    case 'repair-tide':
+      if (!paused && game?.repairTide()) hud(true)
       break
     case 'signal':
       if (page === 'upgrade' && game?.signalOffer) {

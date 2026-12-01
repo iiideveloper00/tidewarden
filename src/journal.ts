@@ -46,6 +46,8 @@ export interface Report extends Record<Counter, number> {
   weapons: Battery
   dailyKey: string
   lootDust: number
+  interceptChains?: number
+  repairs?: number
 }
 export type Period = 'day' | 'week'
 type Objective = 'kills' | 'waves' | 'picks' | 'blocks' | 'bursts' | 'bosses' | 'elites' | 'combo'
@@ -105,6 +107,8 @@ export function readJournal(value: Partial<Journal> | undefined, validEntries: S
       lootDust: amount(last.lootDust),
       weapons: readBattery(last.weapons),
       dailyKey: isDateKey(last.dailyKey) ? last.dailyKey : '',
+      ...(last.interceptChains === undefined ? {} : { interceptChains: Math.floor(amount(last.interceptChains)) }),
+      ...(last.repairs === undefined ? {} : { repairs: Math.floor(amount(last.repairs)) }),
       day: last.day,
       place: last.place.slice(0, 36),
     }

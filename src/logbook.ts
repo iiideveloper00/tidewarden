@@ -115,7 +115,10 @@ export function bookMarkup(save: Save, tab: BookTab, period: Period, group: stri
   return `<div class="book-scroll">${content}</div><nav class="book-bottom" aria-label="手帳分頁">${bookTabs.map(([id, ic, t]) => btn('book', id, icon(ic, 19) + t, id === tab)).join('')}</nav>`
 }
 export function reportDetail(r: Report) {
-  return `<div class="report-chips"><span>第 <b>${r.wave}</b> 波</span><span>擊破 <b>${r.kills}</b></span><span>最高連擊 <b>×${r.combo}</b></span><span>首領 <b>${r.bosses}</b></span><span>爆發 <b>${r.bursts}</b></span><span>攔彈 <b>${r.blocks}</b></span></div>`
+  return `<div class="report-chips"><span>第 <b>${r.wave}</b> 波</span><span>擊破 <b>${r.kills}</b></span><span>首領 <b>${r.bosses}</b></span>${combatChips(r)}</div>`
+}
+export function combatChips(r: Report) {
+  return `<span>最高連擊 <b>×${r.combo}</b></span><span>爆發 <b>${r.bursts}</b></span><span>攔彈 <b>${r.blocks}</b></span>${r.interceptChains === undefined ? '' : `<span>三連攔 <b>${r.interceptChains}</b></span>`}${r.repairs === undefined ? '' : `<span>回護 <b>${r.repairs}</b></span>`}`
 }
 export function damageChart(battery: Battery, title: string) {
   const rows = Object.entries(battery)

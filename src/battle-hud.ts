@@ -9,6 +9,7 @@ import { format } from './harbor'
 import { PILOT_BOATS } from './pilot-lights'
 import { signalLine } from './salvage-dock'
 import { orderSignal } from './tide-briefing'
+import { INTERCEPT_TARGET, REPAIR_AMOUNT } from './interception'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 export const pad = (n: number) => String(n).padStart(2, '0')
@@ -23,7 +24,8 @@ export function battleMarkup(game: Game) {
     ${typeof m==='string' && specialModes.includes(m as Special) ? '<div class="sailing-strip mode-strip"><span>'+names[m]+'</span><strong id="mode-signal">'+(game.trial ? rules(game.trial).map(([name])=>name).join(' · ') : '')+'</strong></div>' : ''}
     ${game.weather ? `<div class="sailing-strip" style="--accent:${game.weather.sector.color}"><span>${game.weather.sector.name} · 深潮 ${game.depth}</span><strong id="weather-signal"></strong></div>` : ''}
     <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，雙擊施放星潮爆發。"></canvas><span id="field-chain"></span>${game.passage ? '<div id="pilot-signal" hidden>'+icon('flag',18)+'<div><small>'+PILOT_BOATS[game.passage.sector]+'</small><span role="status"></span></div><b></b></div>' : ''}</div>
-    <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button></div><div class="wavefront" aria-hidden="true" hidden></div>
+    ${game.sea ? '' : '<div class="intercept-strip"><span>連續攔彈</span><b id="intercept-count"></b><small id="intercept-clock"></small></div>'}
+    <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button>${game.sea ? '' : '<button id="repair-tide" data-action="repair-tide" aria-describedby="repair-tip"><strong>回護</strong><small id="repair-tip"></small></button>'}</div><div class="wavefront" aria-hidden="true" hidden></div>
    </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
 }
 
@@ -47,6 +49,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     g.shield,
     Math.floor(g.time),
     g.combo,
+    g.interceptCount,
+    Math.ceil(g.interceptTime),
     g.spawned,
     g.budget,
     g.musicScene,
@@ -103,7 +107,16 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   burst.disabled = g.tide < 100
   burst.classList.toggle('ready', g.tide >= 100)
   $('#tide-fill').style.width = g.tide + '%'
-  $('#burst-tip').textContent = g.sea ? g.tide>=100 ? '輕點引來附近燈火' : '水波正在散開' : g.tide >= 100 ? '雙擊戰場或按此釋放' : '連續擊破蓄能'
+  $('#burst-tip').textContent = g.sea ? g.tide>=100 ? '輕點引來附近燈火' : '水波正在散開' : g.tide >= 100 ? '清場・削弱首領' : '擊破與攔彈蓄潮'
+  if (!g.sea) {
+    const count = $('#intercept-count')
+    count.textContent = g.interceptCount + '／' + INTERCEPT_TARGET
+    count.parentElement!.classList.toggle('active', g.interceptCount > 0)
+    $('#intercept-clock').textContent = g.interceptCount ? Math.ceil(g.interceptTime) + ' 秒內續攔' : '循金箭頭攔彈'
+    const repair = $<HTMLButtonElement>('#repair-tide')
+    repair.disabled = !g.canRepairTide
+    $('#repair-tip').textContent = g.hp >= g.maxHp ? '塔身完好' : '修復 ' + Math.ceil(Math.min(REPAIR_AMOUNT, g.maxHp - g.hp))
+  }
   const next = 5 * Math.ceil(g.wave / 5)
   $('#next-boss').textContent = g.sea ? '水面拾燈' : CAPTAINS[g.mode==='rush' ? ROTATION[g.wave-1] : g.trial?.boss ?? g.weather?.sector.boss ?? bossAt(next)].name
   return key

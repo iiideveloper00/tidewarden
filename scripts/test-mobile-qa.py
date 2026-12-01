@@ -452,6 +452,8 @@ def check(browser, engine, url):
     assert pilot.profile()['journal']['claims'] == 6
     source = (Path(__file__).resolve().parents[1] / 'src/main.ts').read_text(encoding='utf8')
     actions = set(re.findall(r"case '([a-z-]+)':", source))
+    # The timed, damaged-hull touch scenario is covered by test-interception-ui.py.
+    actions.remove('repair-tide')
     clicked = set(page.evaluate("JSON.parse(sessionStorage.getItem('qa.actions'))"))
     assert actions <= clicked, ('未操作的按鈕', sorted(actions - clicked))
     assert not errors, errors

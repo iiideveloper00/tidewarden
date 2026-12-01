@@ -13,6 +13,7 @@ import { LanternSea } from './lanterns'
 import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
+import { INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS } from './interception'
 export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
@@ -143,6 +144,10 @@ export class Game {
   bestCombo = 0
   blocks = 0
   bursts = 0
+  interceptCount = 0
+  interceptTime = 0
+  interceptChains = 0
+  repairs = 0
   waves = 0
   picks = 0
   chests = 0
@@ -269,6 +274,7 @@ export class Game {
     this.resupplied = undefined
     this.waveStartKills = this.kills
     this.waveStartBlocks = this.blocks
+    this.interceptCount = this.interceptTime = 0
     this.hullLoss = 0
     this.forgedPart = undefined
     this.pilot = this.passage && (this.wave === 1 || this.wave === 3)
@@ -878,6 +884,44 @@ export class Game {
     if (this.lv('slow')) this.slow = 2 + this.lv('slow') * 0.4
     return true
   }
+  get canRepairTide() {
+    return this.phase === 'battle' && !this.sea && this.tide >= 100 && this.hp < this.maxHp
+  }
+  repairTide() {
+    if (!this.canRepairTide) return false
+    this.tide = 0
+    const amount = Math.min(REPAIR_AMOUNT, this.maxHp - this.hp)
+    this.hp += amount
+    this.repairs++
+    for (const p of this.bullets.items)
+      if (p.alive && p.enemy && d2(p, center) <= REPAIR_RADIUS ** 2) p.alive = false
+    this.audio.play('repairTide', CX)
+    this.haptics.play('block', this.save.haptics)
+    this.ripple(CX, CY, REPAIR_RADIUS, CYAN, 0.55)
+    this.ripple(CX, CY, 56, GOLD, 0.7)
+    this.emit(CX, CY, 22, CYAN, 80)
+    this.notify(CX, CY - 40, '回護 ＋' + Math.round(amount), CYAN)
+    return true
+  }
+  private intercept(p: Point) {
+    this.blocks++
+    this.audio.play('block', p.x)
+    this.emit(p.x, p.y, 6, GOLD)
+    const base = this.keeper?.trait === 'conductor' ? 6.5 : 1.5
+    this.tide = Math.min(100, this.tide + base)
+    this.interceptCount++
+    this.interceptTime = INTERCEPT_WINDOW
+    if (this.interceptCount === INTERCEPT_TARGET) {
+      this.interceptCount = this.interceptTime = 0
+      this.interceptChains++
+      this.tide = Math.min(100, this.tide + INTERCEPT_BONUS)
+      this.audio.play('interceptChain', p.x)
+      this.haptics.play('block', this.save.haptics)
+      this.ripple(p.x, p.y, 36, GOLD, 0.42)
+      this.notify(clamp(p.x, 60, W - 60), p.y - 18,
+        this.tide === 100 ? '三連攔 · 滿潮' : '三連攔 ＋' + INTERCEPT_BONUS + '%', GOLD)
+    }
+  }
   private onHit(e: Enemy, p: ReturnType<typeof shot>) {
     const crit = this.rand() < 0.04 + this.lv('crit') * 0.1 + this.perm('lens') * 0.02
     const weapon = p.returning ? 'return' : p.hits.length > 1 ? 'pierce' : p.weapon
@@ -977,10 +1021,7 @@ export class Game {
       for (const c of this.cores)
         if (d2(p, c) < (13 + this.lv('blade') * 2) ** 2) {
           p.alive = false
-          this.blocks++
-          this.audio.play('block', p.x)
-          this.emit(p.x, p.y, 6, GOLD)
-          this.tide = Math.min(100, this.tide + (this.keeper?.trait === 'conductor' ? 6.5 : 1.5))
+          this.intercept(p)
           return
         }
       if (d2(p, center) < 19 ** 2) {
@@ -1202,6 +1243,8 @@ export class Game {
       time: this.time,
       dailyKey: this.dailyKey,
       lootDust: this.lootDust,
+      interceptChains: this.interceptChains,
+      repairs: this.repairs,
       combo: this.bestCombo, weapons: structuredClone(this.weapons), blocks: this.blocks, bursts: this.bursts,
       waves: this.waves, picks: this.picks, chests: this.chests,
       elites: this.elites,
@@ -1244,6 +1287,8 @@ export class Game {
     }
     this.comboTime -= dt
     if (this.comboTime <= 0) this.combo = 0
+    this.interceptTime = Math.max(0, this.interceptTime - dt)
+    if (this.interceptTime === 0) this.interceptCount = 0
     this.banner -= dt
     this.wellLife -= dt
     this.slow -= dt

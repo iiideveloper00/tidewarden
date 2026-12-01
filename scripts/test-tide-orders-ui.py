@@ -1,5 +1,6 @@
 """Exercise daily settlement and endless recipe tracking with the release touch UI."""
 import argparse
+from datetime import datetime, timezone
 import math
 import time
 
@@ -11,7 +12,7 @@ def run(browser, engine, url):
     ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
                               has_touch=True, is_mobile=True, timezone_id='Asia/Taipei')
     page = ctx.new_page()
-    page.clock.set_fixed_time(1796097600000)
+    page.clock.set_fixed_time(datetime(2026, 12, 1, 4, tzinfo=timezone.utc))
     relative = engine == 'chromium'
     if relative:
         ctx.new_cdp_session(page).send('Emulation.setSafeAreaInsetsOverride', {'insets':{'top':44,'bottom':34}})
@@ -73,13 +74,18 @@ def run(browser, engine, url):
     tap('retire')
     expect(page.locator('.tide-orders')).to_contain_text('本局入帳')
     ledger = page.evaluate('k=>JSON.parse(localStorage.getItem(k)).records.dailyOrders',KEY)
-    assert len(ledger) == 1 and next(iter(ledger.values())) & 3 == 3, ledger
+    assert list(ledger) == ['2026-12-01'] and ledger['2026-12-01'] & 3 == 3, ledger
     tap('again')
     tap('pause')
     tap('retire')
+    expect(page.locator('dialog')).to_have_attribute('data-page', 'result')
+    after_retry, second_day = page.evaluate('''k => {
+      const save = JSON.parse(localStorage.getItem(k))
+      return [save.records.dailyOrders, save.journal.last?.dailyKey]
+    }''', KEY)
+    assert after_retry == ledger and second_day in ledger, (ledger, after_retry, second_day)
     expect(page.locator('.tide-orders')).to_contain_text('已入帳')
     expect(page.locator('.tide-orders')).not_to_contain_text('本局入帳')
-    assert page.evaluate('k=>JSON.parse(localStorage.getItem(k)).records.dailyOrders',KEY) == ledger
     tap('home')
     tap('start')
     move = make_helm(page, relative)
