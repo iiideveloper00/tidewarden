@@ -4,6 +4,7 @@ export const RELAY_COST = 30
 export const RELAY_DURATION = 5
 export const RELAY_RADIUS = 40
 export const RELAY_CAPACITY = 3
+export const RELAY_REFUND = 12
 export const RELAY_COLOR = '#a5c9ff'
 
 export interface RelayLight extends Point {

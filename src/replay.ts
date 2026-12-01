@@ -12,6 +12,7 @@ import { drawPilotLights, type PilotView } from './pilot-lights'
 import { drawSalvage, type SalvageView } from './salvage'
 import { creaturePose, hitExposure } from './creature-art'
 import { drawRelay, type RelayLight } from './relay'
+import { drawRepairWard } from './interception'
 
 // Fifteen state samples per second, plus room for both ends of a partial interval.
 const interval = 1/15, capacity = 153
@@ -28,6 +29,7 @@ interface Frame {
   pilot?: PilotView
   salvage?: SalvageView
   relay?: RelayLight
+  ward?: number
 }
 export interface Clip { version:1; title:string; savedAt:number; seed:number; sector?:number; kit?:TowerKit; zen:boolean; start:number; end:number; frames:Frame[] }
 function packed(size:number, previous?:Int16Array) {
@@ -77,6 +79,7 @@ function sample(g:Game, previous?:Frame): Frame {
     fx:g.focusX,fy:g.focusY,actors:actors.subarray(0,n),ids:ids.subarray(0,n/5),shots:shots.subarray(0,s),lines,rings,
     sector:g.visualSector, evolutionMask:g.evolutionMask, looks:looks.subarray(0,n/5),
     relay:g.relay && { ...g.relay },
+    ward:g.repairWardTime || undefined,
     pilot:g.pilot && g.pilot.stage !== 'waiting' && g.pilot.farewell < 1 ? {
       first:g.pilot.first, second:g.pilot.second, stage:g.pilot.stage, hold:g.pilot.hold,
       crossing:g.pilot.crossing, farewell:g.pilot.farewell,
@@ -181,6 +184,7 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
       c.setLineDash([]);circle(x,y,11,'#ffcb70')
     }
     tower.draw(c,f.evolutionMask ?? 0,t,Math.atan2(coreY-CY,coreX-CX),quiet)
+    drawRepairWard(c, f.ward ?? 0)
     if (f.pilot) drawPilotLights(c,f.pilot,t,quiet,SECTORS[sector].color)
     if (f.salvage) drawSalvage(c, f.salvage)
     if (f.relay) drawRelay(c, f.relay)

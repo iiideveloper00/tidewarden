@@ -1325,6 +1325,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   background: #f4d69b; color: #34291c; border: 1px solid #f6e4be; border-radius: 7px;
 }
 #repair-tide:disabled { background: #182731; color: #bfc6bf; border-color: #36505b; opacity: 1; }
+#repair-tide.warding { color: #d5fff1; border-color: #83dfc9; background: #16413c; }
 #repair-tide strong { font-size: .875rem; }
 #repair-tide small { white-space: nowrap; font-size: .69rem; color: inherit; }
 #rejoin-signal:not([hidden]) {
@@ -1361,6 +1362,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 #relay:disabled { color: #b9cbdc; border-color: #385063; background: #182731; opacity: 1; }
 #relay.deployed { border-color: #a5c9ff; color: #d4e3ff; background: #212e4c; }
 #relay.shift-ready:enabled { border-color: #9cf6e5; color: #dcfff5; background: #204c55; }
+#relay.refunded { border-color: #9cf6e5; color: #dcfff5; background: #204047; }
 .intercept-strip b { color: #f6d696; font-variant-numeric: tabular-nums; }
 .intercept-strip small { font-size: inherit; }
 .intercept-strip.active { color: #ffe1a6; background: #202821; }

@@ -36,6 +36,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         riposteHits() { return game.riposteHits },
         charge() { game.tide = 100 },
         nearRound() { game.fire(CX - 72, CY, Math.PI, 0, 4, true) },
+        farRound() { game.fire(CX - 110, CY, 0, 220, 8, true) },
         lowBoss() { game.boss.hp = 180 },
         battleTime() { return game.time },
         aim() { return game.targetAngle },
@@ -157,6 +158,8 @@ def play(browser, url, relative, screens):
     for progress in ['1／3', '2／3', '0／3']:
         page.evaluate('interceptionFixture.shoot()')
         expect(count).to_have_text(progress)
+        if progress == '2／3':
+            expect(clock).to_contain_text('折潮箭 ×2')
     page.evaluate('interceptionFixture.shoot()')
     expect(count).to_have_text('1／3')
     reserve = page.locator('#tide-reserve')
@@ -188,12 +191,16 @@ def play(browser, url, relative, screens):
     assert page.locator('.thumb-bar').evaluate('e=>e.scrollWidth <= e.clientWidth')
     if screens and relative:
         page.screenshot(path=str(screens / 'tide-choice.png'))
+    page.evaluate('interceptionFixture.farRound()')
     repair.tap()
     expect(hp).to_have_text('74 / 100')
     expect(reserve).to_be_hidden()
     expect(page.locator('#hud-tide')).to_have_text(f'{int(stored)}%')
     expect(burst).to_be_disabled()
     expect(repair).to_be_disabled()
+    expect(page.locator('#repair-tip')).to_contain_text('擋 1 發')
+    expect(page.locator('#repair-tip')).not_to_contain_text('擋 1 發')
+    expect(hp).to_have_text('74 / 100')
     page.evaluate('interceptionFixture.charge()')
     expect(burst).to_be_enabled()
     page.evaluate('interceptionFixture.lowBoss()')
@@ -212,6 +219,8 @@ def play(browser, url, relative, screens):
     expect(page.locator('.report-chips')).to_contain_text('精準攔截 5')
     expect(page.locator('.awards-report')).to_contain_text('迎潮一步')
     expect(page.locator('.report-chips')).to_contain_text('回護 1')
+    page.locator('.watch-log summary').tap()
+    expect(page.locator('.watch-log')).to_contain_text('回護擋彈 1 發')
     page.reload()
     page.locator('[data-action=book][data-id=career]').tap()
     page.locator('.last-report summary').tap()
@@ -375,11 +384,16 @@ def play_relay(browser, url, relative, screens):
     expect(page.locator('#hud-tide')).to_have_text('35%')
     if screens and relative:
         page.screenshot(path=str(screens / 'relay-shift.png'))
+    page.evaluate('interceptionFixture.shootWest()')
+    expect(relay).to_contain_text('滿燈')
+    expect(page.locator('#relay-tip')).to_have_text('回潮 ＋12%')
+    expect(page.locator('#hud-tide')).to_have_text('47%')
     page.evaluate('interceptionFixture.finishWave()')
     summary = page.locator('.draft-debrief')
     expect(page.locator('.card-slot').first).to_be_in_viewport(ratio=1)
     summary.locator('summary').tap()
-    expect(summary).to_contain_text('留燈攔 2 發')
+    expect(summary).to_contain_text('留燈攔 3 發')
+    expect(summary).to_contain_text('滿燈回潮 ＋12%')
     page.locator('[data-action=recipes]').tap()
     page.locator('.sheet-return button').tap()
     expect(summary).to_have_attribute('open', '')
@@ -387,7 +401,7 @@ def play_relay(browser, url, relative, screens):
     page.locator('[data-action=retire]').tap()
     report = page.locator('.watch-log')
     report.locator('summary').tap()
-    expect(report.locator('li').first).to_contain_text('留燈攔 2 發')
+    expect(report.locator('li').first).to_contain_text('滿燈回潮 ＋12%')
     context.close()
 
 

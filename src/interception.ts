@@ -9,6 +9,23 @@ export const TIDE_RESERVE_MAX = 18
 export const PRECISION_FLASH = 0.7
 export const REPAIR_AMOUNT = 22
 export const REPAIR_RADIUS = 94
+export const REPAIR_WARD_DURATION = 2.5
+
+export function drawRepairWard(c: CanvasRenderingContext2D, remaining: number) {
+  if (remaining <= 0) return
+  c.save()
+  c.strokeStyle = '#a2ffe6'
+  c.lineWidth = 2
+  c.setLineDash([2, 4])
+  c.beginPath()
+  c.arc(CX, CY, 43, 0, Math.PI * 2)
+  c.stroke()
+  c.setLineDash([])
+  c.beginPath()
+  c.arc(CX, CY, 46, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remaining / REPAIR_WARD_DURATION)
+  c.stroke()
+  c.restore()
+}
 
 type Round = { x: number; y: number; vx: number; vy: number }
 

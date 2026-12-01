@@ -6,13 +6,13 @@ const server = await createServer({ server: { middlewareMode: true, hmr: false, 
 try {
   const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION, OVERDRIVE_BLOCK_TIME, BURST_REFUND_CAP, SURGE_PRECISION,
     WATCH_LOG_LIMIT, COMBO_RELAY_TIME, RIPOSTE_WINDOW } = await server.ssrLoadModule('/src/game.ts')
-  const { RELAY_COST, RELAY_DURATION, RELAY_CAPACITY } = await server.ssrLoadModule('/src/relay.ts')
+  const { RELAY_COST, RELAY_DURATION, RELAY_CAPACITY, RELAY_REFUND } = await server.ssrLoadModule('/src/relay.ts')
   const { VoyageRecorder } = await server.ssrLoadModule('/src/replay.ts')
   const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
   const { CARDS, daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
   const { Kind, SPECIES, ROTATION, bossAt, frontAt } = await server.ssrLoadModule('/src/encounters.ts')
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
-  const { interceptTime, INTERCEPT_RADIUS } = await server.ssrLoadModule('/src/interception.ts')
+  const { interceptTime, INTERCEPT_RADIUS, REPAIR_WARD_DURATION } = await server.ssrLoadModule('/src/interception.ts')
   const { draftPreview } = await server.ssrLoadModule('/src/draft-preview.ts')
   const { readWatchScore, recordWatch, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
   const { splitRecap } = await server.ssrLoadModule('/src/watch-report.ts')
@@ -95,11 +95,19 @@ try {
     recorder.capture(g)
     g.cores[0].x = CX - 100
     g.oath = { id: 'intercept', end: g.wave + 1, progress: 0 }
-    for (let i = 0; i < RELAY_CAPACITY; i++) fireAtLight()
+    for (let i = 1; i < RELAY_CAPACITY; i++) fireAtLight()
+    assert.equal(g.tide, charge)
+    g.tide = 98
+    fireAtLight()
     assert.equal(g.relay, undefined)
     assert.equal(g.relayCatches, RELAY_CAPACITY)
     assert.equal(g.oathProgress, 1)
-    assert.equal(g.tide, charge)
+    assert.equal(g.tide, 100)
+    assert.equal(g.tideReserve, 18)
+    assert.equal(g.relayRefund, RELAY_REFUND)
+    g.fire(CX + 140, CY, Math.PI, 60, 6, true)
+    g.shotStep(g.bullets.items.at(-1), dt)
+    assert.equal(g.relayCatches, RELAY_CAPACITY)
     g.time += dt
     const snapshot = recorder.finish(g).frames[0]
     assert.deepEqual(snapshot.relay, { x: CX + 140, y: CY, capacity: RELAY_CAPACITY, remaining: RELAY_DURATION })
@@ -107,6 +115,7 @@ try {
     assert.equal(g.placeRelay(), false)
     g.waveEnd()
     assert.equal(g.watchEntries().at(-1).relayCatches, RELAY_CAPACITY)
+    assert.equal(g.watchEntries().at(-1).relayRefund, RELAY_REFUND)
     g.choose(g.offers[0].id)
     assert.equal(g.placeRelay(), true)
     g.spawnTime = 100
@@ -582,27 +591,35 @@ try {
     g.time += 1
     g.intercept(incoming)
     assert.equal(g.riposteTime, RIPOSTE_WINDOW)
+    assert.equal(g.riposteCount, 2)
     g.salvo(false, true)
     assert.equal(g.riposteTime, RIPOSTE_WINDOW)
     assert.equal(arrows().length, 0)
     g.levels.pierce = g.levels.return = 1
     g.salvo()
+    assert.equal(g.riposteCount, 1)
+    assert.equal(arrows().length, 1)
     g.salvo()
     assert.equal(g.riposteTime, 0)
-    assert.equal(arrows().length, 1)
+    assert.equal(arrows().length, 2)
     const [arrow] = arrows()
     assert.equal(arrow.lockId, target.id)
     assert.equal(arrow.pierce, 0)
     assert.equal(arrow.canReturn, false)
     const shotKinds = new VoyageRecorder().finish(g).frames[0].shots.filter((_, i) => i % 5 === 0)
-    assert.equal(shotKinds.filter(kind => kind === 2).length, 1)
+    assert.equal(shotKinds.filter(kind => kind === 2).length, 2)
     g.onHit(target, arrow)
     assert.equal(g.result().weapons.riposte.damage, .85 * g.baseShotDamage())
     assert.equal(g.watchEntries().at(-1).riposteHits, 1)
     g.intercept(incoming)
-    g.time += RIPOSTE_WINDOW
+    g.time += 1
+    g.intercept(incoming)
+    g.time += RIPOSTE_WINDOW - 1
+    assert.equal(g.riposteCount, 1)
     g.salvo()
-    assert.equal(arrows().length, 1)
+    assert.equal(arrows().length, 3)
+    g.salvo()
+    assert.equal(arrows().length, 3)
     g.intercept(incoming)
     g.startWave()
     assert.equal(g.riposteTime, 0)
@@ -610,6 +627,42 @@ try {
     const dailyRun = new Game({ talents: {} }, sound, 'daily', 17)
     dailyRun.intercept(incoming)
     assert.equal(dailyRun.riposteTime, 0)
+  })
+
+  check('回護護環只擋一發命中塔身的敵彈，會到期且保留原有護盾', () => {
+    const g = run()
+    const prepare = (game) => {
+      game.hp = 50
+      game.tide = 100
+      assert.ok(game.repairTide())
+    }
+    const hit = (game) => {
+      const round = game.fire(CX, CY, 0, 0, 8, true)
+      game.shotStep(round, dt)
+      assert.equal(round.alive, false)
+    }
+    g.shield = 1
+    prepare(g)
+    assert.equal(g.repairWardTime, REPAIR_WARD_DURATION)
+    assert.equal(new VoyageRecorder().finish(g).frames[0].ward, REPAIR_WARD_DURATION)
+    hit(g)
+    assert.equal(g.repairWardTime, 0)
+    assert.equal(g.shield, 1)
+    assert.equal(g.wardBlocks, 1)
+    assert.equal(g.watchEntries().at(-1).wardBlocks, 1)
+    hit(g)
+    assert.equal(g.shield, 0)
+    prepare(g)
+    g.time += REPAIR_WARD_DURATION
+    hit(g)
+    assert.ok(g.hp < 72)
+    prepare(g)
+    g.startWave()
+    assert.equal(g.repairWardTime, 0)
+    assert.equal(g.wardBlocks, 0)
+    const dailyRun = new Game({ talents: {} }, sound, 'daily', 17)
+    prepare(dailyRun)
+    assert.equal(dailyRun.repairWardTime, 0)
   })
 
   check('滿潮保護仍接受清敵彈、可修復或隱蔽敵人，固定挑戰沿用原規則', () => {

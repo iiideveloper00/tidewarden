@@ -14,10 +14,10 @@ import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
 import { BREACH_MULTIPLIER, BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS } from './interception'
-import { PRECISION_BONUS, PRECISION_FLASH, TIDE_RESERVE_MAX, isPrecisionIntercept } from './interception'
+import { PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, TIDE_RESERVE_MAX, isPrecisionIntercept } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
-import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, type RelayLight } from './relay'
+import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, RELAY_REFUND, type RelayLight } from './relay'
 export { WATCH_LOG_LIMIT } from './watch-record'
 export type { Voyage } from './voyages'
 
@@ -84,6 +84,8 @@ export interface WatchEntry {
   precision: number
   riposteHits: number
   relayCatches?: number
+  relayRefund?: number
+  wardBlocks?: number
   card?: string
   order?: SurgeOrder
   dust: number
@@ -96,6 +98,7 @@ export interface WatchEntry {
 export const CLEAN_WAVES = 2
 export const OVERDRIVE_STEP = 8
 export const RIPOSTE_WINDOW = 4
+const RIPOSTE_CAPACITY = 2
 export const RIPOSTE_COLOR = '#a5ffda'
 export const OPENING_COST = 20
 export const OPENING_RUSH_SECONDS = 12
@@ -223,6 +226,7 @@ export class Game {
   get canCounterCurrent() { return this.mode === 'standard' || !!this.passage }
   relay?: RelayLight
   relayCatches = 0
+  relayRefund = 0
   relayPlaced = false
   relayShifted = false
   private comboRelay = 0
@@ -338,6 +342,8 @@ export class Game {
       blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
       riposteHits: this.riposteHits,
       relayCatches: this.relayPlaced ? this.relayCatches : undefined,
+      relayRefund: this.relayRefund || undefined,
+      wardBlocks: this.wardBlocks || undefined,
       order: this.activeSurge, dust: this.waveSurgeDust,
       salvage: this.salvage && { name: FINDS[this.salvage.kind].find, stage: this.salvage.stage },
       pilot: this.pilot?.stage,
@@ -381,9 +387,18 @@ export class Game {
   private precisionAtWaveStart = 0
   get wavePrecisionBlocks() { return this.precisionBlocks - this.precisionAtWaveStart }
   precisionUntil = 0
-  private riposteUntil = 0
+  private riposteExpiries: number[] = []
   riposteHits = 0
-  get riposteTime() { return Math.max(0, this.riposteUntil - this.time) }
+  get riposteTime() { return Math.max(0, (this.riposteExpiries.at(-1) ?? 0) - this.time) }
+  get riposteCount() {
+    return Number(this.riposteTime > 0) + Number(this.riposteExpiries.length === 2 && this.riposteExpiries[0] > this.time)
+  }
+  private pruneRipostes() {
+    while (this.riposteExpiries.length && this.riposteExpiries[0] <= this.time) this.riposteExpiries.shift()
+  }
+  private repairWardUntil = 0
+  wardBlocks = 0
+  get repairWardTime() { return Math.max(0, this.repairWardUntil - this.time) }
   tideReserve = 0
   repairs = 0
   waves = 0
@@ -560,12 +575,13 @@ export class Game {
     this.waveStartOverdrives = this.overdrives
     this.relay = undefined
     this.relayPlaced = this.relayShifted = this.carryingCombo = false
-    this.relayCatches = this.comboRelay = 0
+    this.relayCatches = this.relayRefund = this.comboRelay = 0
     this.overdriveUntil = 0
     this.interceptCount = this.interceptTime = 0
     this.precisionAtWaveStart = this.precisionBlocks
     this.precisionUntil = 0
-    this.riposteUntil = this.riposteHits = 0
+    this.riposteExpiries.length = 0
+    this.riposteHits = this.repairWardUntil = this.wardBlocks = 0
     this.counterCurrent = undefined
     this.breachUntil = 0
     this.hullLoss = 0
@@ -913,7 +929,8 @@ export class Game {
         if (round) {
           round.pierce = 0
           round.canReturn = false
-          this.riposteUntil = 0
+          this.pruneRipostes()
+          this.riposteExpiries.shift()
           this.audio.play('riposte', s.x)
           this.ripple(s.x, s.y, 26, RIPOSTE_COLOR, .25)
         }
@@ -1276,6 +1293,7 @@ export class Game {
     const amount = this.tideRepairAmount
     this.hp += amount
     this.repairs++
+    if (this.canCounterCurrent) this.repairWardUntil = this.time + REPAIR_WARD_DURATION
     for (const p of this.bullets.items)
       if (p.alive && p.enemy && d2(p, center) <= REPAIR_RADIUS ** 2) p.alive = false
     this.audio.play('repairTide', CX)
@@ -1312,7 +1330,9 @@ export class Game {
       const before = this.overdriveUntil
       if (this.overdriveTime > 0)
         this.overdriveUntil = Math.min(this.time + OVERDRIVE_DURATION, this.overdriveUntil + OVERDRIVE_BLOCK_TIME)
-      this.riposteUntil = this.time + RIPOSTE_WINDOW
+      this.pruneRipostes()
+      if (this.riposteExpiries.length === RIPOSTE_CAPACITY) this.riposteExpiries.shift()
+      this.riposteExpiries.push(this.time + RIPOSTE_WINDOW)
       const charge = Math.min(PRECISION_BONUS, 100 - this.tide)
       this.tide += charge
       this.bankTide(PRECISION_BONUS - charge)
@@ -1457,13 +1477,30 @@ export class Game {
         this.relayCatches++
         this.audio.play('relayCatch', p.x)
         this.ripple(p.x, p.y, 18, RELAY_COLOR, 0.28)
-        if (--relay.capacity === 0) this.relay = undefined
+        if (--relay.capacity === 0) {
+          this.relay = undefined
+          const charge = Math.min(RELAY_REFUND, 100 - this.tide)
+          this.tide += charge
+          this.relayRefund = charge + this.bankTide(RELAY_REFUND - charge)
+          this.audio.play('relayFull', p.x)
+          this.ripple(relay.x, relay.y, RELAY_RADIUS + 12, RELAY_COLOR, 0.5)
+          this.notify(clamp(relay.x, 65, W - 65), relay.y - 24,
+            this.relayRefund > 0 ? '滿燈回潮 ＋' + Math.round(this.relayRefund * 10) / 10 + '%' : '滿燈 · 潮已滿', RELAY_COLOR)
+        }
         return
       }
       if (d2(p, center) < 19 ** 2) {
         p.alive = false
         // Stray rounds may reach the tower during the final shatter animation.
         if (this.finishingPassage) return
+        if (this.repairWardTime > 0) {
+          this.repairWardUntil = 0
+          this.wardBlocks++
+          this.audio.play('shield', CX)
+          this.ripple(CX, CY, 52, CYAN)
+          this.notify(CX, CY - 40, '回護擋彈', CYAN)
+          return
+        }
         this.hurt(p.damage)
       }
       return

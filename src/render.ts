@@ -13,7 +13,7 @@ import { Bloom } from './bloom'
 import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
-import { BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, interceptTime } from './interception'
+import { BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, drawRepairWard, interceptTime } from './interception'
 
 const BREACH_GOLD = '#ffdc8a'
 
@@ -485,6 +485,7 @@ export class Renderer {
     c.drawImage(this.aura[1], CX - lamp, CY - 24 - lamp, lamp*2, lamp*2)
     if (fringe > .2) this.sprites.draw(c, 'tower', CX, CY, 77, 0, -1, fringe)
     this.tower.draw(c, g.evolutionMask, g.time, g.angle, g.save.quietLight)
+    if (!this.practice) drawRepairWard(c, g.repairWardTime)
     if (g.shield > 0) {
       this.circle(CX, CY, 35, '#87e5f7aa', 1.5)
       this.circle(CX, CY, 38, '#69c5ff40')
@@ -793,13 +794,16 @@ export class Renderer {
       this.circle(q.x, q.y, 12 + Math.sin(g.time * 4) * 1.5, col + '46')
       c.drawImage(this.aura[g.skin], q.x - 22, q.y - 22, 44, 44)
       this.sprites.draw(c, 'core' + g.skin, q.x, q.y, 24, g.time * 0.6, -1, fringe)
-      if (!this.practice && q === g.cores[0] && g.riposteTime > 0) {
+      if (!this.practice && q === g.cores[0] && g.riposteCount > 0) {
         c.strokeStyle = RIPOSTE_COLOR
         c.lineWidth = 1.6
         c.beginPath()
-        c.moveTo(q.x - 6, q.y - 16)
-        c.lineTo(q.x, q.y - 21)
-        c.lineTo(q.x + 6, q.y - 16)
+        for (let i = 0; i < g.riposteCount; i++) {
+          const y = q.y - 16 - i * 6
+          c.moveTo(q.x - 6, y)
+          c.lineTo(q.x, y - 5)
+          c.lineTo(q.x + 6, y)
+        }
         c.stroke()
       }
       if (rush && q === g.cores[0]) {
