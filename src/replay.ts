@@ -11,6 +11,7 @@ import { KEEPERS, SECTORS } from './campaign'
 import { drawPilotLights, type PilotView } from './pilot-lights'
 import { drawSalvage, type SalvageView } from './salvage'
 import { creaturePose, hitExposure } from './creature-art'
+import { drawRelay, type RelayLight } from './relay'
 
 // Fifteen state samples per second, plus room for both ends of a partial interval.
 const interval = 1/15, capacity = 153
@@ -26,6 +27,7 @@ interface Frame {
   sector?:number; evolutionMask?:number; looks?:Uint8Array
   pilot?: PilotView
   salvage?: SalvageView
+  relay?: RelayLight
 }
 export interface Clip { version:1; title:string; savedAt:number; seed:number; sector?:number; kit?:TowerKit; zen:boolean; start:number; end:number; frames:Frame[] }
 function packed(size:number, previous?:Int16Array) {
@@ -74,6 +76,7 @@ function sample(g:Game, previous?:Frame): Frame {
     tide:Math.floor(g.tide),burst:g.sea?.call ?? g.burstFlash,finish:g.cinema>0 && g.finisher==='boss' ? g.defeatedBoss : -1,
     fx:g.focusX,fy:g.focusY,actors:actors.subarray(0,n),ids:ids.subarray(0,n/5),shots:shots.subarray(0,s),lines,rings,
     sector:g.visualSector, evolutionMask:g.evolutionMask, looks:looks.subarray(0,n/5),
+    relay:g.relay && { ...g.relay },
     pilot:g.pilot && g.pilot.stage !== 'waiting' && g.pilot.farewell < 1 ? {
       first:g.pilot.first, second:g.pilot.second, stage:g.pilot.stage, hold:g.pilot.hold,
       crossing:g.pilot.crossing, farewell:g.pilot.farewell,
@@ -180,6 +183,7 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
     tower.draw(c,f.evolutionMask ?? 0,t,Math.atan2(coreY-CY,coreX-CX),quiet)
     if (f.pilot) drawPilotLights(c,f.pilot,t,quiet,SECTORS[sector].color)
     if (f.salvage) drawSalvage(c, f.salvage)
+    if (f.relay) drawRelay(c, f.relay)
     const a=f.actors
     for (let i=0;i<a.length;i+=5) {
       const id=a[i]

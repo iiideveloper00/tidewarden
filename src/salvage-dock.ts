@@ -66,7 +66,7 @@ export function watchRecap(g: Game) {
   const pace = g.canCounterCurrent ? '<span>本波 '+Math.ceil(g.waveTime)+' 秒'+(g.waveOverdrives ? ' · 超頻 '+g.waveOverdrives+' 次' : '')+'</span>' : ''
   const reward = g.waveSurgeDust ? (g.crossfire ? '裂潮' : '急潮')+'清場 · 星塵 ＋'+g.waveSurgeDust+
     (g.surgeBonus === 'clean' ? ' · 含無損獎金' : g.surgeBonus === 'precision' ? ' · 含精準獎金' : '') : ''
-  return `<div class="watch-recap">${icon(g.hullLoss ? 'wave' : 'shield',16)}<b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '連續無損 '+g.cleanStreak+' 波'}</b><span>擊破 ${g.waveKills} · 攔彈 ${g.waveBlocks}</span>${pace}${opening ? '<span class="opening-outcome">'+opening+'</span>' : ''}${g.wavePrecisionBlocks ? '<span class="clean-outcome">精準攔截 '+g.wavePrecisionBlocks+' 發</span>' : ''}${tide ? '<span class="clean-outcome">'+tide+'</span>' : ''}${reward ? '<span class="haul-outcome">'+reward+'</span>' : ''}${haul}</div>`
+  return `<div class="watch-recap">${icon(g.hullLoss ? 'wave' : 'shield',16)}<b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '連續無損 '+g.cleanStreak+' 波'}</b><span>擊破 ${g.waveKills} · 攔彈 ${g.waveBlocks}</span>${pace}${g.relayPlaced ? '<span>留燈攔 '+g.relayCatches+' 發</span>' : ''}${opening ? '<span class="opening-outcome">'+opening+'</span>' : ''}${g.wavePrecisionBlocks ? '<span class="clean-outcome">精準攔截 '+g.wavePrecisionBlocks+' 發</span>' : ''}${tide ? '<span class="clean-outcome">'+tide+'</span>' : ''}${reward ? '<span class="haul-outcome">'+reward+'</span>' : ''}${haul}</div>`
 }
 
 export function salvageCollection(finds: Record<SalvageKind, number>, best: number) {

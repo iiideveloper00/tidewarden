@@ -956,6 +956,7 @@ dialog::backdrop {
 .draft-heading { align-items: start; }
 .draft-heading .tide-brief { flex: 1; min-width: 0; margin: 0; }
 .draft-heading button { flex: none; white-space: nowrap; }
+.draft-heading + .draft-orders.secondary { margin-block-start: 8px; }
 .draft-footer { flex: none; display: flex; justify-content: center; margin-top: 4px; }
 .draft-footer button { min-height: 44px; padding: 6px 16px; }
 .draft-heading button, .archive-tabs button {
@@ -1303,11 +1304,27 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   transform-origin: left; animation: rejoin-progress 1.15s linear both;
 }
 @keyframes rejoin-progress { to { transform: scaleX(0); } }
+.defense-bar {
+  display: flex; align-items: stretch; background: #0b1821;
+}
+.defense-bar:has(#relay) { gap: 6px; padding: 0 10px 4px; }
+#battle[data-hand='left'] .defense-bar { flex-direction: row-reverse; }
 .intercept-strip {
+  flex: 1; min-width: 0; flex-wrap: wrap; align-content: center;
   display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 25px;
   padding: 3px 10px; background: #0b1821; color: #c0ccca;
   font: 600 .75rem/1.35 var(--sans); pointer-events: none;
 }
+.defense-bar:has(#relay) .intercept-strip { gap: 2px 6px; padding-inline: 5px; border-radius: 7px; }
+#relay {
+  flex: 0 0 94px; min-height: 44px; padding: 3px 4px; display: grid; place-content: center;
+  gap: 1px; border: 1px solid #9fbcff; border-radius: 7px;
+  color: #e3edff; background: #314d79; text-align: center; touch-action: manipulation;
+}
+#relay strong { font-size: .875rem; }
+#relay small { color: inherit; white-space: nowrap; font-size: .69rem; font-variant-numeric: tabular-nums; }
+#relay:disabled { color: #b9cbdc; border-color: #385063; background: #182731; opacity: 1; }
+#relay.deployed { border-color: #a5c9ff; color: #d4e3ff; background: #212e4c; }
 .intercept-strip b { color: #f6d696; font-variant-numeric: tabular-nums; }
 .intercept-strip small { font-size: inherit; }
 .intercept-strip.active { color: #ffe1a6; background: #202821; }
@@ -1374,6 +1391,8 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 #field-chain progress { display: block; width: 100%; min-width: 54px; height: 4px; accent-color: #ffd68c; }
 #field-chain.expiring { color: #ffabb1; border-color: #a96a78; }
 #field-chain.expiring progress { accent-color: #ffabb1; }
+#field-chain.carrying { color: #c3dcff; border-color: #8dafe4; }
+#field-chain.carrying progress { accent-color: #a5c9ff; }
 #field-chain.overdrive { color: #e2cbff; border-color: #bc91ec; }
 #field-chain.overdrive progress { accent-color: #c9a5ff; }
 .combat-side {

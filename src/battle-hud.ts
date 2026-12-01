@@ -1,4 +1,5 @@
 import { OVERDRIVE_DURATION, OVERDRIVE_STEP, type Game } from './game'
+import { RELAY_COST } from './relay'
 import { icon, logo } from './icons'
 import { daily, CARDS, EVOLUTIONS } from './data'
 import { FINAL_WAVE } from './campaign'
@@ -28,7 +29,7 @@ export function battleMarkup(game: Game) {
     ${typeof m==='string' && specialModes.includes(m as Special) ? '<div class="sailing-strip mode-strip"><span>'+names[m]+'</span><strong id="mode-signal">'+(game.trial ? rules(game.trial).map(([name])=>name).join(' · ') : '')+'</strong></div>' : ''}
     ${game.weather ? `<div class="sailing-strip" style="--accent:${game.weather.sector.color}"><span>${game.weather.sector.name} · 深潮 ${game.depth}</span><strong id="weather-signal"></strong></div>` : ''}
     <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，按底部按鈕施放星潮爆發。"></canvas><div id="rejoin-signal" role="status" hidden></div>${game.sea ? '' : `<div class="field-readouts"><div class="field-status"><span id="field-remaining" hidden></span>${m === 'standard' ? '<span id="field-oath" hidden></span>' : ''}${game.canCounterCurrent ? '<span id="field-opening" hidden></span>' : ''}</div><div id="field-chain" hidden><b></b><progress max="100" aria-label="連擊剩餘時間"></progress></div></div>`}${game.passage ? '<div id="pilot-signal" hidden>'+icon('flag',18)+'<div><small>'+PILOT_BOATS[game.passage.sector]+'</small><span role="status"></span></div><b></b></div>' : ''}</div>
-    ${game.sea ? '' : `<div class="intercept-strip"><span>${game.canCounterCurrent ? '攔彈反潮' : '連續攔彈'}</span><b id="intercept-count"></b><progress class="intercept-meter" max="${INTERCEPT_WINDOW}" value="0" aria-label="續攔剩餘時間"></progress><small id="intercept-clock"></small><b id="tide-reserve" hidden></b></div>`}
+    ${game.sea ? '' : `<div class="defense-bar"><div class="intercept-strip"><span>${game.canCounterCurrent ? '攔彈反潮' : '連續攔彈'}</span><b id="intercept-count"></b><progress class="intercept-meter" max="${INTERCEPT_WINDOW}" value="0" aria-label="續攔剩餘時間"></progress><small id="intercept-clock"></small><b id="tide-reserve" hidden></b></div>${game.canCounterCurrent ? '<button id="relay" data-action="relay" aria-describedby="relay-tip"><strong>留燈擋彈</strong><small id="relay-tip"></small></button>' : ''}</div>`}
     <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button>${game.sea ? '' : '<button id="repair-tide" data-action="repair-tide" aria-describedby="repair-tip"><strong>回護</strong><small id="repair-tip"></small></button>'}</div><div class="wavefront" aria-hidden="true" hidden></div>
    </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
 }
@@ -109,7 +110,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const value = combo.querySelector('b')!
     const progress = combo.querySelector('progress')!
     const streak = overdrive > 0 ? '超頻 · ' + Math.ceil(overdrive) + ' 秒'
-      : chain ? '×' + g.combo + (g.canCounterCurrent ? '／' + (Math.floor(g.combo / OVERDRIVE_STEP) + 1) * OVERDRIVE_STEP + ' 超頻' : ' 連擊') : ''
+      : chain ? '×' + g.combo + (g.carryingCombo ? ' · 接力' : g.canCounterCurrent ? '／' + (Math.floor(g.combo / OVERDRIVE_STEP) + 1) * OVERDRIVE_STEP + ' 超頻' : ' 連擊') : ''
     if (value.textContent !== streak) {
       value.textContent = streak
       combo.hidden = !streak
@@ -119,10 +120,22 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const meterLabel = overdrive ? '超頻剩餘時間' : '連擊剩餘時間'
     if (progress.getAttribute('aria-label') !== meterLabel) progress.setAttribute('aria-label', meterLabel)
     combo.classList.toggle('overdrive', overdrive > 0)
+    combo.classList.toggle('carrying', !overdrive && g.carryingCombo)
     combo.classList.toggle('expiring', !overdrive && chain > 0 && chain <= 25)
     const meter = $<HTMLProgressElement>('.intercept-meter')
     const time = Math.round(g.interceptTime * 10) / 10
     if (meter.value !== time) meter.value = time
+  }
+  if (g.canCounterCurrent) {
+    const relay = $<HTMLButtonElement>('#relay')
+    const light = g.relay
+    const tip = light ? light.capacity + ' 發 · ' + Math.ceil(light.remaining) + ' 秒'
+      : g.relayPlaced ? '本波攔 ' + g.relayCatches + ' 發' : '耗 ' + RELAY_COST + '%'
+    const disabled = rejoining || !g.canPlaceRelay
+    if (relay.disabled !== disabled) relay.disabled = disabled
+    relay.classList.toggle('deployed', !!light)
+    const status = $('#relay-tip')
+    if (status.textContent !== tip) status.textContent = tip
   }
   const shieldLevel = g.lv('shield')
   const shieldClock = g.shield < shieldLevel ? Math.max(1, Math.ceil(g.shieldTime)) : 0

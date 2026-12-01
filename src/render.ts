@@ -3,6 +3,7 @@ import { drawPilotLights } from './pilot-lights'
 import { drawSalvage } from './salvage'
 import { AFFIXES, CAPTAINS, frontAt, Kind, SPECIES } from './encounters'
 import { Game, type Enemy } from './game'
+import { drawRelay } from './relay'
 import { CX, CY, H, W, clamp } from './space'
 import { Sprites } from './sprites'
 import { KEEPERS } from './campaign'
@@ -702,6 +703,7 @@ export class Renderer {
     }
     c.globalAlpha = 1
     this.wake(col)
+    if (g.relay) drawRelay(c, g.relay)
     if (g.pilot) drawPilotLights(c, g.pilot, g.time, g.save.quietLight, g.weather!.sector.color)
     if (g.salvage) drawSalvage(c, g.salvage)
     const incoming = this.practice ? undefined : g.incomingAngle

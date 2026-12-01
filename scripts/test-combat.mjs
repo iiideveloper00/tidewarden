@@ -4,7 +4,10 @@ import { createServer } from 'vite'
 // Load the same TypeScript modules as the phone client without starting a listener.
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
-  const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION, SURGE_PRECISION, WATCH_LOG_LIMIT } = await server.ssrLoadModule('/src/game.ts')
+  const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION, SURGE_PRECISION,
+    WATCH_LOG_LIMIT, COMBO_RELAY_TIME } = await server.ssrLoadModule('/src/game.ts')
+  const { RELAY_COST, RELAY_DURATION, RELAY_CAPACITY } = await server.ssrLoadModule('/src/relay.ts')
+  const { VoyageRecorder } = await server.ssrLoadModule('/src/replay.ts')
   const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
   const { CARDS, daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
   const { Kind, SPECIES, ROTATION, bossAt, frontAt } = await server.ssrLoadModule('/src/encounters.ts')
@@ -27,6 +30,82 @@ try {
     fn()
     console.log('✓', name)
   }
+
+  check('留燈固定位置與容量，光核優先攔截，留燈成果獨立記入戰報', () => {
+    const g = run()
+    g.cores[0].x = CX + 140
+    g.cores[0].y = CY
+    g.tide = RELAY_COST - 1
+    g.tideReserve = 8
+    assert.equal(g.placeRelay(), false)
+    g.tide++
+    assert.equal(g.placeRelay(), true)
+    assert.equal(g.tide, 0)
+    assert.equal(g.tideReserve, 8)
+    const fireAtLight = () => {
+      g.fire(CX + 140, CY, Math.PI, 60, 6, true)
+      const shot = g.bullets.items.at(-1)
+      g.shotStep(shot, dt)
+      assert.equal(shot.alive, false)
+    }
+    fireAtLight()
+    assert.equal(g.precisionBlocks, 1)
+    const charge = g.tide
+    const recorder = new VoyageRecorder()
+    recorder.capture(g)
+    g.cores[0].x = CX - 100
+    g.oath = { id: 'intercept', end: g.wave + 1, progress: 0 }
+    for (let i = 0; i < RELAY_CAPACITY; i++) fireAtLight()
+    assert.equal(g.relay, undefined)
+    assert.equal(g.relayCatches, RELAY_CAPACITY)
+    assert.equal(g.oathProgress, 1)
+    assert.equal(g.tide, charge)
+    g.time += dt
+    const snapshot = recorder.finish(g).frames[0]
+    assert.deepEqual(snapshot.relay, { x: CX + 140, y: CY, capacity: RELAY_CAPACITY, remaining: RELAY_DURATION })
+    g.tide = 100
+    assert.equal(g.placeRelay(), false)
+    g.waveEnd()
+    assert.equal(g.watchEntries().at(-1).relayCatches, RELAY_CAPACITY)
+    g.choose(g.offers[0].id)
+    assert.equal(g.placeRelay(), true)
+    g.spawnTime = 100
+    for (let i = 0; i <= Math.ceil(RELAY_DURATION / dt); i++) g.step(dt)
+    assert.equal(g.relay, undefined)
+    assert.equal(g.canPlaceRelay, false)
+    for (const mode of ['daily', 'weekly', 'rush', 'zen']) {
+      const fixed = new Game(g.save, sound, mode, 17)
+      fixed.tide = 100
+      assert.equal(fixed.placeRelay(), false)
+    }
+  })
+
+  check('接力只補足增援空檔，每次擊破最多 1.25 秒，固定挑戰沿用原節奏', () => {
+    const g = run()
+    g.spawnTime = 10
+    g.damage(dummy(g), 1000)
+    g.stop = 0
+    const startingTime = g.comboTime
+    for (let i = 0; i < 60; i++) g.step(dt)
+    assert.equal(g.carryingCombo, true)
+    assert.equal(g.comboTime, startingTime)
+    for (let i = 0; i < 60; i++) g.step(dt)
+    assert.equal(g.carryingCombo, false)
+    assert.ok(Math.abs(g.comboTime - (startingTime - 2 + COMBO_RELAY_TIME)) < 1e-8)
+    const active = dummy(g, CX, CY + 200)
+    active.hidden = true
+    g.comboRelay = COMBO_RELAY_TIME
+    const liveTime = g.comboTime
+    g.step(dt)
+    assert.equal(g.carryingCombo, false)
+    assert.equal(g.comboTime, liveTime - dt)
+    const fixed = new Game(g.save, sound, 'daily', 17)
+    fixed.spawnTime = 10
+    fixed.damage(dummy(fixed), 1000)
+    fixed.stop = 0
+    fixed.step(dt)
+    assert.equal(fixed.comboTime, fixed.comboWindow - dt)
+  })
 
   check('雙波誓約可切換與取消，只在清完第二波後發放獎勵', () => {
     const { guard, intercept, overdrive } = {

@@ -17,6 +17,7 @@ import { BREACH_MULTIPLIER, BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, CO
 import { PRECISION_BONUS, PRECISION_FLASH, TIDE_RESERVE_MAX, isPrecisionIntercept } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
+import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, type RelayLight } from './relay'
 export { WATCH_LOG_LIMIT } from './watch-record'
 export type { Voyage } from './voyages'
 
@@ -81,6 +82,7 @@ export interface WatchEntry {
   loss: number
   blocks: number
   precision: number
+  relayCatches?: number
   card?: string
   order?: SurgeOrder
   dust: number
@@ -101,6 +103,7 @@ export type OpeningOrder = 'rush' | 'guard'
 export const OVERDRIVE_DURATION = 3
 export const OVERDRIVE_RATE = 1.3
 export const PRECISION_COMBO_TIME = 0.7
+export const COMBO_RELAY_TIME = 1.25
 
 export class Game {
   readonly quality = new FrameQuality()
@@ -202,6 +205,25 @@ export class Game {
   waveCleanReserve = 0
   get earnsCleanTide() { return this.mode === 'standard' || !!this.passage }
   get canCounterCurrent() { return this.mode === 'standard' || !!this.passage }
+  relay?: RelayLight
+  relayCatches = 0
+  relayPlaced = false
+  private comboRelay = 0
+  carryingCombo = false
+  get canPlaceRelay() {
+    return this.phase === 'battle' && this.canCounterCurrent && !this.relayPlaced &&
+      this.tide >= RELAY_COST && !this.finishingPassage
+  }
+  placeRelay() {
+    if (!this.canPlaceRelay) return false
+    const { x, y } = this.cores[0]
+    this.tide -= RELAY_COST
+    this.relayPlaced = true
+    this.relay = { x, y, remaining: RELAY_DURATION, capacity: RELAY_CAPACITY }
+    this.audio.play('relay', x)
+    this.ripple(x, y, RELAY_RADIUS, RELAY_COLOR)
+    return true
+  }
   private overdriveUntil = 0
   overdrives = 0
   private waveStartOverdrives = 0
@@ -258,6 +280,7 @@ export class Game {
     return {
       wave: this.wave, seconds: this.waveTime, kills: this.waveKills, loss: this.hullLoss,
       blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
+      relayCatches: this.relayPlaced ? this.relayCatches : undefined,
       order: this.activeSurge, dust: this.waveSurgeDust,
       salvage: this.salvage && { name: FINDS[this.salvage.kind].find, stage: this.salvage.stage },
       pilot: this.pilot?.stage,
@@ -460,6 +483,9 @@ export class Game {
     this.waveStartKills = this.kills
     this.waveStartBlocks = this.blocks
     this.waveStartOverdrives = this.overdrives
+    this.relay = undefined
+    this.relayPlaced = this.carryingCombo = false
+    this.relayCatches = this.comboRelay = 0
     this.overdriveUntil = 0
     this.interceptCount = this.interceptTime = 0
     this.precisionAtWaveStart = this.precisionBlocks
@@ -1008,6 +1034,8 @@ export class Game {
     this.combo = this.comboTime > 0 ? this.combo + 1 : 1
     this.bestCombo = Math.max(this.bestCombo, this.combo)
     this.comboTime = this.comboWindow
+    this.comboRelay = COMBO_RELAY_TIME
+    this.carryingCombo = false
     if (this.canCounterCurrent && this.combo % OVERDRIVE_STEP === 0) {
       this.overdriveUntil = this.time + OVERDRIVE_DURATION
       this.overdrives++
@@ -1308,6 +1336,15 @@ export class Game {
           this.intercept(p)
           return
         }
+      const relay = this.relay
+      if (relay && d2(p, relay) <= RELAY_RADIUS ** 2) {
+        p.alive = false
+        this.relayCatches++
+        this.audio.play('relayCatch', p.x)
+        this.ripple(p.x, p.y, 18, RELAY_COLOR, 0.28)
+        if (--relay.capacity === 0) this.relay = undefined
+        return
+      }
       if (d2(p, center) < 19 ** 2) {
         p.alive = false
         // Stray rounds may reach the tower during the final shatter animation.
@@ -1629,8 +1666,14 @@ export class Game {
       this.barrageAngle += 2.40
       this.barrageIn = 4.8
     }
-    this.comboTime -= dt
+    // Give the player time to rotate to a new front once the previous pack is gone.
+    const grace = this.canCounterCurrent && this.combo > 0 && this.comboRelay > 0 &&
+      this.budget > 0 && this.spawnTime > dt && !this.enemies.items.some(e => e.alive) ? Math.min(dt, this.comboRelay) : 0
+    this.carryingCombo = grace > 0
+    this.comboRelay -= grace
+    this.comboTime -= dt - grace
     if (this.comboTime <= 0) this.combo = 0
+    if (this.relay && (this.relay.remaining -= dt) <= 0) this.relay = undefined
     this.interceptTime = Math.max(0, this.interceptTime - dt)
     if (this.interceptTime === 0) this.interceptCount = 0
     this.banner -= dt

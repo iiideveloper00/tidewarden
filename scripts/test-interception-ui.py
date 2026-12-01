@@ -43,6 +43,17 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.shieldTime = 1.6
         },
         counters() { return [game.blocks, game.interceptChains, game.repairs, game.bursts] },
+        relaySetup() {
+          game.budget = 2
+          game.spawnTime = 120
+          game.enemies.clear()
+          for (let i = 0; i < 2; i++) {
+            const enemy = game.spawn(0, -1, {x: CX, y: CY + 175 + i * 10})
+            game.damage(enemy, enemy.max)
+          }
+          game.tide = 65
+        },
+        coreX() { return game.cores[0].x - CX },
         stragglers() {
           game.budget = 0
           game.enemies.clear()
@@ -226,7 +237,7 @@ def play_draft(browser, url, screens, chromium):
     if screens and chromium:
         page.screenshot(path=str(screens / 'shield-and-straggler.png'))
     chain = page.locator('#field-chain')
-    expect(chain).to_contain_text('×2 連擊')
+    expect(chain).to_contain_text('×2／8 超頻')
     progress = chain.locator('progress')
     assert 0 < progress.evaluate('e=>e.value') <= 100
     page.locator('[data-action=pause]').tap()
@@ -239,7 +250,7 @@ def play_draft(browser, url, screens, chromium):
     page.evaluate('interceptionFixture.finishWave()')
     expect(page.locator('.clean-outcome')).to_contain_text('18%')
     page.locator('.card-slot').first.tap()
-    expect(page.locator('#field-remaining')).to_be_hidden()
+    expect(page.locator('#field-remaining')).to_contain_text('增援')
     page.evaluate('interceptionFixture.finishWave()')
     expect(page.locator('.clean-outcome')).to_have_text('無損蓄潮 ＋18%')
     expect(page.locator('#hud-tide')).to_have_text('58%')
@@ -251,6 +262,7 @@ def play_draft(browser, url, screens, chromium):
     offers = cards.evaluate_all('xs=>xs.map(e=>e.dataset.id)')
     if screens:
         page.screenshot(path=str(screens / ('draft-chrome.png' if chromium else 'draft-webkit.png')), animations='disabled')
+    draft.scroll_into_view_if_needed()
     expect(draft).to_be_in_viewport(ratio=1)
     box = draft.bounding_box()
     assert box['height'] >= 44 and box['y'] > 422 and box['y'] + box['height'] <= (810 if chromium else 844), box
@@ -264,6 +276,44 @@ def play_draft(browser, url, screens, chromium):
     record = page.evaluate('k=>JSON.parse(localStorage.getItem(k)).journal.last', KEY)
     assert record['waves'] == 2 and record['picks'] == 1 and record['cleanTide'] == 18
     assert not errors, errors
+    context.close()
+
+
+def play_relay(browser, url, relative):
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                  has_touch=True, is_mobile=True)
+    page = context.new_page()
+    profile = {'runs': 1, 'typeSize': 'larger', 'control': 'relative' if relative else 'direct'}
+    page.add_init_script(f'localStorage.setItem({json.dumps(KEY)}, {json.dumps(json.dumps(profile))})')
+    page.goto(url)
+    page.locator('[data-action=start]').first.tap()
+    page.evaluate('interceptionFixture.relaySetup()')
+    expect(page.locator('#field-chain')).to_contain_text('接力')
+    move = make_helm(page, relative)
+    move(124, 0)
+    page.wait_for_function('interceptionFixture.coreX() > 118')
+    relay = page.locator('#relay')
+    relay.tap()
+    expect(page.locator('#hud-tide')).to_have_text('35%')
+    move(-100, 0)
+    page.wait_for_function('interceptionFixture.coreX() < -70')
+    page.evaluate('interceptionFixture.shoot()')
+    expect(page.locator('#relay-tip')).to_contain_text('2 發')
+    expect(page.locator('#intercept-count')).to_have_text('0／3')
+    expect(page.locator('#hud-tide')).to_have_text('35%')
+    page.evaluate('interceptionFixture.finishWave()')
+    summary = page.locator('.draft-debrief')
+    expect(page.locator('.card-slot').first).to_be_in_viewport(ratio=1)
+    summary.locator('summary').tap()
+    expect(summary).to_contain_text('留燈攔 1 發')
+    page.locator('[data-action=recipes]').tap()
+    page.locator('.sheet-return button').tap()
+    expect(summary).to_have_attribute('open', '')
+    page.locator('[data-action=draft-retire]').tap()
+    page.locator('[data-action=retire]').tap()
+    report = page.locator('.watch-log')
+    report.locator('summary').tap()
+    expect(report.locator('li').first).to_contain_text('留燈攔 1 發')
     context.close()
 
 
@@ -286,7 +336,8 @@ if __name__ == '__main__':
                         play(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
                         print(engine, '390×844 touch interception, expiry, repair, burst and report passed', flush=True)
                         play_draft(browser, f'http://127.0.0.1:{server.server_port}/', args.screens, engine == 'chromium')
-                        print(engine, '390×844 combo timer, remaining enemies, clean tide and draft return passed', flush=True)
+                        play_relay(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium')
+                        print(engine, '390×844 relay placement and catch, combo relay, clean tide and draft return passed', flush=True)
                     finally:
                         browser.close()
             finally:
