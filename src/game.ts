@@ -13,7 +13,7 @@ import { LanternSea } from './lanterns'
 import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
-import { INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS } from './interception'
+import { COUNTER_FLASH, COUNTER_HALF_ANGLE, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS } from './interception'
 export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
@@ -121,6 +121,25 @@ export class Game {
   cleanTide = 0
   waveCleanTide = 0
   get earnsCleanTide() { return this.mode === 'standard' || !!this.passage }
+  get canCounterCurrent() { return this.mode === 'standard' || !!this.passage }
+  counterCurrent?: { x: number; y: number; angle: number; reach: number; until: number }
+
+  get trackingStragglers() {
+    return !this.sea && this.budget === 0 && !this.boss?.alive && this.phase === 'battle'
+  }
+  get lastStraggler() {
+    if (!this.trackingStragglers) return
+    let last: Enemy | undefined
+    for (const e of this.enemies.items) {
+      if (!e.alive) continue
+      if (last) return
+      last = e
+    }
+    return last
+  }
+  canMarkStraggler(e: Enemy) {
+    return !e.hidden && !e.submerged && (!this.weather?.active('mist') || d2(this.cores[0], e) <= FOG_REACH ** 2)
+  }
   private waveStartKills = 0
   private waveStartBlocks = 0
   get waveKills() { return this.kills - this.waveStartKills }
@@ -281,6 +300,7 @@ export class Game {
     this.waveStartKills = this.kills
     this.waveStartBlocks = this.blocks
     this.interceptCount = this.interceptTime = 0
+    this.counterCurrent = undefined
     this.hullLoss = 0
     this.waveCleanTide = 0
     this.forgedPart = undefined
@@ -566,10 +586,8 @@ export class Game {
       const satellite = !drone && s !== this.cores[0]
       const split = drone ? 0 : this.lv('split')
       const count = 1 + (satellite ? Math.min(2, split) : split)
-      const damage =
-        (9.4 * (1 + 0.28 * this.lv('power')) + this.lv('mass') * 2) *
-        (1 + 0.08 * this.perm('focus')) *
-        (drone ? 0.56 : satellite ? 0.78 / (1 + 0.32 * (count - 1)) : 1 / (1 + 0.10 * split))
+      const damage = this.baseShotDamage() *
+        (drone ? 0.56 : satellite ? 0.78 / (1 + 0.32 * (count - 1)) : this.mainShotShare(split))
       if (drone && this.lv('hive')) {
         this.audio.play('hive', s.x)
         for (const side of [-1, 1]) {
@@ -608,6 +626,19 @@ export class Game {
         )
       }
     }
+  }
+  baseShotDamage(power = this.lv('power'), mass = this.lv('mass')) {
+    return (9.4 * (1 + 0.28 * power) + mass * 2) * (1 + 0.08 * this.perm('focus'))
+  }
+  mainShotShare(split: number) { return 1 / (1 + 0.10 * split) }
+  shotInterval(tempo = this.lv('tempo')) {
+    return 0.37 / (1 + 0.19 * tempo + 0.05 * this.perm('cadence')) / this.variant.fire
+  }
+  get hullReinforcement() { return 26 + this.perm('refit') * 4 }
+  waveRecovery(level = this.lv('repair')) {
+    const respite = Math.round(4 - 3 * this.latePressure)
+    const repair = respite + level * 7 + this.perm('regen') * 3 + (this.keeper?.trait === 'relief' ? 4 : 0)
+    return Math.floor(repair * (this.depth >= 2 ? 0.5 : 1))
   }
   emit(x: number, y: number, n: number, color: string, speed = 62) {
     const tier = this.effectTier
@@ -910,7 +941,7 @@ export class Game {
     this.notify(CX, CY - 40, '回護 ＋' + Math.round(amount), CYAN)
     return true
   }
-  private intercept(p: Point) {
+  private intercept(p: Point & { vx: number; vy: number }) {
     this.blocks++
     this.audio.play('block', p.x)
     this.emit(p.x, p.y, 6, GOLD)
@@ -922,11 +953,27 @@ export class Game {
       this.interceptCount = this.interceptTime = 0
       this.interceptChains++
       this.tide = Math.min(100, this.tide + INTERCEPT_BONUS)
-      this.audio.play('interceptChain', p.x)
+      this.audio.play(this.canCounterCurrent ? 'counter' : 'interceptChain', p.x)
       this.haptics.play('block', this.save.haptics)
       this.ripple(p.x, p.y, 36, GOLD, 0.42)
+      if (this.canCounterCurrent) this.releaseCounterCurrent(p)
       this.notify(clamp(p.x, 60, W - 60), p.y - 18,
-        this.tide === 100 ? '三連攔 · 滿潮' : '三連攔 ＋' + INTERCEPT_BONUS + '%', GOLD)
+        this.tide === 100 ? '三連攔 · 滿潮' : this.canCounterCurrent ? '反潮 ＋' + INTERCEPT_BONUS + '%' : '三連攔 ＋' + INTERCEPT_BONUS + '%', GOLD)
+    }
+  }
+  private releaseCounterCurrent(p: Point & { vx: number; vy: number }) {
+    const angle = Math.atan2(-p.vy, -p.vx)
+    const reach = this.weather?.active('mist') ? FOG_REACH : COUNTER_REACH
+    this.counterCurrent = { x: p.x, y: p.y, angle, reach, until: this.time + COUNTER_FLASH }
+    const forwardX = Math.cos(angle), forwardY = Math.sin(angle)
+    const edge = Math.cos(COUNTER_HALF_ANGLE), power = 20 + this.wave * 2
+    const enemies = this.enemies.items
+    for (let i = 0, count = enemies.length; i < count; i++) {
+      const e = enemies[i]
+      if (!e.alive || e.hidden || e.submerged) continue
+      const dx = e.x - p.x, dy = e.y - p.y, distance = Math.hypot(dx, dy)
+      if (distance > reach || dx * forwardX + dy * forwardY < distance * edge) continue
+      this.damage(e, e.boss >= 0 ? Math.min(power, e.max * 0.04) : power, false, 'area', 'counter')
     }
   }
   private onHit(e: Enemy, p: ReturnType<typeof shot>) {
@@ -1105,9 +1152,7 @@ export class Game {
       this.cleanTide += this.waveCleanTide
     }
     this.phase = 'upgrade'
-    const respite = Math.round(4 - 3 * this.latePressure)
-    const repair = respite + this.lv('repair') * 7 + this.perm('regen') * 3 + (this.keeper?.trait === 'relief' ? 4 : 0)
-    this.hp = Math.min(this.maxHp, this.hp + Math.floor(repair * (this.depth >= 2 ? 0.5 : 1)))
+    this.hp = Math.min(this.maxHp, this.hp + this.waveRecovery())
     const deck = this.trial?.beam ? beamDeck : CARDS
     const reserved = this.signatureCard
     const choices = deck.filter(c => this.lv(c.id) < 5 && (!reserved ||
@@ -1223,7 +1268,7 @@ export class Game {
     this.discoveries.add((evolution >= 0 ? 'evo/' : 'card/') + id)
     this.levels[id] = this.lv(id) + 1
     if (id === 'hull') {
-      const reinforcement = 26 + this.perm('refit') * 4
+      const reinforcement = this.hullReinforcement
       this.maxHp += reinforcement
       this.hp += reinforcement
     }
@@ -1342,7 +1387,7 @@ export class Game {
     if ((this.fireTime -= dt) <= 0) {
       this.salvo()
       this.volley++
-      this.fireTime = 0.37 / (1 + 0.19 * this.lv('tempo') + 0.05 * this.perm('cadence')) / this.variant.fire
+      this.fireTime = this.shotInterval()
       if (this.weather?.active('storm') && this.radius > SAFE_ORBIT) this.fireTime *= 2
       if (this.lv('echo') && this.volley % Math.max(2, 7 - this.lv('echo')) === 0) this.echoTime = 0.12
     }

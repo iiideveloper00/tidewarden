@@ -30,6 +30,6 @@ export function harborMarkup(save: Save, stored: boolean, day: ReturnType<typeof
       <div class="module-grid">${moduleCard('daily', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
     </section><button class="archive-entry" data-action="archive"><i class="entry-folio">${icon('archive',30)}</i><span><strong>暗潮圖鑑</strong><em>已登錄 ${save.journal.seen.length}／${ARCHIVE_SIZE} · 觀測與裝配筆記</em></span>${icon('chevron',18)}</button>
     <div class="deck-links"><button class="deck-guide" data-action="guide">${icon('book',16)}操作指南</button><button class="deck-guide" data-action="settings">${icon('settings',16)}終端設定</button></div>
-    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.15</span></footer>
+    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.16</span></footer>
   </div>`
 }

@@ -12,6 +12,7 @@ import { salvageCollection, supplyDock, watchRecap } from './salvage-dock'
 import { FIND_DUST, FIND_ORDER, FINDS } from './salvage'
 import { forgeBench, forgeDock, routeFlags } from './pilot-dock'
 import { battleMarkup, updateHud, loadoutMarkup, pad, clock } from './battle-hud'
+import { draftPreview } from './draft-preview'
 import { harborMarkup, stat, format, compactNumber } from './harbor'
 import { boardKey, enterRecord, names, stopwatch, voyageName, type Special } from './voyages'
 import { boardMarkup, dockArt, rules, specialDock, specialModes } from './voyage-dock'
@@ -283,7 +284,7 @@ function guide() {
       '拖曳光核',
       controlTips[save.control] + '可在設定切換操作方式與慣用手。',
     ],
-    ['aim', '沿金箭頭攔彈', '光核自動瞄準最近的敵人，也能撞擊暗潮。金箭頭標出來彈預計經過的攔截點。攔下一發後 4 秒內續攔，每湊滿 3 發額外獲得 12% 潮汐。'],
+    ['aim', '沿金箭頭攔彈', '金箭頭標出來彈的攔截點。攔下一發後有 4 秒續攔，每湊滿 3 發額外蓄 12% 潮汐。星域與無盡的第三攔還會朝來彈方向打出扇形反潮。'],
     ['bolt', '滿潮如何出手', '雙擊戰場或按「星潮爆發」即可清場、削減首領耐久。塔身受損時也可按「回護」，消耗滿潮修復最多 22 點耐久，掃掉塔身附近的敵彈。'],
     [
       'layers',
@@ -373,6 +374,7 @@ function upgrades(reforged = false) {
   const g = game
   const trackedPart = g.trackedPart
   const duty = g.dailyKey ? orderSignal(g, save.records.dailyOrders[g.dailyKey] ?? 0) : undefined
+  const draftNote = g.trial?.beam ? '本週僅提供光束升級。' : g.takeSignal ? '選一張卡，前往打撈。' : ''
   const time=g.splits.at(-1), best=save.records.boards.rush?.[0]?.splits?.[g.wave-1]
   const split=time===undefined ? '' : '<div class="personal-line"><span>'+CAPTAINS[ROTATION[g.wave-1]].name+' 已擊破</span><b>'+stopwatch(time)+'</b></div>'+
     (best===undefined ? '' : '<p class="mode-note">'+(time===best?'與個人最佳航次同速。':'比個人最佳航次'+(time<best?'快 ':'慢 ')+stopwatch(Math.abs(time-best))+'。')+'</p>')
@@ -380,14 +382,14 @@ function upgrades(reforged = false) {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `${split}<div class="draft-controls ${g.mode === 'standard' ? 'endless-draft' : ''}">${forgeBench(g)}${watchRecap(g)}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}${tideBriefing(g)}<div class="draft-heading"><p class="muted">${g.trial?.beam?'本週僅提供光束升級。':g.wicks && g.signatureCard?.rarity !== 'evolved' ? '可先精鍛，再選一張卡。' : g.takeSignal ? '選一張卡，前往打撈。' : '為下一波裝配一項強化。'}</p><button data-action="recipes">${icon('book',15)}配方</button></div><div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+    `${split}<div class="draft-controls ${g.mode === 'standard' ? 'endless-draft' : ''}">${forgeBench(g)}${watchRecap(g)}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}配方</button></div>${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
       const recipe = g.recipes.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
         '進化搭配 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : '')) : ''
       return `<button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" style="--delay:${i * 75}ms"><span class="card-turn">
       <span class="card-back" aria-hidden="true">${logo}</span>
       <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
-      <small><b>${RARITIES[c.rarity]}</b> · ${i === 0 && g.signatureCard?.id === c.id ? '專武補給' : FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em>${c.desc}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}${trackedPart === c.id ? '<span class="recipe-hint tracked-part">指定進化零件</span>' : ''}
+      <small><b>${RARITIES[c.rarity]}</b> · ${i === 0 && g.signatureCard?.id === c.id ? '專武補給' : FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) ? g.lv(c.id) + ' → ' : '') + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em class="draft-preview">${draftPreview(g, c)}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}${trackedPart === c.id ? '<span class="recipe-hint tracked-part">指定進化零件</span>' : ''}
     </span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>${forgeDock(g)}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div></div>`,
     false,
   )

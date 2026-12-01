@@ -22,7 +22,6 @@
 .recipe-track small { color: #b7cfd1; }
 .recipe-track select { width: 100%; min-height: 44px; font: inherit; color: inherit; border-radius: 8px; border: 1px solid #527481; background: #142e3a; padding-inline: 8px; }
 .daily-strip { --accent: #ffd28d; }
-.endless-draft .tide-brief { flex: none; }
 @media (min-height: 610px) {
   .endless-draft .tide-brief > div { max-height: 88px; overflow-y: auto; overscroll-behavior: contain; }
 }

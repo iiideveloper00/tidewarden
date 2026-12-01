@@ -20,3 +20,6 @@ export function interceptTime(p: { x: number; y: number; vx: number; vy: number;
   const t = (approach - Math.sqrt(INTERCEPT_RADIUS ** 2 * speed - cross * cross)) / speed
   return t <= Math.min(1.4, p.life) ? t : Infinity
 }
+export const COUNTER_REACH = 176
+export const COUNTER_HALF_ANGLE = Math.PI / 6
+export const COUNTER_FLASH = 0.38

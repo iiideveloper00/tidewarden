@@ -50,7 +50,7 @@ try {
     SPECIES.map((_,i)=>signature('enemy',i)),
     CAPTAINS.map((_,i)=>signature('bossCast',i,3)),
   ]) assert.equal(new Set(set).size,set.length)
-  console.log('✓ 22 種傷害來源、12 種敵人和八隻首領有各自的合成聲紋')
+  console.log('✓ ' + Object.keys(WEAPONS).length + ' 種傷害來源、12 種敵人和八隻首領有各自的合成聲紋')
 
   const profile = {talents:{},effects:false,haptics:false}
   for (let sector=0;sector<5;sector++) {

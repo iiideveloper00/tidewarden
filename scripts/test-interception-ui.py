@@ -20,9 +20,22 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
     return source + `
       import { CX, CY } from './space'
       window.interceptionFixture = {
-        setup() { game.spawnTime = 120; game.tide = 83.5; game.hurt(60) },
+        setup() {
+          game.spawnTime = game.fireTime = 120
+          const target = game.spawn(0, -1, {x: CX + 190, y: CY})
+          target.speed = 0
+          target.hp = target.max = 1000
+          game.tide = 83.5
+          game.hurt(60)
+        },
         shoot() { game.fire(CX + 210, CY, Math.PI, 122, 4, true) },
         charge() { game.tide = 100 },
+        reflected() { return game.weapons.counter?.damage },
+        breakShield() {
+          game.levels.shield = game.shield = 1
+          game.hurt(10)
+          game.shieldTime = 1.6
+        },
         counters() { return [game.blocks, game.interceptChains, game.repairs, game.bursts] },
         stragglers() {
           game.budget = 0
@@ -81,15 +94,20 @@ def play(browser, url, relative, screens):
     if screens and relative:
         page.screenshot(path=str(screens / 'intercept-bearing.png'))
     expect(count).to_have_text('1／3')
+    meter = page.locator('.intercept-meter')
+    assert 0 < meter.evaluate('e=>e.value') <= 4
     page.locator('[data-action=pause]').tap()
     frozen = clock.text_content()
+    frozen_meter = meter.evaluate('e=>e.value')
     page.wait_for_timeout(1100)
     assert clock.text_content() == frozen
+    assert meter.evaluate('e=>e.value') == frozen_meter
     page.locator('[data-action=resume]').tap()
     expect(count).to_have_text('0／3', timeout=6000)
     for progress in ['1／3', '2／3', '0／3']:
         page.evaluate('interceptionFixture.shoot()')
         expect(count).to_have_text(progress)
+    assert page.evaluate('interceptionFixture.reflected()') == 22
     expect(repair).to_be_enabled()
     expect(burst).to_be_enabled()
     if screens and relative:
@@ -112,6 +130,7 @@ def play(browser, url, relative, screens):
     page.locator('.last-report summary').tap()
     expect(page.locator('.last-report')).to_contain_text('三連攔 1')
     expect(page.locator('.last-report')).to_contain_text('回護 1')
+    expect(page.locator('.last-report')).to_contain_text('攔彈反潮')
     assert not errors, errors
     context.close()
 
@@ -128,8 +147,18 @@ def play_draft(browser, url, screens, chromium):
     page.add_init_script(f"localStorage.setItem({json.dumps(KEY)}, JSON.stringify({{runs:1,typeSize:'larger'}}))")
     page.goto(url)
     page.locator('[data-action=start]').first.tap()
+    page.evaluate('interceptionFixture.breakShield()')
+    shield = page.locator('.shield-readout')
+    expect(shield).to_contain_text('護盾 0')
+    expect(shield).to_contain_text('秒回充')
+    expect(shield).to_contain_text('護盾 1', timeout=3500)
+    expect(shield).to_contain_text('已充滿')
+    assert page.locator('.arena-head').evaluate('e=>e.scrollWidth <= e.clientWidth')
+    assert page.locator('#hud-hp').evaluate('e=>{const r=new Range(); r.selectNodeContents(e); return r.getClientRects().length === 1}')
     page.evaluate('interceptionFixture.stragglers()')
     expect(page.locator('#field-remaining')).to_have_text('殘敵 1 · 西南方')
+    if screens and chromium:
+        page.screenshot(path=str(screens / 'shield-and-straggler.png'))
     chain = page.locator('#field-chain')
     expect(chain).to_contain_text('×2 連擊')
     progress = chain.locator('progress')
@@ -150,6 +179,9 @@ def play_draft(browser, url, screens, chromium):
     expect(page.locator('#hud-tide')).to_have_text('58%')
     draft = page.locator('[data-action=draft-retire]')
     cards = page.locator('.card-slot')
+    assert cards.locator('.draft-preview').count() == cards.count() == 3
+    assert all(cards.locator('.draft-preview').all_text_contents())
+    expect(cards.last).to_be_in_viewport(ratio=0.9)
     offers = cards.evaluate_all('xs=>xs.map(e=>e.dataset.id)')
     if screens:
         page.screenshot(path=str(screens / ('draft-chrome.png' if chromium else 'draft-webkit.png')), animations='disabled')

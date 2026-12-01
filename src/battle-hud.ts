@@ -9,7 +9,7 @@ import { format } from './harbor'
 import { PILOT_BOATS } from './pilot-lights'
 import { signalLine } from './salvage-dock'
 import { orderSignal } from './tide-briefing'
-import { INTERCEPT_TARGET, REPAIR_AMOUNT } from './interception'
+import { INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT } from './interception'
 import { CX, CY } from './space'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -20,13 +20,13 @@ const bearings = ['東','東南','南','西南','西','西北','北','東北']
 export function battleMarkup(game: Game) {
   const m = game.mode
   return `<div class="combat-layout"><aside class="combat-side"><small class="micro">ORBITAL DEFENSE</small><h2>${m === 'daily' ? '每日挑戰' : '守夜航行'}</h2><p>${m === 'daily' ? daily(game.dailyKey).name : '漂流燈塔防衛線'}</p><div class="radar"><i></i>${logo}</div><span class="side-title">守夜數據</span><div class="readout">擊破暗潮<b id="hud-kills"></b></div><div class="readout">連擊<b id="hud-combo"></b></div><div class="readout">守夜時間<b id="hud-time"></b></div><div class="readout">護盾格數<b id="hud-shield"></b></div></aside>
-   <div class="arena-shell"><div class="arena-head"><div class="wave-id"><small>${game.sea?'拾燈':m==='rush'?'席次':'波次'}</small><strong id="hud-wave"></strong></div><div class="hull"><div><span>${icon(game.sea?'sun':'shield', 13)}${game.sea?'塔燈':'燈塔耐久'}</span><b id="hud-hp"></b></div><div class="track"><i id="hull-fill"></i></div></div><b id="battle-signal"></b></div>
+   <div class="arena-shell"><div class="arena-head"><div class="wave-id"><small>${game.sea?'拾燈':m==='rush'?'席次':'波次'}</small><strong id="hud-wave"></strong></div><div class="hull"><div><span>${icon(game.sea?'sun':'shield', 13)}${game.sea?'塔燈':'燈塔耐久'}</span><b id="hud-hp"></b></div><div class="track"><i id="hull-fill"></i></div></div>${game.sea ? '' : '<div class="shield-readout" hidden><span>護盾 <b></b></span><small></small></div>'}<b id="battle-signal"></b></div>
     ${m==='standard' ? '<div class="sailing-strip watch-strip"><span></span><strong></strong></div>' : ''}
     ${m==='daily' ? '<div class="sailing-strip daily-strip"><span></span><strong></strong></div>' : ''}
     ${typeof m==='string' && specialModes.includes(m as Special) ? '<div class="sailing-strip mode-strip"><span>'+names[m]+'</span><strong id="mode-signal">'+(game.trial ? rules(game.trial).map(([name])=>name).join(' · ') : '')+'</strong></div>' : ''}
     ${game.weather ? `<div class="sailing-strip" style="--accent:${game.weather.sector.color}"><span>${game.weather.sector.name} · 深潮 ${game.depth}</span><strong id="weather-signal"></strong></div>` : ''}
     <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，雙擊施放星潮爆發。"></canvas>${game.sea ? '' : '<div class="field-readouts"><span id="field-remaining" hidden></span><div id="field-chain" hidden><b></b><progress max="100" aria-label="連擊剩餘時間"></progress></div></div>'}${game.passage ? '<div id="pilot-signal" hidden>'+icon('flag',18)+'<div><small>'+PILOT_BOATS[game.passage.sector]+'</small><span role="status"></span></div><b></b></div>' : ''}</div>
-    ${game.sea ? '' : '<div class="intercept-strip"><span>連續攔彈</span><b id="intercept-count"></b><small id="intercept-clock"></small></div>'}
+    ${game.sea ? '' : `<div class="intercept-strip"><span>${game.canCounterCurrent ? '攔彈反潮' : '連續攔彈'}</span><b id="intercept-count"></b><progress class="intercept-meter" max="${INTERCEPT_WINDOW}" value="0" aria-label="續攔剩餘時間"></progress><small id="intercept-clock"></small></div>`}
     <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button>${game.sea ? '' : '<button id="repair-tide" data-action="repair-tide" aria-describedby="repair-tip"><strong>回護</strong><small id="repair-tip"></small></button>'}</div><div class="wavefront" aria-hidden="true" hidden></div>
    </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
 }
@@ -46,14 +46,14 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   if (!g.sea) {
     let remaining = 0
     let last
-    if (g.budget === 0 && !g.boss?.alive && g.phase === 'battle') {
+    if (g.trackingStragglers) {
       for (const enemy of g.enemies.items) {
         if (!enemy.alive) continue
         remaining++
         last = enemy
       }
     }
-    const bearing = remaining === 1 && last
+    const bearing = remaining === 1 && last && g.canMarkStraggler(last)
       ? ' · '+bearings[(Math.round(Math.atan2(last.y - CY, last.x - CX) * 4 / Math.PI) + 8) % 8]+'方' : ''
     const tail = $('#field-remaining')
     const label = remaining > 0 ? '殘敵 ' + remaining + bearing : ''
@@ -71,7 +71,12 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     }
     if (progress.value !== chain) progress.value = chain
     combo.classList.toggle('expiring', chain > 0 && chain <= 25)
+    const meter = $<HTMLProgressElement>('.intercept-meter')
+    const time = Math.round(g.interceptTime * 10) / 10
+    if (meter.value !== time) meter.value = time
   }
+  const shieldLevel = g.lv('shield')
+  const shieldClock = g.shield < shieldLevel ? Math.max(1, Math.ceil(g.shieldTime)) : 0
   const key = [
     g.wave,
     g.kills,
@@ -79,10 +84,13 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     g.maxHp,
     Math.floor(g.tide),
     g.shield,
+    shieldLevel,
+    shieldClock,
     Math.floor(g.time),
     g.combo,
     g.interceptCount,
     Math.ceil(g.interceptTime),
+    g.canCounterCurrent && !!g.counterCurrent && g.time < g.counterCurrent.until,
     g.spawned,
     g.budget,
     g.musicScene,
@@ -133,6 +141,13 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   signal.dataset.scene = g.musicScene
   signal.textContent = { battle: '巡航', crisis: '危機', boss: '首領', burst: '爆發', zen:'靜海' }[g.musicScene]
   $('#hud-shield').textContent = String(g.shield)
+  if (!g.sea) {
+    const shield = $('.shield-readout')
+    shield.hidden = !(g.shield || shieldLevel || g.perm('guard'))
+    shield.dataset.empty = String(g.shield === 0)
+    shield.querySelector('b')!.textContent = String(g.shield)
+    shield.querySelector('small')!.textContent = shieldClock ? shieldClock + ' 秒回充' : shieldLevel ? '已充滿' : g.shield ? '啟航護盾' : '已耗盡'
+  }
   $('#hud-tide').textContent = g.sea ? g.sea.cooldown>0 ? Math.ceil(g.sea.cooldown)+' 秒' : '就緒' : Math.floor(g.tide)+'%'
   const burst = $<HTMLButtonElement>('#burst')
   burst.disabled = g.tide < 100
@@ -143,7 +158,9 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const count = $('#intercept-count')
     count.textContent = g.interceptCount + '／' + INTERCEPT_TARGET
     count.parentElement!.classList.toggle('active', g.interceptCount > 0)
-    $('#intercept-clock').textContent = g.interceptCount ? Math.ceil(g.interceptTime) + ' 秒內續攔' : '循金箭頭攔彈'
+    const counter = g.canCounterCurrent && g.counterCurrent && g.time < g.counterCurrent.until
+    count.parentElement!.classList.toggle('countering', !!counter)
+    $('#intercept-clock').textContent = counter ? '沿彈道反擊' : g.interceptCount ? Math.ceil(g.interceptTime) + ' 秒內續攔' : '循金箭頭攔彈'
     const repair = $<HTMLButtonElement>('#repair-tide')
     repair.disabled = !g.canRepairTide
     $('#repair-tip').textContent = g.hp >= g.maxHp ? '塔身完好' : '修復 ' + Math.ceil(Math.min(REPAIR_AMOUNT, g.maxHp - g.hp))

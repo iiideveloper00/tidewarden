@@ -12,7 +12,7 @@ import { Bloom } from './bloom'
 import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
-import { interceptTime } from './interception'
+import { COUNTER_FLASH, COUNTER_HALF_ANGLE, interceptTime } from './interception'
 
 function glowSprite(r: number, g: number, b: number) {
   const canvas = document.createElement('canvas')
@@ -156,6 +156,36 @@ export class Renderer {
   }
   dragDistance(pixels: number) {
     return pixels / this.scale
+  }
+  private markStraggler(e: Enemy) {
+    const c = this.ctx
+    const x = clamp(e.x, 20, W - 20), y = clamp(e.y, 30, H - 34)
+    const inside = x === e.x && y === e.y
+    const radius = e.r + 9
+    c.save()
+    c.globalCompositeOperation = 'source-over'
+    c.translate(x, y)
+    c.beginPath()
+    if (inside) {
+      for (let i = 0; i < 4; i++) {
+        c.rotate(Math.PI / 2)
+        c.moveTo(radius - 7, -radius)
+        c.lineTo(radius, -radius)
+        c.lineTo(radius, -radius + 7)
+      }
+    } else {
+      c.rotate(Math.atan2(e.y - y, e.x - x))
+      c.moveTo(-5, -7)
+      c.lineTo(4, 0)
+      c.lineTo(-5, 7)
+    }
+    c.strokeStyle = '#081b28'
+    c.lineWidth = 5
+    c.stroke()
+    c.strokeStyle = '#96f3ff'
+    c.lineWidth = 2
+    c.stroke()
+    c.restore()
   }
   private circle(x: number, y: number, r: number, color: string, width = 1) {
     const c = this.ctx
@@ -608,6 +638,28 @@ export class Renderer {
       c.stroke()
       c.restore()
     }
+    const counter = g.counterCurrent
+    if (counter && g.time < counter.until) {
+      const left = (counter.until - g.time) / COUNTER_FLASH
+      const radius = counter.reach * (g.save.quietLight ? 1 : 1 - 0.65 * left ** 2)
+      const start = counter.angle - COUNTER_HALF_ANGLE, end = counter.angle + COUNTER_HALF_ANGLE
+      c.save()
+      c.globalCompositeOperation = 'source-over'
+      c.globalAlpha = left * 0.16
+      c.fillStyle = '#ffd78f'
+      c.beginPath()
+      c.moveTo(counter.x, counter.y)
+      c.arc(counter.x, counter.y, radius, start, end)
+      c.closePath()
+      c.fill()
+      c.globalAlpha = left * 0.9
+      c.strokeStyle = '#ffe2a6'
+      c.lineWidth = 2
+      c.beginPath()
+      c.arc(counter.x, counter.y, radius, start, end)
+      c.stroke()
+      c.restore()
+    }
     for (const p of g.sparks.items) {
       c.globalAlpha = clamp(p.life / p.max, 0, 1) * (g.save.quietLight ? 0.45 : 1)
       c.fillStyle = p.color
@@ -624,6 +676,8 @@ export class Renderer {
     this.wake(col)
     if (g.pilot) drawPilotLights(c, g.pilot, g.time, g.save.quietLight, g.weather!.sector.color)
     if (g.salvage) drawSalvage(c, g.salvage)
+    const last = !this.practice && g.lastStraggler
+    if (last && g.canMarkStraggler(last)) this.markStraggler(last)
     if (g.aiming) {
       const x = CX + Math.cos(g.targetAngle) * g.targetRadius,
         y = CY + Math.sin(g.targetAngle) * g.targetRadius

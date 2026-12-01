@@ -6,10 +6,11 @@ const server = await createServer({ server: { middlewareMode: true, hmr: false, 
 try {
   const { Game } = await server.ssrLoadModule('/src/game.ts')
   const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
-  const { daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
+  const { CARDS, daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
   const { Kind, SPECIES, ROTATION, bossAt } = await server.ssrLoadModule('/src/encounters.ts')
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
   const { interceptTime, INTERCEPT_RADIUS } = await server.ssrLoadModule('/src/interception.ts')
+  const { draftPreview } = await server.ssrLoadModule('/src/draft-preview.ts')
   const dt = 1 / 60
   const origin = { x: CX + 90, y: CY }
   const sound = { play() {}, setScene() {} }
@@ -24,6 +25,49 @@ try {
     fn()
     console.log('✓', name)
   }
+
+  check('反潮沿第三發的反向扇面傷敵，首領有上限，固定挑戰只有蓄潮', () => {
+    for (const mode of ['standard', 'daily']) {
+      const g = new Game({ talents: {}, effects: false, haptics: false }, sound, mode, 17)
+      const p = { x: CX + 95, y: CY, vx: -110, vy: 0 }
+      const front = g.spawn(Kind.Skate, -1, { x: p.x + 45, y: p.y + 10 })
+      const rear = g.spawn(Kind.Skate, -1, { x: p.x - 35, y: p.y })
+      const side = g.spawn(Kind.Skate, -1, { x: p.x + 10, y: p.y + 40 })
+      const hidden = g.spawn(Kind.Veil, -1, { x: p.x + 30, y: p.y })
+      const boss = g.spawn(Kind.Skate, 0, { x: p.x + 55, y: p.y })
+      for (const e of [front, rear, side, hidden, boss]) e.hp = e.max = 100
+      hidden.hidden = true
+      g.intercept(p)
+      g.intercept(p)
+      assert.equal(front.hp, 100)
+      g.intercept(p)
+      assert.deepEqual([rear.hp, side.hp, hidden.hp, g.interceptChains], [100, 100, 100, 1])
+      assert.equal(front.hp, mode === 'standard' ? 78 : 100)
+      assert.equal(boss.hp, mode === 'standard' ? 96 : 100)
+      assert.equal(g.result().weapons.counter?.damage, mode === 'standard' ? 26 : undefined)
+    }
+  })
+
+  check('最後殘敵標記只在增援結束和敵人可見時出現，補給預覽反映當前配置', () => {
+    const g = run()
+    const target = dummy(g)
+    assert.equal(g.lastStraggler, undefined)
+    g.budget = 0
+    assert.equal(g.lastStraggler, target)
+    target.submerged = true
+    assert.equal(g.canMarkStraggler(target), false)
+    target.submerged = false
+    assert.equal(g.canMarkStraggler(target), true)
+    const second = dummy(g)
+    assert.equal(g.lastStraggler, undefined)
+    second.alive = false
+    g.talents.refit = 2
+    g.levels.split = 2
+    g.levels.power = 1
+    const card = id => CARDS.find(c => c.id === id)
+    assert.match(draftPreview(g, card('power')), /10\.0 → 12\.2/)
+    assert.match(draftPreview(g, card('hull')), /100 → 134/)
+  })
 
   check('無損蓄潮依清場入帳、護盾算無損、修復不恢復連守', () => {
     const clear = g => {
