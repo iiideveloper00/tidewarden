@@ -29,17 +29,19 @@ try {
   }
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, a + ' ≠ ' + b)
 
-  check('返航保留三連攔、回護和無損蓄潮，早期航報仍可讀取', () => {
+  check('返航保留戰技統計與超頻，早期航報仍可讀取', () => {
     const s = fresh()
     const report = sail(s).result()
     report.interceptChains = 2
     report.precisionBlocks = 5
+    report.overdrives = 3
     report.repairs = 1
     report.cleanTide = 18
     settleJournal(s.journal, report, '測試航線')
     persist(s)
     assert.equal(readSave().journal.last.interceptChains, 2)
     assert.equal(readSave().journal.last.precisionBlocks, 5)
+    assert.equal(readSave().journal.last.overdrives, 3)
     assert.equal(readSave().journal.precisionBlocks, 5)
     assert.equal(unlockMedals(s).find(m => m.id === 'precision-5')?.dust, 8)
     persist(s)
@@ -49,6 +51,7 @@ try {
     const old = JSON.parse(storage)
     delete old.journal.last.interceptChains
     delete old.journal.last.precisionBlocks
+    delete old.journal.last.overdrives
     delete old.journal.precisionBlocks
     delete old.journal.last.repairs
     delete old.journal.last.cleanTide
@@ -57,6 +60,7 @@ try {
     assert.equal(readSave().journal.last.repairs, undefined)
     assert.equal(readSave().journal.last.cleanTide, undefined)
     assert.equal(readSave().journal.last.precisionBlocks, undefined)
+    assert.equal(readSave().journal.last.overdrives, undefined)
     assert.equal(readSave().journal.precisionBlocks, 0)
   })
 

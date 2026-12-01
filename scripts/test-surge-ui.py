@@ -35,8 +35,11 @@ def endless(page, relative, crossfire=False):
         page.locator('[data-lesson="exit"]').tap()
     steer = make_helm(page, relative)
     cards = page.locator('.card-slot')
+    expect(page.locator('#field-remaining')).to_contain_text('增援')
+    expect(page.locator('#field-remaining')).to_be_visible()
     clear_wave(page, steer)
     expect(page.locator('#hud-wave')).to_have_text('01')
+    expect(page.locator('.watch-recap')).to_contain_text('本波')
     assert button(page, 'surge').count() == 0
     cards.first.tap()
     clear_wave(page, steer)
@@ -72,6 +75,7 @@ def endless(page, relative, crossfire=False):
     expect(page.locator('.watch-strip')).to_have_attribute('data-stage', 'crossfire' if crossfire else 'surge')
     if crossfire:
         expect(page.locator('.watch-strip')).to_contain_text('下一批')
+        expect(page.locator('#field-remaining')).to_contain_text('方')
     button(page, 'pause').tap()
     button(page, 'resume').tap()
     expect(page.locator('#rejoin-signal')).to_be_visible()

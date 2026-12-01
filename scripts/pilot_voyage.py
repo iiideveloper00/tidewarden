@@ -64,6 +64,9 @@ def run_route(page, relative=False, screens=None, retire_after_rescue=False):
     signal = page.locator('#pilot-signal')
     samples = []
     for wave in range(1, 6):
+        if wave in [2, 4]:
+            expect(page.locator('#field-remaining')).to_contain_text('方', timeout=500)
+            expect(page.locator('#field-remaining')).to_be_visible()
         if wave in [1, 3]:
             for stage, radius in [('meet', 118), ('guide', 88)]:
                 if stage == 'meet':

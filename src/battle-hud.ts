@@ -1,4 +1,4 @@
-import type { Game } from './game'
+import { OVERDRIVE_DURATION, OVERDRIVE_STEP, type Game } from './game'
 import { icon, logo } from './icons'
 import { daily, CARDS, EVOLUTIONS } from './data'
 import { FINAL_WAVE } from './campaign'
@@ -66,6 +66,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     if (g.canRepairTide && nearby) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 清彈 ' + nearby
   }
   if (!g.sea) {
+    const overdrive = g.overdriveTime
     let remaining = 0
     let last
     if (g.trackingStragglers) {
@@ -78,21 +79,30 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const bearing = remaining === 1 && last && g.canMarkStraggler(last)
       ? ' · '+bearingAt(Math.atan2(last.y - CY, last.x - CX))+'方' : ''
     const tail = $('#field-remaining')
-    const label = remaining > 0 ? '殘敵 ' + remaining + bearing : ''
+    const incoming = g.incomingAngle
+    const label = remaining > 0 ? '殘敵 ' + remaining + bearing
+      : g.canCounterCurrent && g.budget > 0
+        ? '增援 ' + g.budget + (incoming === undefined ? '' : ' · ' + bearingAt(incoming) + '方')
+        : ''
     if (tail.textContent !== label) {
       tail.textContent = label
-      tail.hidden = !remaining
+      tail.hidden = !label
     }
     const combo = $('#field-chain')
     const value = combo.querySelector('b')!
     const progress = combo.querySelector('progress')!
-    const streak = chain ? '×' + g.combo + ' 連擊' : ''
+    const streak = overdrive > 0 ? '超頻 · ' + Math.ceil(overdrive) + ' 秒'
+      : chain ? '×' + g.combo + (g.canCounterCurrent ? '／' + (Math.floor(g.combo / OVERDRIVE_STEP) + 1) * OVERDRIVE_STEP + ' 超頻' : ' 連擊') : ''
     if (value.textContent !== streak) {
       value.textContent = streak
       combo.hidden = !streak
     }
-    if (progress.value !== chain) progress.value = chain
-    combo.classList.toggle('expiring', chain > 0 && chain <= 25)
+    const progressValue = overdrive ? Math.ceil(overdrive / OVERDRIVE_DURATION * 100) : chain
+    if (progress.value !== progressValue) progress.value = progressValue
+    const meterLabel = overdrive ? '超頻剩餘時間' : '連擊剩餘時間'
+    if (progress.getAttribute('aria-label') !== meterLabel) progress.setAttribute('aria-label', meterLabel)
+    combo.classList.toggle('overdrive', overdrive > 0)
+    combo.classList.toggle('expiring', !overdrive && chain > 0 && chain <= 25)
     const meter = $<HTMLProgressElement>('.intercept-meter')
     const time = Math.round(g.interceptTime * 10) / 10
     if (meter.value !== time) meter.value = time

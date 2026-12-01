@@ -4,10 +4,10 @@ import { createServer } from 'vite'
 // Load the same TypeScript modules as the phone client without starting a listener.
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
-  const { Game } = await server.ssrLoadModule('/src/game.ts')
+  const { Game, OVERDRIVE_DURATION } = await server.ssrLoadModule('/src/game.ts')
   const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
   const { CARDS, daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
-  const { Kind, SPECIES, ROTATION, bossAt } = await server.ssrLoadModule('/src/encounters.ts')
+  const { Kind, SPECIES, ROTATION, bossAt, frontAt } = await server.ssrLoadModule('/src/encounters.ts')
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
   const { interceptTime, INTERCEPT_RADIUS } = await server.ssrLoadModule('/src/interception.ts')
   const { draftPreview } = await server.ssrLoadModule('/src/draft-preview.ts')
@@ -25,6 +25,75 @@ try {
     fn()
     console.log('✓', name)
   }
+
+  check('八連擊觸發超頻、下一個門檻刷新、換波失效與固定挑戰隔離', () => {
+    const g = run()
+    const kill = (game) => {
+      const e = dummy(game)
+      game.damage(e, e.hp, false, 'shot')
+      game.enemies.sweep()
+    }
+    for (let i = 0; i < 7; i++) kill(g)
+    assert.equal(g.overdriveTime, 0)
+    const incoming = { x: CX + INTERCEPT_RADIUS, y: CY, vx: -120, vy: 0 }
+    g.comboTime = 0.1
+    g.intercept({ ...incoming, x: incoming.x - 1 })
+    assert.equal(g.comboTime, 0.1)
+    g.intercept(incoming)
+    assert.ok(Math.abs(g.comboTime - 0.8) < 1e-9)
+    g.comboTime = g.comboWindow
+    g.intercept(incoming)
+    assert.equal(g.comboTime, g.comboWindow)
+    kill(g)
+    assert.equal(g.overdriveTime, OVERDRIVE_DURATION)
+    assert.equal(g.result().overdrives, 1)
+    g.time++
+    for (let i = 0; i < 8; i++) kill(g)
+    assert.equal(g.overdriveTime, OVERDRIVE_DURATION)
+    assert.equal(g.waveOverdrives, 2)
+    g.time += OVERDRIVE_DURATION
+    assert.equal(g.overdriveTime, 0)
+    g.startWave()
+    assert.equal(g.waveOverdrives, 0)
+    assert.equal(g.result().overdrives, 2)
+    const fixed = new Game({ talents: {}, effects: false, haptics: false }, sound, 'daily', 17)
+    for (let i = 0; i < 8; i++) kill(fixed)
+    assert.equal(fixed.overdriveTime, 0)
+
+    const boosted = run(), normal = run()
+    for (let i = 0; i < 8; i++) kill(boosted)
+    for (const game of [boosted, normal]) {
+      game.stop = 0
+      game.fireTime = game.shotInterval()
+      game.spawnTime = 100
+      for (let frames = 0; frames < 165; frames++) game.step(dt)
+    }
+    assert.ok(boosted.volley > normal.volley)
+    assert.equal(boosted.shotInterval(), normal.shotInterval())
+  })
+
+  check('陣形警示共用下一批出生方位，只標定向入場', () => {
+    const g = run()
+    while (!frontAt(g.wave)) g.startWave()
+    assert.equal(typeof g.incomingAngle, 'number')
+    g.spawnTime = 1
+    assert.equal(g.incomingAngle, undefined)
+    g.spawnTime = 0.2
+    const bearing = g.incomingAngle
+    g.spawnGroup()
+    const first = g.enemies.items.find(e => e.boss < 0)
+    const angle = Math.atan2(first.y - CY, first.x - CX)
+    assert.ok(Math.cos(angle - bearing) >= Math.cos(0.156))
+    g.spawned = 6
+    assert.equal(g.incomingAngle, undefined)
+    const campaign = new Game({ talents: {}, effects: false, haptics: false }, sound, { sector: 0, depth: 0 }, 17)
+    assert.equal(campaign.incomingAngle, undefined)
+    const { bearing: opening } = campaign.nextThreat
+    campaign.startWave()
+    assert.equal(Math.round(campaign.incomingAngle * 4 / Math.PI) % 8, opening)
+    campaign.spawned = 3
+    assert.equal(campaign.incomingAngle, undefined)
+  })
 
   check('外圈精準攔截、餘潮上限、跨波保留與兩種施放', () => {
     const g = run()

@@ -71,6 +71,10 @@ export const CROSSFIRE_DUST = 14
 export const CROSSFIRE_CLEAN_DUST = 8
 export type SurgeOrder = 'rapid' | 'crossfire'
 export const CLEAN_WAVES = 2
+export const OVERDRIVE_STEP = 8
+export const OVERDRIVE_DURATION = 3
+export const OVERDRIVE_RATE = 1.3
+export const PRECISION_COMBO_TIME = 0.7
 
 export class Game {
   readonly quality = new FrameQuality()
@@ -123,6 +127,17 @@ export class Game {
   get surge() { return !!this.activeSurge }
   get crossfire() { return this.activeSurge === 'crossfire' }
   get crossfireAngle() { return this.frontAngle + this.crossfireSide * Math.PI }
+  private hasOpeningFront(wave: number) { return !!this.passage && (wave === 2 || wave === 4) }
+  private entryAngle(index: number) {
+    if (this.crossfire) return this.crossfireAngle
+    if (index < 3 && this.hasOpeningFront(this.wave)) return this.frontAngle
+    if (index % 9 < 6 && frontAt(this.wave))
+      return this.frontAngle + (Math.floor(index / 9) % 2) * Math.PI
+  }
+  get incomingAngle() {
+    if (!this.canCounterCurrent || this.phase !== 'battle' || !this.budget) return
+    if (this.crossfire || this.spawnTime <= 0.8) return this.entryAngle(this.spawned)
+  }
   surgeClears = 0
   surgeDust = 0
   crossfireClears = 0
@@ -148,6 +163,11 @@ export class Game {
   waveCleanTide = 0
   get earnsCleanTide() { return this.mode === 'standard' || !!this.passage }
   get canCounterCurrent() { return this.mode === 'standard' || !!this.passage }
+  private overdriveUntil = 0
+  overdrives = 0
+  private waveStartOverdrives = 0
+  get waveOverdrives() { return this.overdrives - this.waveStartOverdrives }
+  get overdriveTime() { return Math.max(0, this.overdriveUntil - this.time) }
   private breachUntil = 0
   get bossBreach() { return this.boss?.alive ? Math.max(0, this.breachUntil - this.time) : 0 }
   counterCurrent?: { x: number; y: number; angle: number; reach: number; until: number }
@@ -336,6 +356,8 @@ export class Game {
     this.resupplied = undefined
     this.waveStartKills = this.kills
     this.waveStartBlocks = this.blocks
+    this.waveStartOverdrives = this.overdrives
+    this.overdriveUntil = 0
     this.interceptCount = this.interceptTime = 0
     this.precisionAtWaveStart = this.precisionBlocks
     this.precisionUntil = 0
@@ -353,7 +375,9 @@ export class Game {
     this.weather?.reset()
     this.boss = undefined
     this.encounters = this.waveRandom(this.wave)
-    this.frontAngle = this.crossfire ? this.waveRandom(this.wave)() * TAU : frontAt(this.wave) ? this.encounters() * TAU : 0
+    const openingFront = this.hasOpeningFront(this.wave)
+    this.frontAngle = this.crossfire || openingFront ? this.waveRandom(this.wave)() * TAU
+      : frontAt(this.wave) ? this.encounters() * TAU : 0
     this.frontRank = 0
     this.total = Math.min(142, Math.round((8 + this.wave * 2.4) * this.variant.count))
     if (this.wave % 5 === 0) this.total = Math.ceil(this.total * 0.4)
@@ -364,7 +388,7 @@ export class Game {
       this.barrageIn = 3
       this.barrageAngle = this.encounters()*TAU
     }
-    this.spawnTime = 0.4
+    this.spawnTime = openingFront ? 0.8 : 0.4
     this.fireTime = 0.1
     this.banner = 2.1
     this.bullets.clear()
@@ -398,12 +422,14 @@ export class Game {
     const wave = this.wave + 1
     const order = this.surgeOffer ? this.surgeOrder : undefined
     const front = this.mode === 'rush' ? undefined : frontAt(wave)
+    const openingFront = this.hasOpeningFront(wave)
     return {
       wave,
       order,
       captain: this.captainAt(wave),
       front,
-      bearing: front || order === 'crossfire' ? Math.round(this.waveRandom(wave)() * 8) % 8 : undefined,
+      openingFront,
+      bearing: front || openingFront || order === 'crossfire' ? Math.round(this.waveRandom(wave)() * 8) % 8 : undefined,
       debut: this.mode === 'rush' ? -1 : this.rosterAt(wave).debut,
       elite: this.mode !== 'rush' && (this.depth >= 7 || wave >= 4),
     }
@@ -541,10 +567,9 @@ export class Game {
           : unlocked[Math.floor(this.encounters() * size)]
       let entry: Point | undefined
       const frontBand = (this.spawned + count) % 9 < 6 ? front : undefined
-      if (this.crossfire || frontBand) {
-        const bearing =
-          (this.crossfire ? this.crossfireAngle : this.frontAngle + (Math.floor((this.spawned + count) / 9) % 2) * Math.PI) +
-          (this.encounters() - 0.5) * 0.31
+      const entryAngle = this.entryAngle(this.spawned + count)
+      if (entryAngle !== undefined) {
+        const bearing = entryAngle + (this.encounters() - 0.5) * 0.31
         const dx = Math.cos(bearing),
           dy = Math.sin(bearing)
         const dist = Math.min((CX + 8) / Math.abs(dx), ((dy < 0 ? CY : H - CY) + 8) / Math.abs(dy))
@@ -874,6 +899,12 @@ export class Game {
     this.combo = this.comboTime > 0 ? this.combo + 1 : 1
     this.bestCombo = Math.max(this.bestCombo, this.combo)
     this.comboTime = this.comboWindow
+    if (this.canCounterCurrent && this.combo % OVERDRIVE_STEP === 0) {
+      this.overdriveUntil = this.time + OVERDRIVE_DURATION
+      this.overdrives++
+      this.audio.play('overdrive', this.cores[0].x)
+      this.ripple(this.cores[0].x, this.cores[0].y, 42, '#c9a5ff')
+    }
     this.tide = Math.min(
       100,
       this.tide +
@@ -997,6 +1028,8 @@ export class Game {
     const base = this.keeper?.trait === 'conductor' ? 6.5 : 1.5
     this.tide = Math.min(100, this.tide + base)
     const precision = this.canCounterCurrent && isPrecisionIntercept(p)
+    if (precision && this.comboTime > 0)
+      this.comboTime = Math.min(this.comboWindow, this.comboTime + PRECISION_COMBO_TIME)
     this.interceptCount++
     this.interceptTime = INTERCEPT_WINDOW
     if (this.interceptCount === INTERCEPT_TARGET) {
@@ -1375,6 +1408,7 @@ export class Game {
       lootDust: this.lootDust,
       interceptChains: this.interceptChains,
       ...(this.precisionBlocks ? { precisionBlocks: this.precisionBlocks } : {}),
+      ...(this.overdrives ? { overdrives: this.overdrives } : {}),
       repairs: this.repairs,
       ...(this.earnsCleanTide ? { cleanTide: Math.floor(this.cleanTide) } : {}),
       ...(this.surgeClears ? { surgeClears: this.surgeClears, surgeDust: this.surgeDust } : {}),
@@ -1460,7 +1494,8 @@ export class Game {
     this.orbitStep(dt)
     if (this.pilot) this.guideBoat(dt)
     if (this.salvage) this.workSignal(dt)
-    if ((this.fireTime -= dt) <= 0) {
+    const firingRate = this.overdriveTime > 0 ? OVERDRIVE_RATE : 1
+    if ((this.fireTime -= dt * firingRate) <= 0) {
       this.salvo()
       this.volley++
       this.fireTime = this.shotInterval()

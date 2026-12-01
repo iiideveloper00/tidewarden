@@ -38,6 +38,7 @@ export function tideBriefing(g: Game) {
   const lines = [captain?.tip, captain && g.canCounterCurrent && '三連攔的反潮若打中首領，可在三秒內追擊破綻。',
     next.order === 'crossfire' && '兩側交替來襲。'+approach+'跟著紫色雙箭頭換邊。',
     next.order === 'rapid' && '增援間隔縮短 40%。可先蓄滿潮汐，等敵群聚集再爆發。',
+    next.openingFront && next.bearing !== undefined && '前隊約從'+bearings[next.bearing]+'方靠近，循戰場邊緣的藍色單箭頭迎擊。',
     next.front && next.front.notice+'。'+(next.order === 'crossfire' ? '' : approach), species && species.tip,
     next.elite && '菁英混入敵群。厚甲可用撞擊或範圍攻擊突破，反射彈可用光核攔下。'].filter(Boolean)
   return `<details class="tide-brief"><summary>${icon('aim',16)}<span>第 ${next.wave} ${g.mode === 'rush' ? '席' : '波'} · ${title}</span></summary>

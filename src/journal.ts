@@ -49,6 +49,7 @@ export interface Report extends Record<Counter, number> {
   lootDust: number
   interceptChains?: number
   precisionBlocks?: number
+  overdrives?: number
   repairs?: number
   cleanTide?: number
   surgeClears?: number
@@ -116,6 +117,7 @@ export function readJournal(value: Partial<Journal> | undefined, validEntries: S
       dailyKey: isDateKey(last.dailyKey) ? last.dailyKey : '',
       ...(last.interceptChains === undefined ? {} : { interceptChains: Math.floor(amount(last.interceptChains)) }),
       ...(last.precisionBlocks === undefined ? {} : { precisionBlocks: Math.floor(amount(last.precisionBlocks)) }),
+      ...(last.overdrives === undefined ? {} : { overdrives: Math.floor(amount(last.overdrives)) }),
       ...(last.repairs === undefined ? {} : { repairs: Math.floor(amount(last.repairs)) }),
       ...(last.cleanTide === undefined ? {} : { cleanTide: Math.floor(amount(last.cleanTide)) }),
       ...(last.surgeClears === undefined ? {} : { surgeClears: Math.floor(amount(last.surgeClears)), surgeDust: Math.floor(amount(last.surgeDust)) }),

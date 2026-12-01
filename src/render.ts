@@ -701,19 +701,20 @@ export class Renderer {
     this.wake(col)
     if (g.pilot) drawPilotLights(c, g.pilot, g.time, g.save.quietLight, g.weather!.sector.color)
     if (g.salvage) drawSalvage(c, g.salvage)
-    if (g.crossfire && g.budget > 0) {
-      const a = g.crossfireAngle
+    const incoming = this.practice ? undefined : g.incomingAngle
+    if (incoming !== undefined) {
+      const a = incoming
       const dx = Math.cos(a), dy = Math.sin(a)
       const distance = Math.min((CX - 22) / Math.abs(dx), ((dy < 0 ? CY : H - CY) - 22) / Math.abs(dy))
       c.save()
       c.translate(CX + dx * distance, CY + dy * distance)
       c.rotate(a)
-      c.fillStyle = '#1d152be8'
-      c.strokeStyle = '#ffc2f3'
+      c.fillStyle = g.crossfire ? '#1d152be8' : '#112534ed'
+      c.strokeStyle = g.crossfire ? '#ffc2f3' : '#91d9ff'
       c.lineWidth = 2
       c.fillRect(-17, -14, 34, 28)
       c.strokeRect(-17, -14, 34, 28)
-      for (const x of [-7, 3]) {
+      for (const x of g.crossfire ? [-7, 3] : [0]) {
         c.beginPath()
         c.moveTo(x + 3, -6)
         c.lineTo(x - 3, 0)
@@ -735,6 +736,7 @@ export class Renderer {
         c.stroke()
       }
     }
+    const overdrive = !this.practice && g.overdriveTime > 0
     for (const q of g.cores) {
       const a = Math.atan2(q.y - CY, q.x - CX)
       c.strokeStyle = col + '65'
@@ -745,6 +747,15 @@ export class Renderer {
       this.circle(q.x, q.y, 12 + Math.sin(g.time * 4) * 1.5, col + '46')
       c.drawImage(this.aura[g.skin], q.x - 22, q.y - 22, 44, 44)
       this.sprites.draw(c, 'core' + g.skin, q.x, q.y, 24, g.time * 0.6, -1, fringe)
+      if (overdrive && q === g.cores[0]) {
+        c.strokeStyle = '#d6b6ff'
+        c.lineWidth = 1.6
+        c.beginPath()
+        c.arc(q.x, q.y, 17, -0.65, 0.65)
+        c.moveTo(q.x - 17 * Math.cos(0.65), q.y + 17 * Math.sin(0.65))
+        c.arc(q.x, q.y, 17, Math.PI - 0.65, Math.PI + 0.65)
+        c.stroke()
+      }
     }
     for (const b of g.bolts.items) {
       c.strokeStyle = b.color
