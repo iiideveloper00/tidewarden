@@ -61,7 +61,7 @@ export function stepEnemy(game: Game, e: Enemy, dt: number) {
     game.audio.play('drain', e.x)
     const before = game.hp
     game.link(e, center, AFFIXES.leech.color)
-    game.hurt(2)
+    game.hurt(2, 'drain', e)
     e.hp = Math.min(e.max, e.hp + 3 * (before - game.hp))
     e.traitTime = 2.5
     if (game.phase !== 'battle') return
@@ -92,7 +92,7 @@ export function stepEnemy(game: Game, e: Enemy, dt: number) {
           e.alive = false
           game.audio.play('fuse', e.x)
           game.ripple(e.x, e.y, 77, '#ff879f')
-          if (range <= 77) game.hurt(10)
+          if (range <= 77) game.hurt(10, 'fuse', e)
           return
         }
       }
@@ -174,7 +174,7 @@ export function stepEnemy(game: Game, e: Enemy, dt: number) {
   if (d2(e, center) < (18 + e.r) ** 2) {
     e.alive = false
     game.audio.play('enemy', e.x, e.kind)
-    game.hurt(e.kind === 2 ? 10 : 6)
+    game.hurt(e.kind === 2 ? 10 : 6, 'impact', e)
     return
   }
 }

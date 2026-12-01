@@ -78,6 +78,11 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     if (g.canRepairTide && nearby) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 清彈 ' + nearby
     else if (g.canRepairTide && g.canCounterCurrent) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 擋 1 發'
   }
+  const repairCost = g.repairTideCost
+  const emergency = repairCost < 100
+  if (emergency) repairTip = g.canRepairTide ? '−' + repairCost + '% · ＋' + Math.ceil(g.tideRepairAmount)
+    : '還差 ' + Math.ceil(repairCost - g.tide) + '% 潮汐'
+  else if (g.criticalHull && !g.canRepairTide) repairTip = '還差 ' + Math.ceil(repairCost - g.tide) + '% 潮汐'
   if (breachCharging) burstTip = '破綻中 · 差 ' + Math.ceil(100 - g.tide) + '%'
   const wardClock = Math.ceil(g.repairWardTime * 2) / 2
   if (wardClock) repairTip = '擋 1 發 · ' + wardClock + ' 秒'
@@ -168,7 +173,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   const riposte = Math.ceil(g.firstRiposteTime)
   const riposteCount = g.riposteCount
   const key = [
-    burstTip, burstReady, bossFinish, repairTip, wardClock, rejoining, precision, riposte, riposteCount, g.tideReserve,
+    burstTip, burstReady, bossFinish, repairTip, repairCost, g.criticalHull, g.canRepairTide, wardClock, rejoining, precision, riposte, riposteCount, g.tideReserve,
     g.wave,
     g.kills,
     Math.ceil(g.hp),
@@ -275,6 +280,10 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     reserve.classList.toggle('full', g.tideReserve >= TIDE_RESERVE_MAX)
     const repair = $<HTMLButtonElement>('#repair-tide')
     repair.disabled = rejoining || !g.canRepairTide
+    $('.hull').classList.toggle('critical', g.criticalHull)
+    $('.hull span').lastChild!.textContent = g.criticalHull ? '塔身告急' : '燈塔耐久'
+    repair.classList.toggle('emergency-ready', emergency && !repair.disabled)
+    $('#repair-tide strong').textContent = emergency ? '緊急回護' : '回護'
     repair.classList.toggle('warding', wardClock > 0)
     $('#repair-tip').textContent = repairTip
   }

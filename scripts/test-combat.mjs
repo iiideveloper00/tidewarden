@@ -31,6 +31,46 @@ try {
     console.log('✓', name)
   }
 
+  check('緊急回護門檻、每波一次、餘潮保留及塔損來源', () => {
+    const g = run()
+    g.shield = 1
+    g.hurt(10, 'shot', origin)
+    assert.deepEqual(g.hullDamage, {})
+    assert.equal(g.hullHit, undefined)
+    g.hurt(5, 'fuse', origin)
+    assert.equal(g.hullHit.angle, 0)
+    assert.equal(g.hullDamage.fuse, g.hullLoss)
+    g.hp = 26
+    g.tide = 79.5
+    assert.equal(g.repairTideCost, 100)
+    g.hp = 25
+    assert.equal(g.repairTideCost, 80)
+    assert.equal(g.repairTide(), false)
+    g.tide = 86
+    assert(g.repairTide())
+    assert.deepEqual([g.hp, g.tide, g.emergencyRepairUsed], [47, 6, true])
+    assert(g.repairWardTime > 0)
+    g.hp = 25
+    g.tide = 95
+    assert.equal(g.repairTide(), false)
+    g.tide = 100
+    g.tideReserve = 12
+    assert(g.repairTide())
+    assert.equal(g.tide, 12)
+    g.waveEnd()
+    const [entry] = g.watchEntries()
+    assert.equal(entry.damage.fuse, entry.loss)
+    assert.equal(entry.emergencyRepair, true)
+    assert(g.choose(g.offers[0].id))
+    assert.equal(g.emergencyRepairUsed, false)
+    assert.deepEqual(g.hullDamage, {})
+    assert.equal(g.hullHit, undefined)
+    const dailyRun = new Game({ talents: {} }, sound, 'daily')
+    dailyRun.hp = 10
+    dailyRun.tide = 90
+    assert.equal(dailyRun.repairTide(), false)
+  })
+
   check('保留補給只在裝配另一張後生效，換補保護卡片且不可連續保留', () => {
     const g = run(), reference = run()
     g.waveEnd()

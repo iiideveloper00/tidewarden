@@ -1,4 +1,5 @@
-import type { Game, WatchEntry } from './game'
+import { HULL_CAUSES, type Game, type HullDamage, type WatchEntry } from './game'
+import { DRILLS, type Drill } from './drills'
 import { WATCH_LOG_LIMIT, watchSplit, type WatchScore } from './watch-record'
 import { oathOutcome } from './oath-dock'
 import { OATHS } from './watch-oath'
@@ -15,19 +16,29 @@ export function watchComparison(score: WatchScore, previous: WatchScore, fromDec
     }).join('')}</dl></section>`
 }
 
+export function hullDamageText(damage: HullDamage) {
+  return (Object.keys(HULL_CAUSES) as Array<keyof HullDamage>)
+    .sort((a, b) => (damage[b] ?? 0) - (damage[a] ?? 0))
+    .flatMap(cause => damage[cause] ? [HULL_CAUSES[cause] + ' −' + Math.ceil(damage[cause]!)] : [])
+    .join(' · ')
+}
+
 export function nextWatchFocus(game: Game, won: boolean, retired: boolean) {
-  if (!game.canCounterCurrent || retired || (!game.blocks && !game.bosses && game.wave < 2)) return ''
+  if (!game.canCounterCurrent || retired || (!game.hullLoss && !game.blocks && !game.bosses && game.wave < 2)) return ''
   const breach = game.bossBreaches
   const bursts = game.breachBursts
-  const drill = bursts > 0 ? (won ? '再遇到首領時可先蓄滿潮汐，用第三攔再接一次爆發。'
+  const drill: Drill = breach || game.wave >= 5 ? 'breach' : game.precisionBlocks >= 2 ? 'relay' : 'intercept'
+  const damage = hullDamageText(game.hullDamage)
+  const tip = bursts > 0 ? (won ? '再遇到首領時可先蓄滿潮汐，用第三攔再接一次爆發。'
     : '下次把潮汐留到首領下一次破綻，再壓低它的耐久。')
     : breach > 0 ? '你已打開首領破綻。下次在第三攔前存滿潮汐，看到「破潮」就按爆發。'
     : game.wave >= 5 ? '接到兩發後，沿金色扇面找能打中首領的第三發。首領出現破綻時再爆發。'
-    : game.blocks ? '箭頭外有藍色虛線圈時，留燈能接那一路。用光核去攔另一側，接滿三發可反潮。'
+    : drill === 'relay' ? '箭頭外有藍色虛線圈時，留燈能接那一路。用光核去攔另一側，接滿三發可反潮。'
     : '沿外圈的來彈箭頭移動光核，迎上敵彈。每攔下一發都能蓄潮。'
   return `<section class="next-watch" aria-label="下次守夜">
     <header><strong>下次守夜</strong><span>${breach || bursts ? '破綻 ' + breach + ' · 破潮爆發 ' + bursts : '攔彈 ' + game.blocks + ' 發'}</span></header>
-    <p>${drill}</p></section>`
+    ${!won && damage ? '<p class="hull-damage">最後一波 · '+damage+'</p>' : ''}
+    <p>${tip}</p><button class="secondary" data-action="report-drill" data-id="${drill}">練習${DRILLS[drill].name}</button></section>`
 }
 
 function orderName(order: WatchEntry['order']) {
@@ -76,14 +87,17 @@ export function watchReport(game: Game, previous?: WatchScore) {
         haul, pilot, opening, entry.relayCatches !== undefined && '留燈攔 '+entry.relayCatches+' 發',
         entry.relayRefund && '滿燈回潮 ＋'+Math.round(entry.relayRefund * 10) / 10+'%',
         entry.wardBlocks && '回護擋彈 '+entry.wardBlocks+' 發',
+        entry.emergencyRepair && '已用緊急回護',
         entry.riposteHits > 0 && '折潮箭命中 '+entry.riposteHits+' 發',
         entry.breaches > 0 && '反潮破綻 '+entry.breaches+' 次',
         entry.breachBursts > 0 && '破潮爆發 '+entry.breachBursts+' 次',
         entry.oath && OATHS[entry.oath.id].name+'誓約 · '+oathOutcome(entry.oath, entry.wave, entry.cleared),
       ].filter(Boolean)
       const comparison = previous && splitText(entry, previous)
+      const damage = hullDamageText(entry.damage)
       return `<li><header><strong>第 ${entry.wave} 波</strong><span>${entry.cleared ? '已清場' : '未清場'} · ${Math.ceil(entry.seconds)} 秒</span></header>
         <p>擊破 ${entry.kills} · 攔彈 ${entry.blocks}${entry.precision ? '（精準 '+entry.precision+'）' : ''} · ${entry.loss ? '塔損 '+Math.ceil(entry.loss) : '無損'}</p>
+        ${damage ? '<p class="hull-damage">'+damage+'</p>' : ''}
         ${entry.card ? '<p>本波裝配 · '+entry.card+'</p>' : ''}
         ${highlights.length ? '<p class="watch-highlight">'+highlights.join(' · ')+'</p>' : ''}
         ${comparison ? '<p class="watch-split"><b>同潮對照</b> '+comparison+'</p>' : ''}</li>`

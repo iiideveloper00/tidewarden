@@ -1016,6 +1016,23 @@ export class Renderer {
       c.fillText(g.pickupText, CX, H - 16, width - 28)
       c.globalAlpha = 1
     }
+    const hit = g.hullHit
+    if (hit && hit.until > g.time) {
+      c.save()
+      c.translate(CX, CY)
+      c.rotate(hit.angle)
+      c.globalAlpha = Math.min(1, (hit.until - g.time) * 3)
+      c.strokeStyle = '#ff9eb0'
+      c.lineWidth = 3
+      c.lineCap = 'round'
+      c.beginPath()
+      c.arc(0, 0, 54, -0.42, 0.42)
+      c.moveTo(68, -8)
+      c.lineTo(60, 0)
+      c.lineTo(68, 8)
+      c.stroke()
+      c.restore()
+    }
     if (strength > 0 && (g.flash > 0 || g.burstFlash > 0)) {
       c.fillStyle =
         g.burstFlash > 0

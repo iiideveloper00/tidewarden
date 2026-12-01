@@ -120,6 +120,9 @@ dialog.log-screen #dialog-body { width:100%; height:100%; padding:0; display:fle
 .next-watch header { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; }
 .next-watch header span { color:#ffe3a2; }
 .next-watch p { margin:6px 0 0; line-height:1.55; }
+.next-watch button { width:100%; min-height:44px; margin-top:10px; }
+.next-watch .hull-damage, .watch-log li .hull-damage, .draft-damage { color:#ffc2cd; }
+.draft-damage { margin:8px 12px 10px; font-size:.85rem; }
 .report-screen .result-actions { position:sticky; bottom:-1px; background:#101e28; padding:9px 0 max(4px,env(safe-area-inset-bottom)); z-index:1; }
 .report-screen .result-actions button,.skin-tabs button { min-height:44px; }
 .skin-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }

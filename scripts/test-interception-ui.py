@@ -45,6 +45,12 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         lowBoss() { game.boss.hp = 180 },
         routeState() { return [game.seed, game.passage.sector, game.depth] },
         defeat() { game.hurt(10000) },
+        critical() {
+          game.spawnTime = 120
+          game.hp = 24
+          game.tide = 78
+          game.hurt(4, 'shot', {x: CX - 100, y: CY})
+        },
         armBurst() {
           for (let i = 0; i < 3; i++) game.intercept({ x: CX + 130, y: CY, vx: -120, vy: 0 })
           game.tide = 100
@@ -584,6 +590,13 @@ def play_breach_retry(browser, url, screen=None):
     log = page.locator('.watch-log')
     log.locator('summary').tap()
     expect(log).to_contain_text('反潮破綻 1 次 · 破潮爆發 1 次')
+    before_drill = page.evaluate('localStorage.getItem(' + json.dumps(KEY) + ')')
+    page.locator('[data-action=report-drill]').tap()
+    expect(page.locator('#dialog-title')).to_have_text('反潮斬殺')
+    page.locator('[data-drill=exit]').tap()
+    expect(log).to_have_attribute('open', '')
+    expect(page.locator('[data-action=report-drill]')).to_be_focused()
+    assert page.evaluate('localStorage.getItem(' + json.dumps(KEY) + ')') == before_drill
     page.locator('[data-action=report-moment]').tap()
     expect(page.locator('#dialog-title')).to_have_text('破潮爆發')
     review = page.locator('[data-review]')
@@ -612,8 +625,27 @@ def play_breach_retry(browser, url, screen=None):
     assert box['height'] >= 44 and 0 <= box['y'] <= 844 - box['height']
     retry.tap()
     assert page.evaluate('interceptionFixture.routeState()') == before
+    page.evaluate('interceptionFixture.critical()')
+    repair = page.locator('#repair-tide')
+    expect(page.locator('.hull')).to_contain_text('塔身告急')
+    assert page.locator('#hud-wave').evaluate(
+        'el => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1')
+    expect(repair).to_contain_text('還差 2%')
+    expect(repair).to_be_disabled()
+    page.evaluate('interceptionFixture.chargeTo(85)')
+    expect(repair).to_have_class('emergency-ready')
+    assert repair.bounding_box()['height'] >= 44
+    if screen:
+        page.screenshot(path=str(screen.with_name('rescue-' + screen.name)))
+    repair.tap()
+    expect(page.locator('.hull')).to_contain_text('燈塔耐久')
+    expect(repair).to_contain_text('擋 1 發')
+    expect(page.locator('#hud-tide')).to_have_text('5%')
     page.evaluate('interceptionFixture.defeat()')
     expect(page.locator('.watch-comparison')).to_contain_text('精準攔截')
+    log.locator('summary').tap()
+    expect(log).to_contain_text('敵彈 −3')
+    expect(log).to_contain_text('已用緊急回護')
     assert not errors, errors
     context.close()
 

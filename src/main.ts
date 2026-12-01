@@ -8,7 +8,7 @@ import './salvage.css'
 import './tide-briefing.css'
 import { dailyOrders, settleOrders } from './daily-orders'
 import { openingBriefing, openingBudget, openingSelection, orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
-import { watchComparison, watchReport, splitRecap, nextWatchFocus } from './watch-report'
+import { hullDamageText, watchComparison, watchReport, splitRecap, nextWatchFocus } from './watch-report'
 import { recordWatch, watchScore, type WatchScore } from './watch-record'
 import { departureStatus, salvageCollection, supplyDock, watchRecap } from './salvage-dock'
 import { oathBattleStatus, oathDock, oathSelection } from './oath-dock'
@@ -347,6 +347,7 @@ function guide() {
     ['aim', '折潮箭與餘潮', '外圈精準攔截多蓄 3%，並存一發折潮箭，最多兩發，各保留四秒。箭形變成虛線代表剩一秒。折潮箭在首領破綻內造成傷害可多爭取 0.45 秒，剩餘時間最多三秒。光核攔彈、三連攔及滿燈的溢出潮汐全額存為餘潮，上限 18%。爆發與回護會補回餘潮。'])
   if (!game || game.canCounterCurrent) rows.splice(2, 0, ['bolt', '滿潮與首領斬殺線', '反潮打開破綻後，爆發按鈕會顯示還差多少潮汐。滿潮時，破潮爆發額外削去首領最大耐久的 8%。血條上的小三角標出可擊破的耐久線，按鈕轉金即可收尾。返航後可在戰報慢速重看關鍵交鋒。'])
   if (!game || game.canCounterCurrent) rows.push(
+    ['shield', '塔身告急時回護', '耐久剩 25% 或以下時，每波可用 80% 至未滿 100% 的潮汐緊急回護一次。仍可清除塔身附近敵彈並展開護環。受傷時塔旁的粉色箭頭會指出來向，整備和戰報會列出塔損來源。'],
     ['flag', '留燈與移燈', '花 30% 蓄潮把燈放在光核位置。每波可放一盞，持續 5 秒，擋滿 3 發便回潮 12%。光核移到燈圈外後，可點「移燈續亮」免費搬動一次，保留攔彈容量並延長 1.5 秒，剩餘時間最多 5 秒。搬動前可在按鈕上查看預計秒數。'],
     ['bolt', '接力與超頻', '清空當前敵群且還有增援時，連擊最多暫停 1.25 秒，可先換邊迎敵。每累積 8 連擊，主光核射速提升 30%，持續 3 秒。精準攔彈可延長仍在計時的連擊 0.7 秒。'],
     ['wave', '看增援換邊', '戰場邊緣的箭頭和讀秒會預告下一批第一隻敵人的來向。藍色單箭頭是一般增援，紫色雙箭頭是裂潮。'],
@@ -511,7 +512,8 @@ function upgrades(reforged = false) {
     <div><dt>耐久</dt><dd>${Math.ceil(g.hp)}／${g.maxHp}</dd><small>${g.waveRecovered > 0 ? '整備 ＋' + Math.ceil(g.waveRecovered) : g.hp >= g.maxHp ? '目前全滿' : '尚缺 ' + Math.ceil(g.maxHp - g.hp)}</small></div>
     <div><dt>潮汐</dt><dd>${Math.floor(g.tide)}%</dd><small>餘潮 ${Math.floor(g.tideReserve)}%</small></div>
     <div><dt>護盾</dt><dd>${g.shield} 格</dd><small>${g.lv('shield') ? '上限 ' + g.lv('shield') + ' 格' : '可藉裝配取得'}</small></div></dl>` : ''
-  const debrief = `<details class="tide-brief draft-debrief"><summary>本波戰況 <b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '無損'} · ${Math.ceil(g.waveTime)} 秒</b></summary>${watchRecap(g)}</details>`
+  const damage = hullDamageText(g.hullDamage)
+  const debrief = `<details class="tide-brief draft-debrief"><summary>本波戰況 <b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '無損'} · ${Math.ceil(g.waveTime)} 秒</b></summary>${watchRecap(g)}${damage ? '<p class="draft-damage">'+damage+'</p>' : ''}</details>`
   const draftNote = g.trial?.beam ? '本週僅提供光束升級。' : ''
   const time=g.splits.at(-1), best=save.records.boards.rush?.[0]?.splits?.[g.wave-1]
   const split=time===undefined ? '' : '<div class="personal-line"><span>'+CAPTAINS[ROTATION[g.wave-1]].name+' 已擊破</span><b>'+stopwatch(time)+'</b></div>'+
@@ -731,12 +733,7 @@ function back() {
   if (page==='boards' && !boardFromReport) { specialPanel(); return }
   if (['share','boards','replay'].includes(page) && reportView) {
     const trigger=page==='share' ? 'share-card' : page==='boards' ? 'boards' : clipTrigger
-    const view = reportView
-    modal('result',view.eyebrow,view.title,view.html,false)
-    const log = body.querySelector<HTMLDetailsElement>('.watch-log')
-    if (log) log.open = !!view.logOpen
-    dialog.scrollTop = view.scroll
-    body.querySelector<HTMLElement>('[data-action="'+trigger+'"]')?.focus({ preventScroll:true })
+    restoreReport(trigger)
     return
   }
   if (page === 'keepers') { closeCrew(); return }
@@ -881,13 +878,26 @@ function practice(next?: Voyage) {
 function drillsPanel() {
   modal('drills', '漂流燈塔 · 練習海域', '守夜演練', drillsMarkup())
 }
-function startDrill(id: Drill) {
+function restoreReport(trigger: string) {
+  if (!reportView) return
+  const view = reportView
+  modal('result', view.eyebrow, view.title, view.html, false)
+  const log = body.querySelector<HTMLDetailsElement>('.watch-log')
+  if (log) log.open = !!view.logOpen
+  dialog.scrollTop = view.scroll
+  body.querySelector<HTMLElement>('[data-action="'+trigger+'"]')?.focus({ preventScroll:true })
+}
+function startDrill(id: Drill, fromReport = false) {
   if (lesson) return
   modal('training', '守夜演練', DRILLS[id].name, drillMarkup(), false)
   const restoreScore = sound.holdScore()
   lesson = runDrill(body, save, sound, sprites, id, () => {
     lesson = undefined
     restoreScore()
+    if (fromReport) {
+      restoreReport('report-drill')
+      return
+    }
     drillsPanel()
     body.querySelector<HTMLElement>(`[data-id="${id}"]`)?.focus({ preventScroll: true })
   })
@@ -1003,6 +1013,12 @@ document.addEventListener('click', async (e) => {
       break
     case 'drill-start':
       if (page === 'drills' && Object.hasOwn(DRILLS, id)) startDrill(id as Drill)
+      break
+    case 'report-drill':
+      if (page === 'result' && Object.hasOwn(DRILLS, id)) {
+        rememberReport()
+        startDrill(id as Drill, true)
+      }
       break
     case 'share-card':
       await previewCard()

@@ -33,7 +33,7 @@ export function stepBoss(game: Game, e: Enemy, dt: number) {
       e.x += e.dx * dt * 235
       e.y += e.dy * dt * 235
       if (d2(e, center) < 30 ** 2 && e.contact <= 0) {
-        game.hurt(13)
+        game.hurt(13, 'impact', e)
         e.contact = 1.2
       }
       return

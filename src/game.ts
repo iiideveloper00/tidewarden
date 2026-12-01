@@ -22,6 +22,10 @@ export { WATCH_LOG_LIMIT } from './watch-record'
 export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
+export const HULL_CAUSES = { shot: '敵彈', impact: '撞塔', fuse: '自爆', drain: '汲取' } as const
+type HullCause = keyof typeof HULL_CAUSES
+export type HullDamage = Partial<Record<HullCause, number>>
+const EMERGENCY_TIDE_COST = 80
 export type { Enemy } from './enemy-behavior'
 function shot() {
   return {
@@ -80,6 +84,8 @@ export interface WatchEntry {
   seconds: number
   kills: number
   loss: number
+  damage: HullDamage
+  emergencyRepair?: boolean
   blocks: number
   precision: number
   riposteHits: number
@@ -219,6 +225,9 @@ export class Game {
   vouchers = 0
   resupplied?: Family
   hullLoss = 0
+  hullDamage: HullDamage = {}
+  hullHit?: { angle: number; until: number }
+  emergencyRepairUsed = false
   cleanStreak = 0
   bestClean = 0
   cleanTide = 0
@@ -348,6 +357,7 @@ export class Game {
   private watchEntry(cleared: boolean): WatchEntry {
     return {
       wave: this.wave, seconds: this.waveTime, kills: this.waveKills, loss: this.hullLoss,
+      damage: { ...this.hullDamage }, emergencyRepair: this.emergencyRepairUsed || undefined,
       blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
       riposteHits: this.riposteHits,
       breaches: this.bossBreaches - this.waveStartBreaches,
@@ -603,6 +613,9 @@ export class Game {
     this.counterCurrent = undefined
     this.breachUntil = 0
     this.hullLoss = 0
+    this.hullDamage = {}
+    this.hullHit = undefined
+    this.emergencyRepairUsed = false
     this.waveCleanTide = 0
     this.waveCleanReserve = 0
     this.forgedPart = undefined
@@ -1213,8 +1226,8 @@ export class Game {
       this.audio.play('defeat', e.x, e.boss, this.combo)
     }
   }
-  hurt(n: number) {
-    if (this.sea) return
+  hurt(n: number, cause: HullCause = 'impact', from?: Point) {
+    if (this.sea || this.phase !== 'battle') return
     if (this.shieldGrace > 0) return
     if (this.shield > 0) {
       if (this.shield === this.lv('shield')) this.shieldTime = 10
@@ -1236,14 +1249,17 @@ export class Game {
       this.notify(CX, CY - 44, '潮幕 −' + absorbed, CYAN)
       if (n === 0) return
     }
-    this.hullLoss += Math.min(this.hp, n)
+    const lost = Math.min(this.hp, n)
+    this.hullLoss += lost
+    this.hullDamage[cause] = (this.hullDamage[cause] ?? 0) + lost
+    this.hullHit = from && { angle: Math.atan2(from.y - CY, from.x - CX), until: this.time + 0.9 }
     this.hp = Math.max(0, this.hp - n)
     this.flash = 0.36
     this.shake = Math.max(this.shake, 0.32)
     this.stop = Math.max(this.stop, 0.05)
     this.haptics.play('hurt', this.save.haptics)
-    this.audio.play('hurt')
-    this.notify(CX, CY - 24, '−' + Math.round(n), PINK)
+    this.audio.play('hurt', from?.x)
+    this.notify(CX, CY - 24, '−' + Math.ceil(lost), PINK)
     this.emit(CX, CY, 13, GOLD)
     if (this.hp === 0) {
       this.phase = 'over'
@@ -1313,12 +1329,20 @@ export class Game {
     if (this.lv('slow')) this.slow = 2 + this.lv('slow') * 0.4
     return true
   }
+  get criticalHull() { return !this.sea && this.hp > 0 && this.hp <= this.maxHp / 4 }
+  get repairTideCost() {
+    return this.canCounterCurrent && this.criticalHull && this.tide < 100 && !this.emergencyRepairUsed
+      ? EMERGENCY_TIDE_COST : 100
+  }
   get canRepairTide() {
-    return this.phase === 'battle' && !this.sea && this.tide >= 100 && this.hp < this.maxHp
+    return this.phase === 'battle' && !this.sea && this.tide >= this.repairTideCost && this.hp < this.maxHp
   }
   repairTide() {
     if (!this.canRepairTide) return false
-    this.tide = this.tideReserve
+    const cost = this.repairTideCost
+    const emergency = cost < 100
+    if (emergency) this.emergencyRepairUsed = true
+    this.tide = this.tide - cost + this.tideReserve
     this.tideReserve = 0
     const amount = this.tideRepairAmount
     this.hp += amount
@@ -1331,7 +1355,7 @@ export class Game {
     this.ripple(CX, CY, REPAIR_RADIUS, CYAN, 0.55)
     this.ripple(CX, CY, 56, GOLD, 0.7)
     this.emit(CX, CY, 22, CYAN, 80)
-    this.notify(CX, CY - 40, '回護 ＋' + Math.round(amount), CYAN)
+    this.notify(CX, CY - 40, (emergency ? '緊急回護' : '回護') + ' ＋' + Math.round(amount), CYAN)
     return true
   }
   private intercept(p: Point & { vx: number; vy: number }) {
@@ -1536,7 +1560,7 @@ export class Game {
           this.notify(CX, CY - 40, '回護擋彈', CYAN)
           return
         }
-        this.hurt(p.damage)
+        this.hurt(p.damage, 'shot', p.vx || p.vy ? { x: CX - p.vx, y: CY - p.vy } : p)
       }
       return
     }
