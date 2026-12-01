@@ -83,6 +83,8 @@ export interface WatchEntry {
   blocks: number
   precision: number
   riposteHits: number
+  breaches: number
+  breachBursts: number
   relayCatches?: number
   relayRefund?: number
   wardBlocks?: number
@@ -316,6 +318,8 @@ export class Game {
   inMainRange(e: Enemy) { return d2(this.cores[0], e) < this.shotRange() ** 2 }
   private waveStartKills = 0
   private waveStartBlocks = 0
+  private waveStartBreaches = 0
+  private waveStartBreachBursts = 0
   get waveKills() { return this.kills - this.waveStartKills }
   get waveBlocks() { return this.blocks - this.waveStartBlocks }
   queuedOath?: OathId
@@ -346,6 +350,8 @@ export class Game {
       wave: this.wave, seconds: this.waveTime, kills: this.waveKills, loss: this.hullLoss,
       blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
       riposteHits: this.riposteHits,
+      breaches: this.bossBreaches - this.waveStartBreaches,
+      breachBursts: this.breachBursts - this.waveStartBreachBursts,
       relayCatches: this.relayPlaced ? this.relayCatches : undefined,
       relayRefund: this.relayRefund || undefined,
       wardBlocks: this.wardBlocks || undefined,
@@ -582,6 +588,8 @@ export class Game {
     this.beforeSupply = undefined
     this.waveStartKills = this.kills
     this.waveStartBlocks = this.blocks
+    this.waveStartBreaches = this.bossBreaches
+    this.waveStartBreachBursts = this.breachBursts
     this.waveStartOverdrives = this.overdrives
     this.relay = undefined
     this.relayPlaced = this.relayShifted = this.carryingCombo = false

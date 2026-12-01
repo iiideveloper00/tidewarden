@@ -49,6 +49,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   const burstReady = !rejoining && g.canBurst
   let burstTip = '擊破與攔彈蓄潮'
   let bossFinish = false
+  const breachCharging = !rejoining && g.tide < 100 && g.breachBurstBonus > 0
   let repairTip = g.tideRepairAmount > 0 ? '＋' + Math.ceil(g.tideRepairAmount) + ' 耐久' : '塔身完好'
   if (g.sea) burstTip = g.tide >= 100 ? '輕點引來附近燈火' : '水波正在散開'
   else if (g.tide >= 100) {
@@ -77,6 +78,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     if (g.canRepairTide && nearby) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 清彈 ' + nearby
     else if (g.canRepairTide && g.canCounterCurrent) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 擋 1 發'
   }
+  if (breachCharging) burstTip = '破綻中 · 差 ' + Math.ceil(100 - g.tide) + '%'
   const wardClock = Math.ceil(g.repairWardTime * 2) / 2
   if (wardClock) repairTip = '擋 1 發 · ' + wardClock + ' 秒'
   if (!g.sea) {
@@ -250,6 +252,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   burst.disabled = !burstReady
   burst.classList.toggle('ready', !burst.disabled)
   burst.classList.toggle('breach-ready', burstReady && g.breachBurstBonus > 0 && !bossFinish)
+  burst.classList.toggle('breach-charging', breachCharging)
   burst.classList.toggle('finisher-ready', burstReady && bossFinish && g.canCounterCurrent)
   $('#tide-fill').style.width = g.tide + '%'
   $('#burst-tip').textContent = burstTip

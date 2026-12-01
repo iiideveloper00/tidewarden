@@ -33,7 +33,16 @@ interface Frame {
   counter?: CounterArc
   breach?: number
 }
-export interface Clip { version:1; title:string; savedAt:number; seed:number; sector?:number; kit?:TowerKit; zen:boolean; start:number; end:number; frames:Frame[] }
+const momentNames = { breach: '反潮破綻', boss: '首領擊破', burst: '破潮爆發' } as const
+type MomentKind = keyof typeof momentNames
+interface Moment { kind: MomentKind; time: number; wave: number; opening?: number }
+type Highlight = Clip & { moment: Moment }
+export interface Clip { version:1; title:string; savedAt:number; seed:number; sector?:number; kit?:TowerKit; zen:boolean; start:number; end:number; frames:Frame[]; moment?:Moment }
+export type VoyageClip = Clip & { highlight?: Highlight }
+export function momentName(moment: Moment) { return momentNames[moment.kind] }
+
+const momentPriority = { breach: 1, boss: 2, burst: 3 }
+const leadIn = 6, followThrough = 3
 function packed(size:number, previous?:Int16Array) {
   if (previous && previous.buffer.byteLength>=size*2) return new Int16Array(previous.buffer,0,size)
   const buffer=new Int16Array(Math.ceil(size/32)*32)
@@ -96,25 +105,67 @@ export class VoyageRecorder {
   private frames:Frame[] = []
   private head = 0
   private next = 0
+  private breaches = 0
+  private bursts = 0
+  private bosses = 0
+  private opening?: Moment
+  private pending?: Moment
+  private highlight?: Highlight
+  private protectedFrames = new WeakSet<Frame>()
   capture(g:Game, final=false) {
+    if (g.canCounterCurrent) {
+      if (g.bossBreaches > this.breaches) this.opening = { kind: 'breach', time: g.time, wave: g.wave }
+      const kind = g.breachBursts > this.bursts ? 'burst'
+        : g.bosses > this.bosses ? 'boss'
+        : g.bossBreaches > this.breaches ? 'breach' : undefined
+      this.breaches = g.bossBreaches
+      this.bursts = g.breachBursts
+      this.bosses = g.bosses
+      if (kind && (!this.pending || momentPriority[kind] > momentPriority[this.pending.kind])
+        && (!this.highlight || momentPriority[kind] > momentPriority[this.highlight.moment.kind])) {
+        const opening = this.opening?.wave === g.wave && g.time - this.opening.time <= leadIn && this.opening.time < g.time
+          ? this.opening.time : undefined
+        this.pending = { kind, time: g.time, wave: g.wave, opening }
+        final = true
+      }
+    }
+    const moment = this.pending
+    const closeMoment = moment && (g.phase !== 'battle' || g.time >= moment.time + followThrough)
+    this.sampleFrame(g, final || !!closeMoment)
+    if (closeMoment) this.saveHighlight(g, moment)
+  }
+  private sampleFrame(g:Game, final:boolean) {
     if (!final && g.time+1e-7<this.next) return
-    const last = this.frames[(this.head+capacity-1)%capacity]
+    const lastIndex = (this.head+capacity-1)%capacity
+    const last = this.frames[lastIndex]
     if (last && Math.abs(last.time-g.time)<1e-7) {
-      if (final) this.frames[(this.head+capacity-1)%capacity]=sample(g,last)
+      if (final) this.frames[lastIndex]=sample(g,this.protectedFrames.has(last) ? undefined : last)
       return
     }
-    this.frames[this.head]=sample(g,this.frames[this.head])
+    const recycled = this.frames[this.head]
+    this.frames[this.head]=sample(g,recycled && !this.protectedFrames.has(recycled) ? recycled : undefined)
     this.head=(this.head+1)%capacity
     this.next=g.time+interval
   }
-  finish(g:Game):Clip {
-    this.capture(g,true)
+  private clip(g:Game, since:number):Clip {
     const frames = this.frames.slice(this.head).concat(this.frames.slice(0,this.head))
-    const start = Math.max(0,g.time-10)
+    const start = Math.max(frames[0].time,since)
     const first = frames.findIndex(f=>f.time>=start)
     return {version:1,title:voyageName(g.mode),savedAt:Date.now(),seed:g.seed,sector:g.passage?.sector,
       kit:towerKit(g.talents,g.keeper ? KEEPERS.indexOf(g.keeper) : 0),
       zen:!!g.sea,start,end:g.time,frames:frames.slice(Math.max(0,first-1))}
+  }
+  private saveHighlight(g:Game, moment:Moment) {
+    const clip = this.clip(g,moment.time-leadIn)
+    // Keep the excerpt's buffers alive and allocate replacements only when the ring reaches them.
+    this.protectedFrames = new WeakSet(clip.frames)
+    this.highlight = { ...clip, moment }
+    this.pending = undefined
+  }
+  finish(g:Game):VoyageClip {
+    this.capture(g,true)
+    if (this.pending) this.saveHighlight(g,this.pending)
+    return { ...this.clip(g,g.time-10), highlight:this.highlight }
   }
 }
 
@@ -134,15 +185,24 @@ function withStore<T>(mode:IDBTransactionMode, work:(store:IDBObjectStore)=>IDBR
     }
   })
 }
-export async function storeClip(clip:Clip) {
+export async function storeClip(clip:VoyageClip) {
   try { await withStore('readwrite',s=>s.put(clip,'latest')); return true }
   catch { return false }
 }
-export async function loadClip():Promise<Clip | undefined> {
+function validClip(c: Clip | undefined): c is Clip {
+  return c?.version===1 && Array.isArray(c.frames) && c.frames.length>0 && c.frames.length<=capacity
+    && Number.isFinite(c.start) && Number.isFinite(c.end) && c.end>=c.start && c.end-c.start<=10.001
+    && c.frames.every(f=>f?.actors instanceof Int16Array && f.ids instanceof Int32Array && f.shots instanceof Int16Array)
+}
+export async function loadClip():Promise<VoyageClip | undefined> {
   try {
-    const c = await withStore('readonly',s=>s.get('latest')) as Clip | undefined
-    if (c?.version===1 && c.frames.length && c.frames.length<=capacity && Number.isFinite(c.start) && Number.isFinite(c.end)
-      && c.end>=c.start && c.end-c.start<=10.001 && c.frames.every(f=>f.actors instanceof Int16Array && f.ids instanceof Int32Array && f.shots instanceof Int16Array)) return c
+    const c = await withStore('readonly',s=>s.get('latest')) as VoyageClip | undefined
+    if (!validClip(c)) return
+    const highlight = c.highlight, moment = highlight?.moment
+    if (validClip(highlight) && moment && Object.hasOwn(momentNames,moment.kind)
+      && moment.time >= highlight.start && moment.time <= highlight.end && Number.isInteger(moment.wave)
+      && (moment.opening === undefined || moment.opening >= highlight.start && moment.opening <= moment.time)) return c
+    return { ...c, highlight: undefined }
   } catch { /* The live report can still play its in-memory clip. */ }
 }
 
@@ -151,13 +211,25 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
   const seek = host.querySelector<HTMLInputElement>('input')!, stamp = host.querySelector('output')!
   const toggle = host.querySelector<HTMLButtonElement>('[data-playback]')!, rate = host.querySelector<HTMLButtonElement>('[data-rate]')!
   const status = host.querySelector<HTMLElement>('.clip-stats')!
+  const review = host.querySelector<HTMLButtonElement>('[data-review]')
+  const moment = clip.moment
   const duration=clip.end-clip.start
   let sky:Seascape | undefined
   const tower=new Watchtower(sprites,clip.kit ?? {hull:0,lens:0,keeper:0})
   const nextPositions=new Map<number,number>()
   let cachedFrame=-1
-  let at=0, speed=1, playing=duration>0, raf=0, previous=0
+  const reviewStart = moment ? clamp((moment.opening ?? moment.time) - clip.start - 1.8,0,duration) : 0
+  let at=reviewStart, speed=moment ? .5 : 1, playing=duration>0, raf=0, previous=0
   seek.max=String(duration)
+  if (moment && review) {
+    const offset = moment.time - clip.start
+    review.setAttribute('aria-label', '重看交鋒，'+momentName(moment)+'位於 '+offset.toFixed(1)+' 秒')
+    const timeline = seek.closest('label')
+    if (timeline && duration > 0) {
+      timeline.classList.add('clip-timeline-marked')
+      timeline.style.setProperty('--moment-position', (offset / duration * 100) + '%')
+    }
+  }
   function draw() {
     const t = clip.start+at
     let index = 0
@@ -238,7 +310,8 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
     if (f.finish>=0 || f.burst>0 && !clip.zen) {
       c.fillStyle='#f6d898'; c.textAlign='center'; c.font='bold 16px system-ui'
       if(f.finish>=0) circle(f.fx,f.fy,32,'#efd597')
-      c.fillText(f.finish>=0 ? CAPTAINS[f.finish].name+' · 擊破' : '星潮爆發',CX,CY+87)
+      const breachBurst = moment?.kind === 'burst' && t >= moment.time && t - moment.time < .8
+      c.fillText(f.finish>=0 ? CAPTAINS[f.finish].name+' · 擊破' : breachBurst ? '破潮爆發' : '星潮爆發',CX,CY+87)
     }
     if (f.boss>=0) {
       const breach = Math.max(0, (f.breach ?? 0) - age)
@@ -270,8 +343,17 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
   function stop(){cancelAnimationFrame(raf);playing=false;previous=0;draw()}
   toggle.onclick=()=>{
     if(playing) {stop();return}
-    if(at>=duration) at=0
+    if(at>=duration) at=reviewStart
     playing=true; previous=0; raf=requestAnimationFrame(tick)
+  }
+  if (review) review.onclick=()=>{
+    stop()
+    at=reviewStart
+    speed=.5
+    rate.textContent='慢速 ×0.5'
+    playing=duration>0
+    draw()
+    if(playing) raf=requestAnimationFrame(tick)
   }
   rate.onclick=()=>{speed=speed===1 ? .5 : 1;rate.textContent=speed===1 ? '原速 ×1' : '慢速 ×0.5'}
   seek.oninput=()=>{at=Number(seek.value);stop()}

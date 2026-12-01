@@ -19,7 +19,7 @@ import { draftPreview } from './draft-preview'
 import { harborMarkup, stat, format, compactNumber } from './harbor'
 import { boardKey, enterRecord, names, stopwatch, voyageName, type Special } from './voyages'
 import { boardMarkup, dockArt, rules, specialDock, specialModes } from './voyage-dock'
-import { VoyageRecorder, playClip, storeClip, loadClip, type Clip } from './replay'
+import { VoyageRecorder, playClip, storeClip, loadClip, momentName, type VoyageClip } from './replay'
 import { bindConstellation, constellationMarkup } from './constellation'
 import { ARCHIVE_SIZE, archiveMarkup, bookMarkup, combatChips, damageChart, drawEngraving, type ArchiveTab, type BookTab } from './logbook'
 import { claim, renew, MEDALS, settleJournal, unlockMedals, type Medal, type Period } from './journal'
@@ -81,7 +81,8 @@ let previousWatch: WatchScore | undefined
 let watchFromDeck = false
 let opener: HTMLButtonElement | undefined
 let special: Special = 'rush', shownBoard = 'rush'
-let recorder:VoyageRecorder | undefined, lastClip:Clip | undefined, stopReplay:(()=>void) | undefined
+let recorder:VoyageRecorder | undefined, lastClip:VoyageClip | undefined, stopReplay:(()=>void) | undefined
+let clipTrigger = 'report-clip'
 let clipFromBoard = false, boardFromReport = false
 const root = $('#app')
 root.innerHTML = `<header class="topbar"><div class="top-inner"><div class="identity">${logo}<strong>TIDEWARDEN</strong><span class="identity-divider"></span><span class="terminal-title">守夜終端</span></div>
@@ -167,13 +168,22 @@ function boards(key=shownBoard) {
   shownBoard=key
   modal('boards','本機航海誌','航線排行榜',boardMarkup(key,save))
 }
-function replay(clip:Clip) {
-  modal('replay','航跡記錄 · '+(clip.end-clip.start).toFixed(1)+' 秒','精彩回放',
+function replay(voyage:VoyageClip, highlight = false) {
+  const clip = highlight && voyage.highlight ? voyage.highlight : voyage
+  const moment = clip.moment
+  const duration = (clip.end-clip.start).toFixed(1)
+  modal('replay','航跡記錄 · '+duration+' 秒',moment ? momentName(moment) : '精彩回放',
     `<div class="clip-stage"><canvas width="600" height="930" aria-label="光核、彈道與拖曳目標的航跡回放"></canvas></div>
     <div class="clip-dock"><p class="clip-stats"></p><label>回放進度 <output></output><input type="range" min="0" step="0.0167" aria-label="回放進度"></label>
-    <div><button class="secondary" data-action="back">返回${clipFromBoard?'紀錄':'戰報'}</button><button class="secondary" data-rate>原速 ×1</button><button class="primary" data-playback>暫停回放</button></div></div>`)
+    ${voyage.highlight ? `<div class="clip-moments">${moment ? '<button class="secondary" data-review>重看交鋒</button>' : ''}<button class="secondary" data-clip-switch>${moment ? '看返航前航跡' : '看關鍵交鋒'}</button></div>` : ''}
+    <div><button class="secondary" data-action="back">返回${clipFromBoard?'紀錄':'戰報'}</button><button class="secondary" data-rate>${moment ? '慢速 ×0.5' : '原速 ×1'}</button><button class="primary" data-playback>暫停回放</button></div></div>`)
   stopReplay=playClip(body,clip,sprites,save.colorAssist,save.quietLight || !save.intensity,save.quality==='low')
-  body.querySelector('.modal-head .micro')!.textContent=clip.title+' · 最後 '+(clip.end-clip.start).toFixed(1)+' 秒'
+  body.querySelector('.modal-head .micro')!.textContent=clip.title + (moment ? ' · 第 '+moment.wave+' 波' : ' · 最後 '+duration+' 秒')
+  const clipSwitch = body.querySelector<HTMLButtonElement>('[data-clip-switch]')
+  if (clipSwitch) clipSwitch.onclick=()=>{
+    replay(voyage,!moment)
+    body.querySelector<HTMLButtonElement>('[data-clip-switch]')?.focus({ preventScroll:true })
+  }
 }
 function crewPanel(id: number) {
   previewKeeper = id
@@ -332,7 +342,7 @@ function guide() {
   if (!game || game.canCounterCurrent) rows.splice(1, 0,
     ['aim', '接彈、留燈與反潮', '金箭頭標出外圈來彈，斷開的小箭頭提示另一側。箭頭加上藍色虛線圈，代表目前彈道經過仍會亮著的留燈，可以先照顧另一邊。攔到兩發後，虛線扇面預估第三攔的反潮方向，首領在扇內時會被圈起。'],
     ['aim', '折潮箭與餘潮', '外圈精準攔截多蓄 3%，並存一發折潮箭，最多兩發，各保留四秒。箭形變成虛線代表剩一秒。折潮箭在首領破綻內造成傷害可多爭取 0.45 秒，剩餘時間最多三秒。光核攔彈、三連攔及滿燈的溢出潮汐全額存為餘潮，上限 18%。爆發與回護會補回餘潮。'])
-  if (!game || game.canCounterCurrent) rows.splice(2, 0, ['bolt', '滿潮與首領斬殺線', '星域與無盡中，爆發會等到可傷敵、清彈或修復時才開放。滿潮時，首領血條的小三角標出爆發能擊破的耐久線。反潮打開破綻時，爆發額外削去首領最大耐久的 8%，小三角也會往右移。按鈕轉成金色時，即可用一次爆發收尾。'])
+  if (!game || game.canCounterCurrent) rows.splice(2, 0, ['bolt', '滿潮與首領斬殺線', '反潮打開破綻後，爆發按鈕會顯示還差多少潮汐。滿潮時，破潮爆發額外削去首領最大耐久的 8%。血條上的小三角標出可擊破的耐久線，按鈕轉金即可收尾。返航後可在戰報慢速重看關鍵交鋒。'])
   if (!game || game.canCounterCurrent) rows.push(
     ['flag', '留燈與移燈', '花 30% 蓄潮把燈放在光核位置。每波可放一盞，持續 5 秒，擋滿 3 發便回潮 12%。光核移到燈圈外後，可點「移燈續亮」免費搬動一次，保留攔彈容量並延長 1.5 秒，剩餘時間最多 5 秒。搬動前可在按鈕上查看預計秒數。'],
     ['bolt', '接力與超頻', '清空當前敵群且還有增援時，連擊最多暫停 1.25 秒，可先換邊迎敵。每累積 8 連擊，主光核射速提升 30%，持續 3 秒。精準攔彈可延長仍在計時的連擊 0.7 秒。'],
@@ -587,7 +597,8 @@ async function finish(retired = false) {
   const recordLine = ranked?.best ? '個人新紀錄' : ranked && ranked.place<=10 ? '本機第 '+ranked.place+' 名' : mode==='rush' && !won ? '連戰進度' : '本次航行'
   const ribbons = `<section class="voyage-result"><small>${recordLine}</small><strong>${scoreLine}</strong><div>
     ${clip ? '<button class="secondary" data-action="report-clip">'+icon('play',16)+'精彩回放</button>' : ''}
-    <button class="secondary" data-action="boards" data-key="${recordKey}">${icon('flag',16)}本機紀錄</button></div></section>`
+    <button class="secondary" data-action="boards" data-key="${recordKey}">${icon('flag',16)}本機紀錄</button></div>
+    ${clip?.highlight ? `<button class="secondary watch-moment" data-action="report-moment">${icon('play',16)}<span>第 ${clip.highlight.moment.wave} 波 · ${momentName(clip.highlight.moment)}</span></button>` : ''}</section>`
   const splits = voyage.splits.length ? '<details class="route-list"><summary>各席累計時間</summary><ol class="split-list">'+voyage.splits.map((t,i)=>'<li>'+CAPTAINS[ROTATION[i]].name+'<b>'+stopwatch(t)+'</b></li>').join('')+'</ol></details>' : ''
   const next = voyage.passage && won && sectorOpen(save.campaign, voyage.passage.sector + 1)
     ? SECTORS[voyage.passage.sector + 1] : undefined
@@ -669,7 +680,7 @@ function back() {
   if (page==='replay' && clipFromBoard) { boards(); return }
   if (page==='boards' && !boardFromReport) { specialPanel(); return }
   if (['share','boards','replay'].includes(page) && reportView) {
-    const trigger=page==='share' ? 'share-card' : page==='boards' ? 'boards' : 'report-clip'
+    const trigger=page==='share' ? 'share-card' : page==='boards' ? 'boards' : clipTrigger
     const view = reportView
     modal('result',view.eyebrow,view.title,view.html,false)
     const log = body.querySelector<HTMLDetailsElement>('.watch-log')
@@ -890,11 +901,13 @@ document.addEventListener('click', async (e) => {
       rememberReport()
       boards(btn.dataset.key)
       break
+    case 'report-moment':
     case 'report-clip':
       if (lastClip && reportView) {
         rememberReport()
         clipFromBoard=false
-        replay(lastClip)
+        clipTrigger=a
+        replay(lastClip,a==='report-moment')
       }
       break
     case 'latest-clip': {

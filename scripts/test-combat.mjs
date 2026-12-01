@@ -874,6 +874,42 @@ try {
     assert.equal(g.bossBreach, 0)
   })
 
+  check('關鍵交鋒保留出手前後並與環形取樣分離，破潮爆發優先', () => {
+    const g = run()
+    const boss = g.boss = g.spawn(Kind.Skate, 0, { x: CX + 180, y: CY })
+    boss.hp = boss.max = 1000
+    const recorder = new VoyageRecorder()
+    function recordUntil(end) {
+      for (let tick = Math.round(g.time * 60) + 1; tick <= end * 60; tick++) {
+        g.time = tick / 60
+        recorder.capture(g)
+      }
+    }
+    recorder.capture(g)
+    recordUntil(8)
+    for (let i = 0; i < 3; i++) g.intercept({ x: CX + 130, y: CY, vx: -120, vy: 0 })
+    recorder.capture(g)
+    recordUntil(9)
+    g.tide = 100
+    assert.equal(g.burst(), true)
+    recorder.capture(g)
+    recordUntil(13)
+    g.damage(boss, boss.hp + 1)
+    recorder.capture(g)
+    boss.x = CX - 180
+    recordUntil(32)
+    const clip = recorder.finish(g)
+    assert.equal(clip.start, 22)
+    assert.deepEqual(clip.highlight.moment, { kind: 'burst', time: 9, opening: 8, wave: 1 })
+    assert.equal(clip.highlight.start, 3)
+    assert.equal(clip.highlight.end, 12)
+    const action = clip.highlight.frames.find(frame => frame.time === 9)
+    assert.ok(action.burst > 0)
+    assert.ok(action.actors.includes(CX + 180))
+    assert.equal(g.watchEntries().at(-1).breaches, 1)
+    assert.equal(g.watchEntries().at(-1).breachBursts, 1)
+  })
+
   check('滿潮後普通攔截與三連攔續存餘潮，固定挑戰不受影響', () => {
     for (const mode of ['standard', 'daily']) {
       const g = new Game({ talents: {} }, sound, mode, 17)

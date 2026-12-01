@@ -77,6 +77,8 @@ export function watchReport(game: Game, previous?: WatchScore) {
         entry.relayRefund && '滿燈回潮 ＋'+Math.round(entry.relayRefund * 10) / 10+'%',
         entry.wardBlocks && '回護擋彈 '+entry.wardBlocks+' 發',
         entry.riposteHits > 0 && '折潮箭命中 '+entry.riposteHits+' 發',
+        entry.breaches > 0 && '反潮破綻 '+entry.breaches+' 次',
+        entry.breachBursts > 0 && '破潮爆發 '+entry.breachBursts+' 次',
         entry.oath && OATHS[entry.oath.id].name+'誓約 · '+oathOutcome(entry.oath, entry.wave, entry.cleared),
       ].filter(Boolean)
       const comparison = previous && splitText(entry, previous)

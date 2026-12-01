@@ -39,6 +39,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         firePrimary() { game.fireTime = 0 },
         riposteHits() { return game.riposteHits },
         charge() { game.tide = 100 },
+        chargeTo(tide) { game.tide = tide },
         nearRound() { game.fire(CX - 72, CY, Math.PI, 0, 4, true) },
         farRound() { game.fire(CX - 110, CY, 0, 220, 8, true) },
         lowBoss() { game.boss.hp = 180 },
@@ -520,7 +521,7 @@ def play_reserve(browser, url):
     context.close()
 
 
-def play_breach_retry(browser, url):
+def play_breach_retry(browser, url, screen=None):
     context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
                                   has_touch=True, is_mobile=True, service_workers='block')
     page = context.new_page()
@@ -549,11 +550,40 @@ def play_breach_retry(browser, url):
     page.mouse.up()
     assert page.evaluate('interceptionFixture.aim()') != angle
 
-    page.evaluate('interceptionFixture.setup(); interceptionFixture.armBurst()')
+    page.evaluate('interceptionFixture.setup(); interceptionFixture.armBurst(); interceptionFixture.chargeTo(96)')
+    expect(page.locator('#burst-tip')).to_have_text('破綻中 · 差 4%')
+    expect(page.locator('#burst')).to_be_disabled()
+    page.evaluate('interceptionFixture.charge()')
     expect(page.locator('#burst-tip')).to_have_text('破潮 · 可擊破')
     page.locator('#burst').tap()
     page.evaluate('interceptionFixture.defeat()')
     expect(page.locator('.next-watch')).to_contain_text('破綻 1 · 破潮爆發 1')
+    log = page.locator('.watch-log')
+    log.locator('summary').tap()
+    expect(log).to_contain_text('反潮破綻 1 次 · 破潮爆發 1 次')
+    page.locator('[data-action=report-moment]').tap()
+    expect(page.locator('#dialog-title')).to_have_text('破潮爆發')
+    review = page.locator('[data-review]')
+    box = review.bounding_box()
+    assert box['height'] >= 44 and box['y'] + box['height'] <= 844
+    if screen:
+        page.screenshot(path=str(screen))
+    page.locator('[data-rate]').tap()
+    expect(page.locator('[data-rate]')).to_have_text('原速 ×1')
+    review.tap()
+    expect(page.locator('[data-rate]')).to_have_text('慢速 ×0.5')
+    page.locator('[data-clip-switch]').tap()
+    expect(page.locator('#dialog-title')).to_have_text('精彩回放')
+    page.locator('.clip-dock [data-action=back]').tap()
+    expect(log).to_have_attribute('open', '')
+    reopened = context.new_page()
+    reopened.goto(url)
+    reopened.locator('.voyage-entry').tap()
+    reopened.locator('[data-action=boards]').tap()
+    reopened.locator('[data-action=latest-clip]').tap()
+    reopened.locator('[data-clip-switch]').tap()
+    expect(reopened.locator('#dialog-title')).to_have_text('破潮爆發')
+    reopened.close()
     retry = page.get_by_role('button', name='重挑同一來潮', exact=True)
     box = retry.bounding_box()
     assert box['height'] >= 44 and 0 <= box['y'] <= 844 - box['height']
@@ -581,8 +611,9 @@ if __name__ == '__main__':
                 for engine in engines:
                     browser = getattr(pw, engine).launch(**({'channel': 'chrome'} if engine == 'chromium' else {}))
                     try:
-                        play_breach_retry(browser, f'http://127.0.0.1:{server.server_port}/')
-                        print(engine, '390×844 breach finisher, report, same-tide retry and release steering passed', flush=True)
+                        screen = args.screens / f'highlight-{engine}.png' if args.screens else None
+                        play_breach_retry(browser, f'http://127.0.0.1:{server.server_port}/', screen)
+                        print(engine, '390×844 breach, highlight playback and persistence, report, retry and steering passed', flush=True)
                         play(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
                         print(engine, '390×844 touch interception, expiry, repair, burst and report passed', flush=True)
                         play_draft(browser, f'http://127.0.0.1:{server.server_port}/', args.screens, engine == 'chromium')
