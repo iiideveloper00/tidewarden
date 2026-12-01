@@ -31,6 +31,72 @@ try {
     console.log('✓', name)
   }
 
+  check('餘彈收尾：只等待有危險的來彈、精準攔截入帳、敵彈照常扣耐久', () => {
+    const g = run()
+    g.budget = 0
+    g.tideReserve = 16
+    g.cores[0].x = CX
+    g.cores[0].y = CY - 110
+    g.fire(CX + 185, CY, Math.PI, 110, 9, true)
+    g.fire(CX + 185, CY + 55, Math.PI, 150, 9, true)
+    g.fire(CX + 185, CY, Math.PI, 35, 9, true)
+    g.step(dt)
+    assert.equal(g.afterwaveThreat.count, 1)
+    assert.equal(g.phase, 'battle')
+    g.targetAngle = 0
+    g.targetRadius = 138
+    for (let i = 0; i < 120 && g.phase === 'battle'; i++) g.step(dt)
+    assert.equal(g.phase, 'upgrade')
+    assert.deepEqual(g.watchEntries()[0].afterwave, { blocks: 1, reserve: 2, pilot: false })
+    assert.equal(g.tideReserve, 18)
+    g.choose(g.offers[0].id)
+    assert.equal(g.settlingWave, false)
+
+    const hit = run()
+    hit.budget = 0
+    hit.targetAngle = 0
+    hit.targetRadius = 138
+    hit.fire(CX + 185, CY, Math.PI, 110, 9, true)
+    hit.fire(CX - 150, CY, 0, 135, 9, true)
+    for (let i = 0; i < 120 && hit.phase === 'battle'; i++) hit.step(dt)
+    assert.equal(hit.phase, 'upgrade')
+    assert(hit.watchEntries()[0].damage.shot > 0)
+    assert.equal(hit.watchEntries()[0].afterwave.blocks, 1)
+    assert.equal(hit.watchEntries()[0].afterwave.reserve, 0)
+
+    const fixed = new Game(g.save, sound, 'daily', 17)
+    fixed.budget = 0
+    fixed.fire(CX - 150, CY, 0, 135, 9, true)
+    fixed.step(dt)
+    assert.equal(fixed.phase, 'upgrade')
+  })
+
+  check('清場引航可完成兩盞燈、忽略時會限時收尾', () => {
+    const campaign = () => new Game(run().save, sound, { sector: 0, depth: 0 }, 17)
+    const g = campaign()
+    g.budget = 0
+    g.step(dt)
+    assert.equal(g.afterwavePilot, true)
+    assert(g.pilot.remaining <= 3.2)
+    for (const stage of ['waiting', 'meet', 'guide']) {
+      const target = g.pilot.target
+      g.targetAngle = Math.atan2(target.y - CY, target.x - CX)
+      g.targetRadius = Math.hypot(target.y - CY, target.x - CX)
+      for (let i = 0; i < 120 && g.pilot.stage === stage; i++) g.step(dt)
+    }
+    assert.equal(g.escorted, 1)
+    assert.equal(g.phase, 'upgrade')
+    assert.equal(g.watchEntries()[0].pilot, 'home')
+    assert.equal(g.watchEntries()[0].afterwave.pilot, true)
+
+    const idle = campaign()
+    idle.budget = 0
+    for (let i = 0; i < 220 && idle.phase === 'battle'; i++) idle.step(dt)
+    assert.equal(idle.phase, 'upgrade')
+    assert.equal(idle.watchEntries()[0].pilot, 'missed')
+    assert(idle.waveTime < 3.3)
+  })
+
   check('緊急回護門檻、每波一次、餘潮保留及塔損來源', () => {
     const g = run()
     g.shield = 1

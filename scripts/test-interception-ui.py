@@ -1,6 +1,8 @@
 """Exercise battle readouts, tide actions and draft return with real touch input."""
 import argparse
 import json
+import math
+import re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,6 +32,18 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.hurt(60)
         },
         shoot() { game.fire(CX + 210, CY, Math.PI, 122, 4, true) },
+        afterwave() {
+          game.budget = 0
+          game.enemies.clear()
+          game.bullets.clear()
+          game.tide = 45
+          game.fire(CX + 188, CY, Math.PI, 105, 8, true)
+        },
+        calmField() {
+          game.budget = 0
+          game.enemies.clear()
+          game.bullets.clear()
+        },
         shootWest() { game.fire(CX - 154, CY, 0, 180, 4, true) },
         flank() { game.fire(CX - 228, CY, 0, 100, 4, true) },
         clearFlank() { for (const p of game.bullets.items) if (p.enemy && p.vx === 100) p.alive = false },
@@ -485,6 +499,59 @@ def play_relay(browser, url, relative, screens):
     context.close()
 
 
+def play_afterwave(browser, url, screen=None):
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                  has_touch=True, is_mobile=True)
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    profile = {'runs': 1, 'typeSize': 'larger', 'control': 'direct', 'hand': 'left'}
+    page.add_init_script(f'localStorage.setItem({json.dumps(KEY)}, {json.dumps(json.dumps(profile))})')
+    page.goto(url)
+    page.locator('[data-action=start]').first.tap()
+    steer = make_helm(page)
+    steer(0, -100)
+    page.wait_for_timeout(320)
+    page.evaluate('interceptionFixture.afterwave()')
+    notice = page.locator('#field-remaining')
+    expect(notice).to_have_text('餘彈 1 · 東方', timeout=900)
+    expect(notice).to_be_in_viewport(ratio=1)
+    steer(145, 0)
+    expect(page.locator('dialog')).to_have_attribute('data-page', 'upgrade')
+    debrief = page.locator('.draft-debrief')
+    debrief.locator('summary').tap()
+    recap = debrief.locator('.draft-afterwave')
+    expect(recap).to_have_text('收尾攔彈 1 發 · 收尾餘潮 ＋4%')
+    expect(recap).to_have_css('margin-left', '12px')
+    if screen:
+        page.locator('#toast.shown').wait_for(state='hidden')
+        page.screenshot(path=str(screen), animations='disabled')
+    page.locator('[data-action=draft-retire]').tap()
+    page.locator('dialog [data-action=retire]').tap()
+    log = page.locator('.watch-log')
+    log.locator('summary').tap()
+    expect(log).to_contain_text('收尾餘潮 ＋4%')
+
+    page.locator('[data-action=home]').tap()
+    page.locator('[data-action=map]').first.tap()
+    page.locator('[data-action=sector][data-id="0"]').tap()
+    page.locator('[data-action=campaign-start]').tap()
+    page.evaluate('interceptionFixture.calmField()')
+    expect(notice).to_have_text('清場 · 燈船靠港中', timeout=900)
+    signal = page.locator('#pilot-signal')
+    bearings = ['東', '東南', '南', '西南', '西', '西北', '北', '東北']
+    for stage, radius in [('meet', 118), ('guide', 88)]:
+        expect(signal).to_have_attribute('data-stage', stage, timeout=1400)
+        bearing = re.search(r'([東南西北]+)方', signal.inner_text())[1]
+        angle = bearings.index(bearing) * math.pi / 4
+        steer(radius * math.cos(angle), radius * math.sin(angle))
+    expect(page.locator('dialog')).to_have_attribute('data-page', 'upgrade')
+    debrief.locator('summary').tap()
+    expect(debrief).to_contain_text('清場後護送入港')
+    assert not errors, errors
+    context.close()
+
+
 def play_reserve(browser, url):
     context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
                                   has_touch=True, is_mobile=True)
@@ -654,6 +721,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--engine', choices=['chromium', 'webkit', 'both'], default='both')
     parser.add_argument('--screens', type=Path)
+    parser.add_argument('--afterwave-only', action='store_true')
     args = parser.parse_args()
     if args.screens:
         args.screens.mkdir(parents=True, exist_ok=True)
@@ -667,6 +735,11 @@ if __name__ == '__main__':
                     browser = getattr(pw, engine).launch(**({'channel': 'chrome'} if engine == 'chromium' else {}))
                     try:
                         screen = args.screens / f'highlight-{engine}.png' if args.screens else None
+                        play_afterwave(browser, f'http://127.0.0.1:{server.server_port}/',
+                                       args.screens / f'afterwave-{engine}.png' if args.screens else None)
+                        print(engine, '390×844 afterwave warning, touch precision, reserve report and pilot arrival passed', flush=True)
+                        if args.afterwave_only:
+                            continue
                         play_breach_retry(browser, f'http://127.0.0.1:{server.server_port}/', screen)
                         print(engine, '390×844 breach, highlight playback and persistence, report, retry and steering passed', flush=True)
                         play(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)

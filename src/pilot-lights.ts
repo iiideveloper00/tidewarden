@@ -38,6 +38,11 @@ export class PilotLights implements PilotView {
     this.second = light((first + turn + 8) % 8, 88)
   }
   get target() { return this.stage === 'meet' ? this.first : this.second }
+  get underway() { return this.stage === 'waiting' || this.stage === 'meet' || this.stage === 'guide' }
+  limitApproach(seconds: number) {
+    if (this.stage === 'waiting') this.wait = 0
+    this.remaining = Math.min(this.remaining, seconds)
+  }
   step(dt: number, core: Point) {
     if (this.stage === 'waiting') {
       this.wait -= dt

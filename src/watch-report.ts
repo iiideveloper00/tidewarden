@@ -23,6 +23,17 @@ export function hullDamageText(damage: HullDamage) {
     .join(' · ')
 }
 
+export function afterwaveText(entry?: WatchEntry) {
+  const tail = entry?.afterwave
+  if (!tail) return ''
+  return [
+    tail.blocks && '收尾攔彈 '+tail.blocks+' 發',
+    tail.reserve > 0 && '收尾餘潮 ＋'+Math.round(tail.reserve * 10) / 10+'%',
+    tail.pilot && (entry.pilot === 'home' ? '清場後護送入港'
+      : entry.pilot === 'missed' ? '燈船靠港逾時' : '燈船仍在航道'),
+  ].filter(Boolean).join(' · ')
+}
+
 export function nextWatchFocus(game: Game, won: boolean, retired: boolean) {
   if (!game.canCounterCurrent || retired || (!game.hullLoss && !game.blocks && !game.bosses && game.wave < 2)) return ''
   const breach = game.bossBreaches
@@ -83,8 +94,9 @@ export function watchReport(game: Game, previous?: WatchScore) {
       const opening = entry.opening && (entry.opening.order === 'rush' ? '突擊 '+entry.opening.value+' 輪'
         : '潮幕擋下 '+Math.ceil(entry.opening.value)+' 點')
       const highlights = [
+        afterwaveText(entry),
         entry.order && (entry.order === 'crossfire' ? '裂潮' : '急潮') + (entry.dust ? ' ＋'+entry.dust+' 星塵' : ''),
-        haul, pilot, opening, entry.relayCatches !== undefined && '留燈攔 '+entry.relayCatches+' 發',
+        haul, !entry.afterwave?.pilot && pilot, opening, entry.relayCatches !== undefined && '留燈攔 '+entry.relayCatches+' 發',
         entry.relayRefund && '滿燈回潮 ＋'+Math.round(entry.relayRefund * 10) / 10+'%',
         entry.wardBlocks && '回護擋彈 '+entry.wardBlocks+' 發',
         entry.emergencyRepair && '已用緊急回護',

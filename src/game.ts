@@ -14,7 +14,7 @@ import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
 import { BREACH_MULTIPLIER, BREACH_RIPOSTE_EXTENSION, BREACH_WINDOW, COUNTER_FLASH, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS, inCounterArc, type CounterArc } from './interception'
-import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, TIDE_RESERVE_MAX, isPrecisionIntercept } from './interception'
+import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, TIDE_RESERVE_MAX, hullArrival, isPrecisionIntercept } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
 import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, RELAY_REFUND, RELAY_SHIFT_EXTENSION, type RelayLight } from './relay'
@@ -26,6 +26,9 @@ export const HULL_CAUSES = { shot: '敵彈', impact: '撞塔', fuse: '自爆', d
 type HullCause = keyof typeof HULL_CAUSES
 export type HullDamage = Partial<Record<HullCause, number>>
 const EMERGENCY_TIDE_COST = 80
+const AFTERWAVE_SECONDS = 1.8
+const PILOT_APPROACH_SECONDS = 3.2
+export const AFTERWAVE_RESERVE = 4
 export type { Enemy } from './enemy-behavior'
 function shot() {
   return {
@@ -86,6 +89,7 @@ export interface WatchEntry {
   loss: number
   damage: HullDamage
   emergencyRepair?: boolean
+  afterwave?: { blocks: number; reserve: number; pilot: boolean }
   blocks: number
   precision: number
   riposteHits: number
@@ -353,11 +357,55 @@ export class Game {
       (this.hullLoss > 0 || this.wave === this.oath.end && this.oath.progress === 0)
   }
   private waveCard?: string
+  private afterwave?: {
+    rounds: ReturnType<typeof shot>[]
+    incoming: number
+    until: number
+    startBlocks: number
+    precision: boolean
+    startLoss: number
+    pilot: boolean
+    reserve: number
+  }
+  get settlingWave() { return !!this.afterwave }
+  get afterwaveThreat() {
+    const tail = this.afterwave
+    if (!tail || this.phase !== 'battle' || this.waveTime >= tail.until) return
+    let first, count = 0, time = Infinity
+    for (const round of tail.rounds) {
+      if (!round.alive) continue
+      count++
+      const arrival = hullArrival(round, this.slow)
+      if (!first || arrival < time) {
+        first = round
+        time = arrival
+      }
+    }
+    if (first) return { first, count }
+  }
+  get afterwavePilot() { return !!this.afterwave?.pilot && !!this.pilot?.underway }
+  private beginAfterwave() {
+    const grace = AFTERWAVE_SECONDS
+    const rounds: ReturnType<typeof shot>[] = []
+    for (const round of this.bullets.items) {
+      if (!round.alive || !round.enemy) continue
+      if (hullArrival(round, this.slow) <= grace - 0.12) rounds.push(round)
+      else round.alive = false
+    }
+    const pilot = !!this.pilot?.underway
+    this.afterwave = { rounds, incoming: rounds.length, until: this.waveTime + grace, startBlocks: this.waveBlocks,
+      precision: false, startLoss: this.hullLoss, pilot, reserve: 0 }
+    if (pilot) this.pilot!.limitApproach(PILOT_APPROACH_SECONDS)
+  }
   private readonly watchLog: WatchEntry[] = []
   private watchEntry(cleared: boolean): WatchEntry {
+    const tail = this.afterwave
     return {
       wave: this.wave, seconds: this.waveTime, kills: this.waveKills, loss: this.hullLoss,
       damage: { ...this.hullDamage }, emergencyRepair: this.emergencyRepairUsed || undefined,
+      afterwave: tail && (tail.incoming || tail.pilot) ? {
+        blocks: this.waveBlocks - tail.startBlocks, reserve: tail.reserve, pilot: tail.pilot,
+      } : undefined,
       blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
       riposteHits: this.riposteHits,
       breaches: this.bossBreaches - this.waveStartBreaches,
@@ -623,6 +671,7 @@ export class Game {
       ? new PilotLights(this.seed, this.passage.sector, this.wave) : undefined
     this.burstMusic = 0
     this.waveTime = 0
+    this.afterwave = undefined
     this.phase = 'battle'
     this.spawned = 0
     this.roamingEntryAngle = undefined
@@ -1358,13 +1407,15 @@ export class Game {
     this.notify(CX, CY - 40, (emergency ? '緊急回護' : '回護') + ' ＋' + Math.round(amount), CYAN)
     return true
   }
-  private intercept(p: Point & { vx: number; vy: number }) {
+  private intercept(p: ReturnType<typeof shot>) {
     this.blocks++
     this.audio.play('block', p.x)
     this.emit(p.x, p.y, 6, GOLD)
     const base = this.keeper?.trait === 'conductor' ? 6.5 : 1.5
     this.earnDefenseTide(base)
     const precision = this.canCounterCurrent && isPrecisionIntercept(p)
+    if (precision && this.afterwave?.rounds.includes(p) && this.waveTime < this.afterwave.until)
+      this.afterwave.precision = true
     if (precision && this.comboTime > 0)
       this.comboTime = Math.min(this.comboWindow, this.comboTime + PRECISION_COMBO_TIME)
     this.interceptCount++
@@ -1613,6 +1664,9 @@ export class Game {
     return !!this.atDestination && this.budget === 0 && !this.enemies.items.some(e => e.alive)
   }
   private waveEnd() {
+    const tail = this.afterwave
+    if (tail?.precision && this.hullLoss === tail.startLoss)
+      tail.reserve = this.bankTide(AFTERWAVE_RESERVE)
     if (this.oath) {
       const progress = this.oathProgress + Number(this.oath.id === 'guard' && this.hullLoss === 0)
       this.oath.progress = progress
@@ -1972,6 +2026,9 @@ export class Game {
     }
     const blockRadiusSq = (13 + this.lv('blade') * 2) ** 2
     const gravity = !!this.weather?.active('gravity')
+    if (this.afterwave && this.waveTime >= this.afterwave.until) {
+      for (const round of this.afterwave.rounds) round.alive = false
+    }
     for (const p of this.bullets.items)
       if (p.alive && this.phase === 'battle') this.shotStep(p, dt, blockRadiusSq, gravity)
     if (this.phase !== 'battle') return
@@ -2008,6 +2065,11 @@ export class Game {
       if (r.life <= 0) r.alive = false
     }
     this.enemies.sweep()
+    if (this.afterwave) {
+      const rounds = this.afterwave.rounds
+      for (let i = rounds.length - 1; i >= 0; i--)
+        if (!rounds[i].alive) rounds.splice(i, 1)
+    }
     this.bullets.sweep()
     this.sparks.sweep()
     this.labels.sweep()
@@ -2015,7 +2077,13 @@ export class Game {
     this.rings.sweep()
     this.shards.sweep()
     if (this.phase !== 'battle') return
-    if (this.budget === 0 && !this.enemies.items.length && this.cinema === 0 && this.stop === 0 && this.salvage?.stage !== 'working') this.waveEnd()
-    else this.updateScore(closeEnemies)
+    if (this.budget === 0 && !this.enemies.items.length && this.cinema === 0 && this.stop === 0 && this.salvage?.stage !== 'working') {
+      if (this.canCounterCurrent && !this.atDestination && !this.afterwave) this.beginAfterwave()
+      if (!this.afterwaveThreat && !this.afterwavePilot) {
+        this.waveEnd()
+        return
+      }
+    }
+    this.updateScore(closeEnemies)
   }
 }

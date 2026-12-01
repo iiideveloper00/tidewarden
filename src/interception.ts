@@ -112,6 +112,20 @@ export function roundTravelTime(duration: number, slow: number) {
   return duration + Math.min(duration / HOSTILE_SLOW_RATE, slow) * (1 - HOSTILE_SLOW_RATE)
 }
 
+export function hullArrival(round: LiveRound, slow: number) {
+  const x = round.x - CX, y = round.y - CY
+  const outside = x * x + y * y - 19 ** 2
+  if (outside <= 0) return 0
+  const approach = -(x * round.vx + y * round.vy)
+  if (approach <= 0) return Infinity
+  const speed = round.vx ** 2 + round.vy ** 2
+  const cross = x * round.vy - y * round.vx
+  const discriminant = 19 ** 2 * speed - cross ** 2
+  if (discriminant <= 0) return Infinity
+  const entry = outside / (approach + Math.sqrt(discriminant))
+  return entry < round.life ? roundTravelTime(entry, Math.max(0, slow)) : Infinity
+}
+
 // Test whether a straight course reaches the lamp before the hull, expiry or
 // projectile timeout. The lamp advances in real time while bullets can slow.
 export function relayArrival(p: LiveRound, relay: { x: number; y: number; remaining: number },

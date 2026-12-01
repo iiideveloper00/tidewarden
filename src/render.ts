@@ -673,6 +673,26 @@ export class Renderer {
       c.lineWidth = 2
       c.stroke(arrows)
     }
+    const tail = !this.practice && !crossing ? g.afterwaveThreat : undefined
+    if (tail) {
+      const p = tail.first
+      const angle = Math.atan2(p.y - CY, p.x - CX)
+      c.save()
+      c.globalCompositeOperation = 'source-over'
+      c.translate(p.x, p.y)
+      c.rotate(angle)
+      c.beginPath()
+      c.moveTo(12, -8)
+      c.lineTo(5, 0)
+      c.lineTo(12, 8)
+      c.strokeStyle = '#0b1722'
+      c.lineWidth = 5
+      c.stroke()
+      c.strokeStyle = '#ffdca3'
+      c.lineWidth = 2
+      c.stroke()
+      c.restore()
+    }
     if (crossing) {
       const x = crossing.x + crossing.vx * crossingTime
       const y = crossing.y + crossing.vy * crossingTime

@@ -105,7 +105,11 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     }
     const tail = $('#field-remaining')
     const incoming = g.reinforcementAngle
-    const label = remaining > 0 ? '殘敵 ' + remaining + bearing
+    const threat = g.afterwaveThreat
+    const label = threat ? '餘彈 ' + threat.count + ' · ' +
+        bearingAt(Math.atan2(threat.first.y - CY, threat.first.x - CX)) + '方'
+      : g.afterwavePilot ? '清場 · 燈船靠港中'
+      : remaining > 0 ? '殘敵 ' + remaining + bearing
       : g.canCounterCurrent && g.budget > 0
         ? '增援 ' + g.budget + (incoming === undefined ? '' : ' · ' + bearingAt(incoming) + '方 · ' + (Math.max(1, Math.ceil(g.spawnTime * 10)) / 10).toFixed(1) + ' 秒')
         : ''
@@ -113,6 +117,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
       tail.textContent = label
       tail.hidden = !label
     }
+    tail.classList.toggle('afterwave-threat', !!threat)
+    tail.classList.toggle('afterwave-pilot', !threat && g.afterwavePilot)
     const opening = document.getElementById('field-opening')
     if (opening) {
       const label = g.phase !== 'battle' ? '' : g.openingTime > 0 ? '突擊 · '+Math.ceil(g.openingTime)+' 秒'
@@ -172,6 +178,9 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   const precision = g.time < g.precisionUntil
   const riposte = Math.ceil(g.firstRiposteTime)
   const riposteCount = g.riposteCount
+  const pilotClock = g.pilot && (g.afterwavePilot
+    ? (Math.ceil(g.pilot.remaining * 10) / 10).toFixed(1)
+    : String(Math.ceil(g.pilot.remaining)))
   const key = [
     burstTip, burstReady, bossFinish, repairTip, repairCost, g.criticalHull, g.canRepairTide, wardClock, rejoining, precision, riposte, riposteCount, g.tideReserve,
     g.wave,
@@ -194,7 +203,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     g.weather?.stage,
     g.mode==='rush' ? Math.floor(g.time*10) : '',
     g.sea?.count,
-    g.pilot?.stage, g.pilot && Math.ceil(g.pilot.remaining), g.pilot?.farewell === 1,
+    g.pilot?.stage, pilotClock, g.pilot?.farewell === 1,
     g.hullLoss, g.oathProgress, g.wavePrecisionBlocks, g.salvage?.stage, g.salvage?.bearing, g.salvage?.close,
     g.salvage && Math.ceil(g.salvage.remaining), g.salvage && Math.floor(g.salvage.progress * 10),
     g.dailyKey && [g.waves, g.bestClean, g.bestCombo, g.blocks, g.bursts, paidOrders].join(','),
@@ -233,7 +242,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
       const label = signal.querySelector('span')!
       if (label.textContent !== text) label.textContent = text
       signal.dataset.stage = p.stage
-      signal.querySelector('b')!.textContent = p.stage === 'meet' || p.stage === 'guide' ? Math.ceil(p.remaining) + ' 秒' : ''
+      signal.querySelector('b')!.textContent = p.stage === 'meet' || p.stage === 'guide' ? pilotClock + ' 秒' : ''
     }
   }
   $('#hud-hp').textContent = g.sea ? '長明' : Math.ceil(g.hp) + ' / ' + g.maxHp

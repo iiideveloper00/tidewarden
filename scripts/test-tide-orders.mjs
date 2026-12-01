@@ -17,7 +17,7 @@ try {
   const clear = g => {
     g.budget = 0
     g.enemies.clear()
-    g.step(1/60)
+    for (let i = 0; i < 240 && g.phase === 'battle'; i++) g.step(1/60)
     assert.equal(g.phase, 'upgrade')
   }
   const ledger = readRecords({bestWatch:6,finds:{net:2}}).dailyOrders

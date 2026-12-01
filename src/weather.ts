@@ -38,7 +38,7 @@ export class Weather {
     if (nextStage === 'warning' && this.stage !== nextStage) g.audio.play('weather')
     this.stage = nextStage
     const activeTime = phase - this.calm - 2
-    if (this.stage !== 'active' || this.sector.climate !== 'meteor') return
+    if (this.stage !== 'active' || this.sector.climate !== 'meteor' || g.settlingWave) return
     if (this.fired < 3 && activeTime >= this.fired * 1.05) {
       this.fired++
       g.fire(this.x, this.y, this.angle + Math.PI, 104, 5, true)
