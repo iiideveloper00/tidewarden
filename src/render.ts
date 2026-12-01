@@ -12,7 +12,9 @@ import { Bloom } from './bloom'
 import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
-import { COUNTER_FLASH, COUNTER_HALF_ANGLE, interceptTime } from './interception'
+import { BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, interceptTime } from './interception'
+
+const BREACH_GOLD = '#ffdc8a'
 
 function glowSprite(r: number, g: number, b: number) {
   const canvas = document.createElement('canvas')
@@ -487,6 +489,7 @@ export class Renderer {
     }
     // The entire fleet uses the same pixel atlas. Switch its sampler once per batch.
     c.imageSmoothingEnabled = false
+    const breach = g.bossBreach
     for (const e of g.enemies.items) {
       if (!e.alive) continue
       const boss = e.boss >= 0
@@ -511,6 +514,17 @@ export class Renderer {
         -1, 0, creaturePose(e.age, e.id), hitExposure(e.flash, strength),
       )
       c.globalAlpha = 1
+      if (breach && e === g.boss && !e.submerged && !e.hidden) {
+        const radius = e.r + 11
+        c.strokeStyle = BREACH_GOLD
+        c.lineWidth = 2
+        c.beginPath()
+        for (const angle of [Math.PI / 4, Math.PI * 5 / 4]) {
+          c.moveTo(e.x + Math.cos(angle - 0.42) * radius, e.y + Math.sin(angle - 0.42) * radius)
+          c.arc(e.x, e.y, radius, angle - 0.42, angle + 0.42)
+        }
+        c.stroke()
+      }
       if (this.practice && g.wave === 1) {
         this.circle(e.x, e.y, 18, '#ffd794', 1.4)
         c.font = '600 ' + 14 * typeScale + 'px system-ui'
@@ -755,13 +769,17 @@ export class Renderer {
       const info = CAPTAINS[b.boss]
       c.fillStyle = info.color
       c.font = 'bold ' + 13 * typeScale + 'px system-ui'
-      c.fillText(info.name + '　·　' + info.stages[b.stage - 1], CX, 29)
+      c.fillText(info.name + '　·　' + (breach ? '破綻 ＋25%' : info.stages[b.stage - 1]), CX, 29)
       c.fillStyle = '#513449'
       c.fillRect(83, 34, 234, 3)
       c.fillStyle = info.color
       c.fillRect(83, 34, (234 * b.hp) / b.max, 3)
       c.fillStyle = '#131d29'
       for (const f of [0.33, 0.66]) c.fillRect(83 + 234 * f, 33, 2, 5)
+      if (breach) {
+        c.fillStyle = BREACH_GOLD
+        c.fillRect(83, 40, 234 * breach / BREACH_WINDOW, 2)
+      }
     }
     if (!this.practice && g.banner > 0 && g.cinema === 0 && (g.wave % 5 !== 0 || g.boss?.alive)) {
       c.globalAlpha = Math.min(1, g.banner * 2)

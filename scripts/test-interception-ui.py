@@ -22,8 +22,9 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
       window.interceptionFixture = {
         setup() {
           game.spawnTime = game.fireTime = 120
-          const target = game.spawn(0, -1, {x: CX + 190, y: CY})
+          const target = game.boss = game.spawn(0, 0, {x: CX + 190, y: CY})
           target.speed = 0
+          target.attack = 120
           target.hp = target.max = 1000
           game.tide = 83.5
           game.hurt(60)
@@ -31,6 +32,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         shoot() { game.fire(CX + 210, CY, Math.PI, 122, 4, true) },
         charge() { game.tide = 100 },
         reflected() { return game.weapons.counter?.damage },
+        breach() { return game.bossBreach },
         breakShield() {
           game.levels.shield = game.shield = 1
           game.hurt(10)
@@ -40,6 +42,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         stragglers() {
           game.budget = 0
           game.enemies.clear()
+          game.combo = game.comboTime = 0
           for (let i = 0; i < 3; i++) game.spawn(0, -1, {x: CX - 160 + i * 10, y: CY + 240})
           for (const enemy of game.enemies.items.slice(0, 2)) game.damage(enemy, enemy.max)
         },
@@ -75,6 +78,13 @@ def play(browser, url, relative, screens):
     page.add_init_script(f'if (!localStorage.getItem({key})) localStorage.setItem({key}, {json.dumps(json.dumps(profile))})')
     page.goto(url)
     expect(page.locator('html')).to_have_attribute('data-type-size', 'larger')
+    page.locator('[data-action=settings]').first.tap()
+    toggle = page.locator('[data-setting=doubleTap]')
+    expect(toggle).to_be_checked()
+    page.get_by_text('雙點戰場施放技能', exact=True).tap()
+    expect(toggle).not_to_be_checked()
+    page.wait_for_function('k => JSON.parse(localStorage.getItem(k)).doubleTap === false', arg=KEY)
+    page.reload()
     page.locator('[data-action=start]').first.tap()
     page.evaluate('interceptionFixture.setup()')
     repair, burst = page.locator('#repair-tide'), page.locator('#burst')
@@ -108,6 +118,13 @@ def play(browser, url, relative, screens):
         page.evaluate('interceptionFixture.shoot()')
         expect(count).to_have_text(progress)
     assert page.evaluate('interceptionFixture.reflected()') == 22
+    expect(clock).to_contain_text('追擊破綻')
+    page.locator('[data-action=pause]').tap()
+    breach = page.evaluate('interceptionFixture.breach()')
+    assert breach > 0
+    page.wait_for_timeout(400)
+    assert page.evaluate('interceptionFixture.breach()') == breach
+    page.locator('[data-action=resume]').tap()
     expect(repair).to_be_enabled()
     expect(burst).to_be_enabled()
     if screens and relative:
@@ -117,6 +134,11 @@ def play(browser, url, relative, screens):
     expect(burst).to_be_disabled()
     expect(repair).to_be_disabled()
     page.evaluate('interceptionFixture.charge()')
+    expect(burst).to_be_enabled()
+    arena = page.locator('#arena').bounding_box()
+    point = (arena['x'] + 180, arena['y'] + arena['height'] * .7)
+    page.touchscreen.tap(*point)
+    page.touchscreen.tap(*point)
     expect(burst).to_be_enabled()
     burst.tap()
     expect(burst).to_be_disabled()
@@ -131,6 +153,20 @@ def play(browser, url, relative, screens):
     expect(page.locator('.last-report')).to_contain_text('三連攔 1')
     expect(page.locator('.last-report')).to_contain_text('回護 1')
     expect(page.locator('.last-report')).to_contain_text('攔彈反潮')
+    page.locator('[data-action=back]').last.tap()
+    page.locator('[data-action=settings]').first.tap()
+    expect(toggle).not_to_be_checked()
+    page.get_by_text('雙點戰場施放技能', exact=True).tap()
+    expect(toggle).to_be_checked()
+    page.wait_for_function('k => JSON.parse(localStorage.getItem(k)).doubleTap === true', arg=KEY)
+    page.reload()
+    page.locator('[data-action=start]').first.tap()
+    page.evaluate('interceptionFixture.charge()')
+    expect(burst).to_be_enabled()
+    page.touchscreen.tap(*point)
+    page.touchscreen.tap(*point)
+    expect(burst).to_be_disabled()
+    assert page.evaluate('interceptionFixture.counters()')[3] == 1
     assert not errors, errors
     context.close()
 

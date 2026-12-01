@@ -235,7 +235,7 @@ function modal(name: string, eyebrow: string, title: string, content: string, cl
   dialog.scrollTop = previous === name ? scrollBefore : 0
   if (!save.quietLight && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const entering = previous !== name ? body : body.querySelector('.book-scroll,.folio,.crew-art,.core-preview')
-    const transition = name==='replay' ? [{opacity:.65},{opacity:1}] :
+    const transition = name === 'replay' || name === 'upgrade' ? [{opacity:.65},{opacity:1}] :
       [{opacity:.65,transform:'translateY(8px)'},{opacity:1,transform:'none'}]
     entering?.animate(transition, { duration:180, easing:'ease-out' })
   }
@@ -285,7 +285,7 @@ function guide() {
       controlTips[save.control] + '可在設定切換操作方式與慣用手。',
     ],
     ['aim', '沿金箭頭攔彈', '金箭頭標出來彈的攔截點。攔下一發後有 4 秒續攔，每湊滿 3 發額外蓄 12% 潮汐。星域與無盡的第三攔還會朝來彈方向打出扇形反潮。'],
-    ['bolt', '滿潮如何出手', '雙擊戰場或按「星潮爆發」即可清場、削減首領耐久。塔身受損時也可按「回護」，消耗滿潮修復最多 22 點耐久，掃掉塔身附近的敵彈。'],
+    ['bolt', '滿潮如何出手', '按「星潮爆發」即可清場、削減首領耐久，也可在設定開啟戰場雙點。塔身受損時可按「回護」，消耗滿潮修復最多 22 點耐久，掃掉塔身附近的敵彈。'],
     [
       'layers',
       '每波選擇升級',
@@ -374,7 +374,7 @@ function upgrades(reforged = false) {
   const g = game
   const trackedPart = g.trackedPart
   const duty = g.dailyKey ? orderSignal(g, save.records.dailyOrders[g.dailyKey] ?? 0) : undefined
-  const draftNote = g.trial?.beam ? '本週僅提供光束升級。' : g.takeSignal ? '選一張卡，前往打撈。' : ''
+  const draftNote = g.trial?.beam ? '本週僅提供光束升級。' : ''
   const time=g.splits.at(-1), best=save.records.boards.rush?.[0]?.splits?.[g.wave-1]
   const split=time===undefined ? '' : '<div class="personal-line"><span>'+CAPTAINS[ROTATION[g.wave-1]].name+' 已擊破</span><b>'+stopwatch(time)+'</b></div>'+
     (best===undefined ? '' : '<p class="mode-note">'+(time===best?'與個人最佳航次同速。':'比個人最佳航次'+(time<best?'快 ':'慢 ')+stopwatch(Math.abs(time-best))+'。')+'</p>')
@@ -393,6 +393,10 @@ function upgrades(reforged = false) {
     </span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>${forgeDock(g)}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div></div>`,
     false,
   )
+  const shop = body.querySelector<HTMLDetailsElement>('.supply-shop')
+  shop?.addEventListener('toggle', () => {
+    if (shop.open) shop.scrollIntoView({ block: 'nearest' })
+  })
 }
 function confirmDraftReturn() {
   if (page !== 'upgrade' || game?.phase !== 'upgrade') return
@@ -695,7 +699,7 @@ function launch(m: Voyage) {
   if(game.sea) {
     $('.burst-text strong').textContent='呼喚漂燈'
     $('.burst-icon').innerHTML=icon('sun',22)
-    $('#arena').setAttribute('aria-label','靜海。拖曳光核拾燈，雙擊呼喚附近漂燈。')
+    $('#arena').setAttribute('aria-label','靜海。拖曳光核拾燈，按底部按鈕呼喚漂燈。')
   }
   wireArena()
   $('#loadout').innerHTML = loadoutMarkup(game)
@@ -979,7 +983,7 @@ document.addEventListener('click', async (e) => {
         game.takeSignal = !game.takeSignal
         btn.setAttribute('aria-pressed', String(game.takeSignal))
         btn.querySelector('b')!.textContent = game.takeSignal ? '已接單 ✓' : '接單'
-        $('.draft-heading p').textContent = game.takeSignal ? '選一張卡，前往打撈。' : '為下一波裝配一項強化。'
+        $('#draft-signal-note').textContent = game.takeSignal ? '已接單 · 選卡出發' : '打撈可自由接單'
       }
       break
     case 'resupply':

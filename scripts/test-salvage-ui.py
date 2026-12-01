@@ -99,17 +99,24 @@ def run(browser, url, engine, screens):
             assert box['height'] >= 44 and box['y'] >= 422 and box['y'] + box['height'] <= 844
             order.tap()
             expect(order).to_have_attribute('aria-pressed','true')
+            note = page.locator('#draft-signal-note')
+            expect(note).to_have_text('已接單 · 選卡出發')
+            order.tap()
+            expect(note).to_have_text('打撈可自由接單')
+            order.tap()
+            expect(note).to_have_text('已接單 · 選卡出發')
         if wave == 1:
             capture('order')
             ids = choices.evaluate_all('xs=>xs.map(x=>x.dataset.id)')
             page.locator('.supply-shop summary').tap()
             family = page.locator('[data-action="resupply"][data-id="field"]')
-            family.scroll_into_view_if_needed()
+            expect(family).to_be_in_viewport(ratio=1)
             box = family.bounding_box()
             assert box['height'] >= 44 and box['y'] + box['height'] <= (810 if engine == 'chromium' else 844)
             family.tap()
             assert set(choices.evaluate_all('xs=>xs.map(x=>x.dataset.id)')).isdisjoint(ids)
             expect(button('signal')).to_have_attribute('aria-pressed','true')
+            expect(page.locator('#draft-signal-note')).to_have_text('已接單 · 選卡出發')
             expect(page.locator('.supply-note')).to_contain_text('餘 0 券')
         if wave == 7:
             break

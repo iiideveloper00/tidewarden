@@ -23,3 +23,5 @@ export function interceptTime(p: { x: number; y: number; vx: number; vy: number;
 export const COUNTER_REACH = 176
 export const COUNTER_HALF_ANGLE = Math.PI / 6
 export const COUNTER_FLASH = 0.38
+export const BREACH_WINDOW = 3
+export const BREACH_MULTIPLIER = 1.25

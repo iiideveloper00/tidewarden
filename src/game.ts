@@ -13,7 +13,7 @@ import { LanternSea } from './lanterns'
 import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
-import { COUNTER_FLASH, COUNTER_HALF_ANGLE, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS } from './interception'
+import { BREACH_MULTIPLIER, BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS } from './interception'
 export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
@@ -122,6 +122,8 @@ export class Game {
   waveCleanTide = 0
   get earnsCleanTide() { return this.mode === 'standard' || !!this.passage }
   get canCounterCurrent() { return this.mode === 'standard' || !!this.passage }
+  private breachUntil = 0
+  get bossBreach() { return this.boss?.alive ? Math.max(0, this.breachUntil - this.time) : 0 }
   counterCurrent?: { x: number; y: number; angle: number; reach: number; until: number }
 
   get trackingStragglers() {
@@ -301,6 +303,7 @@ export class Game {
     this.waveStartBlocks = this.blocks
     this.interceptCount = this.interceptTime = 0
     this.counterCurrent = undefined
+    this.breachUntil = 0
     this.hullLoss = 0
     this.waveCleanTide = 0
     this.forgedPart = undefined
@@ -759,6 +762,7 @@ export class Game {
   }
   damage(e: Enemy, n: number, crit = false, source: 'area' | 'shot' | 'contact' | 'burst' = 'area', weapon: Weapon = 'shot') {
     if (!e.alive || (e.submerged && source !== 'burst')) return
+    if (e === this.boss && this.bossBreach && source !== 'burst' && weapon !== 'counter') n *= BREACH_MULTIPLIER
     if (source === 'contact' && e.kind === Kind.Veil) {
       e.revealed = 1.8
       e.hidden = false
@@ -974,6 +978,10 @@ export class Game {
       const dx = e.x - p.x, dy = e.y - p.y, distance = Math.hypot(dx, dy)
       if (distance > reach || dx * forwardX + dy * forwardY < distance * edge) continue
       this.damage(e, e.boss >= 0 ? Math.min(power, e.max * 0.04) : power, false, 'area', 'counter')
+      if (e === this.boss && e.alive) {
+        this.breachUntil = this.time + BREACH_WINDOW
+        this.ripple(e.x, e.y, 40, GOLD, 0.55)
+      }
     }
   }
   private onHit(e: Enemy, p: ReturnType<typeof shot>) {

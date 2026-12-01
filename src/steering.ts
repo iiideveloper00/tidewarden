@@ -9,6 +9,7 @@ export function bindSteering(canvas: HTMLCanvasElement, game: Game, paint: Rende
     downX = 0,
     downY = 0,
     downTime = 0,
+    readyOnPress = false,
     moved = false,
     lastX = 0, lastY = 0, aimX = 0, aimY = 0
   let lastTap = 0, lastTapX = 0, lastTapY = 0
@@ -47,6 +48,7 @@ export function bindSteering(canvas: HTMLCanvasElement, game: Game, paint: Rende
     aimY = Math.sin(game.targetAngle) * game.targetRadius
     game.aiming = true
     downTime = performance.now()
+    readyOnPress = save.doubleTap && game.tide >= 100
     moved = false
     move(e)
   }
@@ -62,7 +64,7 @@ export function bindSteering(canvas: HTMLCanvasElement, game: Game, paint: Rende
     pointer = undefined
     game.aiming = false
     const now = performance.now()
-    if (!moved && enabled() && now - downTime < 300) {
+    if (readyOnPress && save.doubleTap && game.tide >= 100 && !moved && enabled() && now - downTime < 300) {
       if (lastTap > 0 && now - lastTap < 350 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 36) {
         onBurst()
         lastTap = 0

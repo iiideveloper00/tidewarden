@@ -34,7 +34,8 @@ export function tideBriefing(g: Game) {
   const headline = captain?.name ?? next.front?.name ?? species?.name ?? (next.elite ? '菁英混編' : '周邊來潮')
   const bearings = ['東','東南','南','西南','西','西北','北','東北']
   const approach = next.bearing === undefined ? '' : '前隊約從'+bearings[next.bearing]+'方靠近，另一隊從'+bearings[(next.bearing+4)%8]+'方跟進。'
-  const lines = [captain?.tip, next.front && next.front.notice+'。'+approach, species && species.tip,
+  const lines = [captain?.tip, captain && g.canCounterCurrent && '三連攔的反潮若打中首領，可在三秒內追擊破綻。',
+    next.front && next.front.notice+'。'+approach, species && species.tip,
     next.elite && '菁英混入敵群。厚甲可用撞擊或範圍攻擊突破，反射彈可用光核攔下。'].filter(Boolean)
   return `<details class="tide-brief"><summary>${icon('aim',16)}<span>第 ${next.wave} ${g.mode === 'rush' ? '席' : '波'} · ${headline}</span></summary>
     <div>${(lines.length ? lines : ['暗潮將從不同方向接近。跟著拇指移動光核，可以提早開火。']).map(line => '<p>'+line+'</p>').join('')}</div></details>`

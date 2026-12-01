@@ -193,6 +193,7 @@ export interface Save {
   effects: boolean
   quality: 'auto' | 'balanced' | 'low'
   haptics: boolean
+  doubleTap: boolean
   intensity: number
   colorAssist: boolean
   quietLight: boolean
@@ -225,6 +226,7 @@ export function readSave(): Save {
     effects: true,
     quality: 'auto',
     haptics: true,
+    doubleTap: true,
     intensity: reduced ? 0 : 0.75,
     colorAssist: false,
     quietLight: reduced,
@@ -242,7 +244,7 @@ export function readSave(): Save {
     if (raw) base.control = 'direct'
     for (const key of ['dust', 'best', 'kills', 'runs', 'dailyBest'] as const)
       if (Number.isSafeInteger(v[key]) && v[key] >= 0) base[key] = v[key]
-    for (const key of ['muted', 'shake', 'effects', 'haptics', 'colorAssist', 'quietLight'] as const)
+    for (const key of ['muted', 'shake', 'effects', 'haptics', 'colorAssist', 'quietLight', 'doubleTap'] as const)
       if (typeof v[key] === 'boolean') base[key] = v[key]
     if (v.typeSize === 'large' || v.typeSize === 'larger') base.typeSize = v.typeSize
     if (v.quality === 'balanced' || v.quality === 'low') base.quality = v.quality

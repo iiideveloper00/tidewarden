@@ -34,7 +34,7 @@ try {
       const rear = g.spawn(Kind.Skate, -1, { x: p.x - 35, y: p.y })
       const side = g.spawn(Kind.Skate, -1, { x: p.x + 10, y: p.y + 40 })
       const hidden = g.spawn(Kind.Veil, -1, { x: p.x + 30, y: p.y })
-      const boss = g.spawn(Kind.Skate, 0, { x: p.x + 55, y: p.y })
+      const boss = g.boss = g.spawn(Kind.Skate, 0, { x: p.x + 55, y: p.y })
       for (const e of [front, rear, side, hidden, boss]) e.hp = e.max = 100
       hidden.hidden = true
       g.intercept(p)
@@ -45,6 +45,19 @@ try {
       assert.equal(front.hp, mode === 'standard' ? 78 : 100)
       assert.equal(boss.hp, mode === 'standard' ? 96 : 100)
       assert.equal(g.result().weapons.counter?.damage, mode === 'standard' ? 26 : undefined)
+      assert.equal(g.bossBreach, mode === 'standard' ? 3 : 0)
+      g.damage(boss, 8, false, 'shot')
+      assert.equal(boss.hp, mode === 'standard' ? 86 : 92)
+      g.damage(boss, 10, false, 'burst', 'burst')
+      assert.equal(boss.hp, mode === 'standard' ? 76 : 82)
+      if (mode === 'standard') {
+        for (let i = 0; i < 3; i++) g.intercept(p)
+        assert.equal(boss.hp, 72)
+        g.time += 3
+        assert.equal(g.bossBreach, 0)
+        g.damage(boss, 8, false, 'contact')
+        assert.equal(boss.hp, 64)
+      }
     }
   })
 

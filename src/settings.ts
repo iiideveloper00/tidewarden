@@ -42,6 +42,8 @@ export function settingsMarkup(save: Save, track: TrackId) {
       ${segment('control', '光核操作', [['relative', '相對拖曳'], ['offset', '指尖上方'], ['direct', '直接指向']])}
       <p class="setting-note" id="control-tip">${controlTips[save.control]}</p>
       ${segment('hand', '拇指操作側', [['left', '左手'], ['right', '右手']])}
+      ${toggle('doubleTap', '雙點戰場施放技能', save.doubleTap)}
+      <p class="setting-note">可用底部按鈕施放星潮爆發或呼喚漂燈。</p>
       ${toggle('haptics', '裝置震動', save.haptics)}
       ${typeof navigator.vibrate === 'function' ? '' : '<p class="setting-note">此瀏覽器未提供裝置震動。</p>'}
       <h3 class="setting-group">戰場演出</h3>${slider('intensity', '鏡頭與閃光強度')}
@@ -60,7 +62,7 @@ export function updateAudition(host: HTMLElement, sound: Soundscape) {
 }
 
 const ranges = ['effectsVolume', 'musicVolume', 'intensity'] as const
-const switches = ['muted', 'shake', 'effects', 'haptics', 'quietLight', 'colorAssist'] as const
+const switches = ['muted', 'shake', 'effects', 'haptics', 'quietLight', 'colorAssist', 'doubleTap'] as const
 
 function showPercent(input: HTMLInputElement) {
   input.parentElement!.querySelector('output')!.textContent = input.value + '%'
