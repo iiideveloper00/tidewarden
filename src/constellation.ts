@@ -53,7 +53,7 @@ export function constellationMarkup(save: Save) {
     <button data-zoom="out" aria-label="縮小">−</button><button data-zoom="reset" aria-label="回到選取星點">定位</button><button data-zoom="in" aria-label="放大">＋</button></div>
     <div class="star-detail" aria-live="polite"></div>`
 }
-export function bindConstellation(body: HTMLElement, save: Save) {
+export function bindConstellation(body: HTMLElement, save: Save, selectionSound: () => void) {
   const view = body.querySelector<HTMLElement>('.sky-view')!,
     sheet = body.querySelector<HTMLElement>('.sky-sheet')!
   const select = body.querySelector('select')!,
@@ -105,6 +105,7 @@ export function bindConstellation(body: HTMLElement, save: Save) {
     <button class="primary wide" data-action="buy-talent" data-id="${t.id}" ${locked || lv === 5 || cost > save.dust ? 'disabled' : ''}>${icon(locked ? 'branch' : 'gem', 17)}${locked ? '先點亮「' + parent!.name + '」' : lv === 5 ? '已達最高等級' : cost > save.dust ? '尚缺 ' + (cost - save.dust) + ' 星塵' : (lv ? '強化至 ' + (lv + 1) + ' 級' : '點亮星點') + ' · ' + cost + ' 星塵'}</button>`
   }
   function choose(id: string, focus = false) {
+    selectionSound()
     selected = id
     refresh()
     if (focus) center()
@@ -187,6 +188,7 @@ export function bindConstellation(body: HTMLElement, save: Save) {
   )
   for (const b of body.querySelectorAll<HTMLButtonElement>('[data-zoom]'))
     b.onclick = () => {
+      selectionSound()
       if (b.dataset.zoom === 'reset') {
         scale = 1
         center()

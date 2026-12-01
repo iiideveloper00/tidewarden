@@ -82,7 +82,10 @@ export function train(body: HTMLElement, save: Save, sound: Soundscape, sprites:
   body.addEventListener('click', e => {
     const b = (e.target as Element).closest<HTMLButtonElement>('button')
     if (!b) return
-    if (b.dataset.lesson === 'exit') exit()
+    if (b.dataset.lesson === 'exit') {
+      sound.play(stage === 4 ? 'depart' : 'back')
+      exit()
+    }
     else if (b.dataset.lesson === 'burst') fireBurst()
     else if (stage === 2 && b.dataset.pick && game.choose(b.dataset.pick)) {
       equipped = b.querySelector('strong')!.textContent!
@@ -111,11 +114,13 @@ export function train(body: HTMLElement, save: Save, sound: Soundscape, sprites:
   function tick(t: number) {
     if (!document.hidden && stage !== 2 && (stage < 4 || game.burstFlash > 0)) {
       const started = performance.now()
+      sound.beginFrame(game.quality.tier)
       debt += Math.min(.08, (t - last) / 1000)
       while (debt >= 1 / 60) {
         game.step(1 / 60)
         debt -= 1 / 60
       }
+      sound.endFrame()
       renderer.draw()
       game.quality.observe(t - last, performance.now() - started, game.bullets.items.length + game.enemies.items.length)
       if (stage === 0 && steered && Math.hypot(game.cores[0].x-startPoint.x,game.cores[0].y-startPoint.y) > 26) {

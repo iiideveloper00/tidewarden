@@ -11,6 +11,8 @@ import { paintArt, paintChart } from './atlas-art'
 import { CARDS, CORES, EVOLUTIONS, cardName, dateKey, daily, FAMILIES, persist, RARITIES, readSave, SAVE_KEY, TALENTS } from './data'
 import { bossAt, CAPTAINS } from './encounters'
 import { Soundscape } from './audio'
+import { SCORES, type TrackId } from './score'
+import type { Cue } from './cues'
 import { Game, type Result, type Voyage } from './game'
 import { icon, logo } from './icons'
 import { Renderer } from './render'
@@ -25,7 +27,10 @@ const save = readSave(),
   sound = new Soundscape(),
   sprites = new Sprites()
 sound.setMuted(save.muted)
-sound.setVolume(save.volume)
+sound.setVolumes(save.musicVolume, save.effectsVolume)
+// Touching the title artwork can start the harbor score before opening a menu.
+document.addEventListener('pointerup',()=>sound.unlock(),{once:true})
+document.addEventListener('keydown',()=>sound.unlock(),{once:true})
 const pad = (n: number) => String(n).padStart(2, '0')
 const clock = (n: number) => Math.floor(n / 60) + ':' + pad(Math.floor(n) % 60)
 const format = (n: number) => n.toLocaleString('zh-TW')
@@ -134,7 +139,7 @@ function home() {
       <div class="module-grid">${moduleCard('daily', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
     </section><button class="archive-entry" data-action="archive"><i class="entry-folio">${icon('archive',30)}</i><span><strong>暗潮圖鑑</strong><em>已登錄 ${save.journal.seen.length}／${ARCHIVE_SIZE} · 觀測與裝配筆記</em></span>${icon('chevron',18)}</button>
     <div class="deck-links"><button class="deck-guide" data-action="guide">${icon('book',16)}操作指南</button><button class="deck-guide" data-action="settings">${icon('settings',16)}終端設定</button></div>
-    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.6</span></footer>
+    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.7</span></footer>
   </div>`
   refreshTools()
   drawTiles(deck)
@@ -192,6 +197,7 @@ function book(tab = bookTab) {
 }
 function modal(name: string, eyebrow: string, title: string, content: string, close = true) {
   const wasOpen = dialog.open, previous = page
+  if (previous === 'settings' && name !== 'settings') sound.audition()
   const focused = document.activeElement instanceof HTMLButtonElement ? document.activeElement : undefined
   if (!wasOpen) opener = focused
   const scrollBefore = dialog.scrollTop
@@ -217,6 +223,7 @@ function modal(name: string, eyebrow: string, title: string, content: string, cl
   if (name === 'result') reportView = { eyebrow,title,html:content,scroll:0 }
 }
 function shut() {
+  if (page === 'settings') sound.audition()
   page = ''
   starChart = undefined
   if ($('#medal-toast').parentElement !== root) root.append($('#medal-toast'), $('#toast'))
@@ -284,7 +291,7 @@ function dailyPanel() {
 }
 function talents() {
   modal('talents','戰役與無盡守夜 · '+Object.values(save.talents).filter(Boolean).length+'／'+TALENTS.length+' 星點','天賦星圖',constellationMarkup(save))
-  starChart = bindConstellation(body,save)
+  starChart = bindConstellation(body,save,()=>sound.play('select'))
 }
 function corePanel() {
   const current = CORES[selectedCore],
@@ -301,12 +308,20 @@ function corePanel() {
   const c = $<HTMLCanvasElement>('.core-display').getContext('2d')!
   sprites.draw(c, 'core' + selectedCore, 80, 80, 112)
 }
+function updateAudition() {
+  const id = $<HTMLSelectElement>('#score-select').value as TrackId
+  const song = SCORES[id]
+  $('#score-detail').textContent = song.style + '　·　' + song.meter + ' 拍　·　每分鐘 ' + song.bpm + ' 拍'
+  const button = $<HTMLButtonElement>('[data-action="audition"]')
+  button.innerHTML = icon(sound.auditioning ? 'pause' : 'play', 15) + (sound.auditioning ? '停止試聽' : '試聽副歌')
+  button.setAttribute('aria-pressed', String(sound.auditioning))
+}
 function settings() {
   const toggle = (id: string, label: string, on: boolean) =>
     `<label class="setting"><span>${label}</span><input type="checkbox" data-setting="${id}" ${on ? 'checked' : ''}><i class="switch" aria-hidden="true"></i></label>`
-  const slider = (id: 'intensity' | 'volume', label: string) => {
+  const slider = (id: 'intensity' | 'musicVolume' | 'effectsVolume', label: string) => {
     const percent = Math.round(save[id] * 100)
-    return `<label class="setting slider"><span>${label}</span><input type="range" data-setting="${id}" min="0" max="100" value="${percent}"><output>${percent}%</output></label>`
+    return `<label class="setting slider"><span>${label}</span><input aria-label="${label}" type="range" data-setting="${id}" min="0" max="100" value="${percent}"><output>${percent}%</output></label>`
   }
   const segment = (key: 'control' | 'hand' | 'typeSize', title: string, options: string[][]) =>
     `<fieldset class="mode-picker"><legend>${title}</legend><div>${options.map(([id, label]) =>
@@ -317,6 +332,14 @@ function settings() {
     '守夜終端',
     '終端設定',
     `<div class="settings-list">
+      <h3 class="setting-group">聲音與配樂</h3>
+      ${slider('musicVolume','配樂音量')}${slider('effectsVolume','音效音量')}${toggle('muted','全部靜音',save.muted)}
+      <section class="score-player" aria-label="航行曲目試聽">
+        <label for="score-select">${icon('wave',17)}航行曲目</label>
+        <select id="score-select">${Object.entries(SCORES).map(([id,s]) =>
+          `<option value="${id}" ${id === sound.trackId ? 'selected' : ''}>${s.place} · ${s.title}</option>`).join('')}</select>
+        <p id="score-detail"></p><div><button data-action="audition"></button>
+        <button data-action="audition-effects">${icon('sound',16)}試聽音效</button></div></section>
       <h3 class="setting-group">閱讀與光效</h3>
       ${segment('typeSize', '介面字級', [['standard','標準'],['large','大字'],['larger','特大']])}
       ${toggle('colorAssist','色盲友善模式',save.colorAssist)}
@@ -330,12 +353,13 @@ function settings() {
       ${segment('hand', '拇指操作側', [['left', '左手'], ['right', '右手']])}
       ${toggle('haptics', '裝置震動', save.haptics)}
       ${typeof navigator.vibrate === 'function' ? '' : '<p class="setting-note">此瀏覽器未提供裝置震動。</p>'}
-      <h3 class="setting-group">戰場與音效</h3>${slider('intensity', '鏡頭與閃光強度')}
+      <h3 class="setting-group">戰場演出</h3>${slider('intensity', '鏡頭與閃光強度')}
       ${toggle('shake', '畫面震動', save.shake)}${toggle('effects', '高密度粒子', save.effects)}
       <p class="setting-note">開啟後，戰場會依畫格時間調整粒子與拖尾。關閉可固定使用少量粒子。</p>
-      ${slider('volume', '主音量')}${toggle('muted', '靜音', save.muted)}</div>
+      </div>
       <button class="secondary wide" data-action="fullscreen">${icon('expand', 17)}${document.fullscreenElement ? '離開全螢幕' : '切換全螢幕'}</button>`,
   )
+  updateAudition()
 }
 function pause() {
   if (!game || game.phase !== 'battle') return
@@ -382,6 +406,7 @@ async function finish(retired = false) {
   paused = true
   cancelAnimationFrame(frameId)
   result = game.result()
+  sound.setScene('result')
   const r = result
   const won = game.phase === 'victory' && !retired
   const voyage = game
@@ -412,7 +437,6 @@ async function finish(retired = false) {
     }
     settleJournal(save.journal,r,voyage.weather?.sector.name ?? (r.dailyKey ? '每日挑戰' : '無盡守夜'))
   })
-  sound.setScene('pause')
   const outcome = won ? '星域通航' : retired ? '守夜返航' : '守夜結算'
   voyageCard = { report:r, outcome, serial:save.runs, seed:voyage.seed, skin:voyage.save.skin,
     date:r.dailyKey || dateKey(), keeper:voyage.keeper?.name ?? '標準配裝',
@@ -501,7 +525,7 @@ function resume() {
   paused = false
   prevTime = performance.now()
   accumulator = 0
-  sound.setScene(game.musicScene)
+  game.scoreBattle()
   $('#arena').focus({ preventScroll: true })
 }
 function leave() {
@@ -570,11 +594,13 @@ function loop(t: number) {
   prevTime = t
   if (!paused) {
     const started = performance.now()
+    sound.beginFrame(game.quality.tier)
     accumulator += elapsed
     while (accumulator >= 1 / 60 && game.phase === 'battle') {
       game.step(1 / 60)
       accumulator -= 1 / 60
     }
+    sound.endFrame()
     paint.draw()
     hudTick -= elapsed
     if (hudTick <= 0) {
@@ -693,14 +719,35 @@ function launch(m: Voyage) {
   hudTick = 0
   frameId = requestAnimationFrame(loop)
 }
+const navigationSounds: Record<string, Cue> = {
+  back:'back', home:'back', 'map-back':'back', 'result-map':'back', sector:'select', 'depth-step':'select',
+  'pick-core':'select', 'preview-keeper':'select', 'archive-tab':'select', period:'select', 'medal-group':'select',
+  start:'depart', again:'depart', 'campaign-start':'depart', 'daily-start':'depart', pause:'pauseUI', resume:'resumeUI',
+}
+const ownFeedback = new Set(['mute','burst','choose','equip','buy-talent','equip-keeper','claim','audition','audition-effects'])
 document.addEventListener('click', async (e) => {
   const btn = (e.target as Element).closest<HTMLButtonElement>('button[data-action]')
   if (!btn || btn.disabled) return
   const a = btn.dataset.action,
     id = btn.dataset.id || ''
-  sound.unlock()
-  if (a !== 'mute' && a !== 'burst') sound.play('tap')
+  const unlocked = sound.unlock()
+  if (a && !ownFeedback.has(a)) {
+    const box = btn.getBoundingClientRect()
+    sound.play(navigationSounds[a] ?? 'tap', (box.left + box.width / 2) / innerWidth * 400)
+  }
   switch (a) {
+    case 'audition':
+    case 'audition-effects': {
+      if (a === 'audition' && sound.auditioning) sound.audition()
+      else if (!unlocked) toast('此瀏覽器未能啟動音訊')
+      else if (save.muted) toast('請先關閉「全部靜音」')
+      else if (a === 'audition-effects' && !save.effectsVolume) toast('請先調高音效音量')
+      else if (a === 'audition' && !save.musicVolume) toast('請先調高配樂音量')
+      else if (a === 'audition-effects') sound.play('stereo')
+      else sound.audition($<HTMLSelectElement>('#score-select').value as TrackId)
+      updateAudition()
+      break
+    }
     case 'practice':
       practice()
       break
@@ -752,6 +799,7 @@ document.addEventListener('click', async (e) => {
       if (keeperOpen(save.campaign, save.kills, previewKeeper)) {
         const selected = previewKeeper
         await editProfile(()=>{ if (keeperOpen(save.campaign,save.kills,selected)) save.campaign.keeper = selected })
+        sound.play('equip')
         home()
         if (crewFromMap) mapPanel()
         else shut()
@@ -808,6 +856,7 @@ document.addEventListener('click', async (e) => {
       break
     case 'claim': {
       const reward = await editProfile(()=>claim(save,btn.dataset.period as Period,btn.dataset.key!,id))
+      if (reward) sound.play('claim')
       book('missions')
       toast(reward ? '已領取 '+reward+' 星塵' : '委託狀態已更新')
       break
@@ -841,7 +890,7 @@ document.addEventListener('click', async (e) => {
       })
       if (!equipped) { corePanel(); return }
       corePanel()
-      sound.play('upgrade')
+      sound.play('equip')
       toast('已裝配' + CORES[selected].name + '光核')
       break
     }
@@ -869,6 +918,7 @@ document.addEventListener('click', async (e) => {
     case 'mute':
       await editProfile(()=>{ save.muted = !save.muted })
       sound.setMuted(save.muted)
+      if (!save.muted) sound.play('select')
       break
     case 'fullscreen':
       try {
@@ -913,49 +963,74 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', async (e) => {
   const el = e.target as HTMLInputElement,
     key = el.dataset.setting
-  if (key === 'volume' || key === 'intensity') {
+  if (el.id === 'score-select') {
+    if (sound.auditioning) sound.audition(el.value as TrackId)
+    else sound.play('select')
+    updateAudition()
+  }
+  if (key === 'musicVolume' || key === 'effectsVolume' || key === 'intensity') {
     const value = Number(el.value) / 100
-    await editProfile(()=>{ save[key] = value })
-    if (key === 'volume') sound.setVolume(save.volume)
+    if (key !== 'intensity') {
+      sound.setVolumes(Number($<HTMLInputElement>('[data-setting="musicVolume"]').value)/100,
+        Number($<HTMLInputElement>('[data-setting="effectsVolume"]').value)/100)
+    }
     $('output', el.parentElement!).textContent = el.value + '%'
+    if (key === 'intensity') await editProfile(()=>{ save.intensity = value })
   }
   if (key === 'muted' || key === 'shake' || key === 'effects' || key === 'haptics' || key === 'quietLight' || key === 'colorAssist') {
     const value = el.checked
     await editProfile(()=>{ save[key] = value })
     if (key === 'muted') sound.setMuted(save.muted)
+    sound.play('select')
     if (key === 'haptics' && !save.haptics) game?.haptics.cancel()
     if (key === 'colorAssist' || key === 'quietLight') paint?.draw()
   }
   if (key === 'typeSize' && (el.value === 'standard' || el.value === 'large' || el.value === 'larger')) {
+    sound.play('select')
     const value = el.value
     await editProfile(()=>{ save.typeSize = value })
     paint?.draw()
   }
   if (key === 'control' && (el.value === 'relative' || el.value === 'direct' || el.value === 'offset')) {
+    sound.play('select')
     const value = el.value
     await editProfile(()=>{ save.control = value })
     const tip = body.querySelector('#control-tip')
     if (tip) tip.textContent = controlTips[save.control]
   }
   if (key === 'hand' && (el.value === 'left' || el.value === 'right')) {
+    sound.play('select')
     const value = el.value
     await editProfile(()=>{ save.hand = value })
     battle.dataset.hand = save.hand
   }
 })
+document.addEventListener('change', async (e) => {
+  const input = e.target as HTMLInputElement
+  const key = input.dataset.setting
+  if (key !== 'musicVolume' && key !== 'effectsVolume') return
+  // Preview every thumb movement and persist the final stop under the profile lock.
+  const value = Number(input.value)/100
+  await editProfile(()=>{ save[key] = value })
+})
 dialog.addEventListener('cancel', (e) => {
   e.preventDefault()
+  sound.play('back')
   back()
 })
 dialog.addEventListener('click', (e) => {
   if (e.target !== dialog) return
   const r = dialog.getBoundingClientRect()
-  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) back()
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
+    sound.play('back')
+    back()
+  }
 })
 document.addEventListener('keydown', (e) => {
   if (!game || dialog.open) return
   if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
     e.preventDefault()
+    sound.play('pauseUI')
     pause()
   }
   if (e.code === 'Space') {
@@ -985,7 +1060,15 @@ window.addEventListener('storage',e=>{
   if (e.key !== SAVE_KEY || !e.newValue) return
   Object.assign(save,readSave())
   sound.setMuted(save.muted)
-  sound.setVolume(save.volume)
+  sound.setVolumes(save.musicVolume, save.effectsVolume)
+  if (page === 'settings') {
+    for (const key of ['musicVolume','effectsVolume'] as const) {
+      const slider = $<HTMLInputElement>(`[data-setting="${key}"]`)
+      slider.value = String(Math.round(save[key]*100))
+      $('output',slider.parentElement!).textContent = slider.value + '%'
+    }
+    $<HTMLInputElement>('[data-setting="muted"]').checked = save.muted
+  }
   refreshTools()
   if (!game) home()
   if (page==='book') book()

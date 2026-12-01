@@ -263,13 +263,22 @@ export class Game {
   }
   get musicScene() {
     if (this.burstMusic > 0) return 'burst'
-    if (this.boss?.alive) return 'boss'
+    if (this.bossScoring) return 'boss'
     return this.crisis ? 'crisis' : 'battle'
+  }
+  private get bossScoring() {
+    return !!this.boss?.alive || this.finisher === 'boss' && this.cinema > 0
+  }
+  get scoreSector() {
+    return this.passage?.sector ?? ((Math.floor((this.wave - 1) / 5) + (this.dailyKey ? this.seed % 5 : 0)) % 5)
+  }
+  scoreBattle() {
+    this.audio.setScene(this.musicScene, this.scoreSector, this.bossScoring)
   }
   private updateScore(closeEnemies: number) {
     const hull = this.hp / this.maxHp
     this.crisis = this.crisis ? hull < 0.45 || closeEnemies >= 3 : hull <= 0.32 || closeEnemies >= 6
-    this.audio.setScene(this.musicScene)
+    this.scoreBattle()
   }
   private finishShot(type: 'burst' | 'boss', x: number, y: number) {
     if (this.cinema > 0 && this.finisher === 'boss' && type === 'burst') return
@@ -447,12 +456,10 @@ export class Game {
   }
   private salvo(drone = false, echo = false) {
     const sources = drone ? this.drones : this.cores
-    let fired = false
     for (const s of sources) {
       const range = this.weather?.active('mist') ? FOG_REACH : (drone ? 145 : 180) + 12 * this.lv('speed')
       const target = this.nearest(s.x, s.y, -1, range)
       if (!target) continue
-      fired = true
       const a = Math.atan2(target.y - s.y, target.x - s.x)
       const satellite = !drone && s !== this.cores[0]
       const split = drone ? 0 : this.lv('split')
@@ -462,6 +469,7 @@ export class Game {
         (1 + 0.08 * this.perm('focus')) *
         (drone ? 0.56 : satellite ? 0.78 / (1 + 0.32 * (count - 1)) : 1 / (1 + 0.10 * split))
       if (drone && this.lv('hive')) {
+        this.audio.play('hive', s.x)
         for (const side of [-1, 1]) {
           const x = s.x - Math.sin(a) * 10 * side,
             y = s.y + Math.cos(a) * 10 * side
@@ -478,6 +486,9 @@ export class Game {
       }
       locks.length = visible
       if (visible > 1) locks.sort((l, r) => d2(s, l) - d2(s, r))
+      const launch = drone ? 'drone' : echo ? 'echo' : satellite ? 'satellite' : visible ? 'prism' :
+        split ? 'split' : this.lv('pierce') ? 'pierce' : this.lv('seek') ? 'seek' : 'shot'
+      this.audio.play(launch, s.x)
       for (let i = 0; i < count; i++) {
         const lock = locks.length ? locks[i % locks.length] : undefined
         this.fire(
@@ -495,7 +506,6 @@ export class Game {
         )
       }
     }
-    if (fired && !drone) this.audio.play('shoot')
   }
   emit(x: number, y: number, n: number, color: string, speed = 62) {
     const tier = this.effectTier
@@ -559,7 +569,7 @@ export class Game {
     this.pickupText = msg
     this.pickupTime = 1.4
     this.ripple(item.x, item.y, 27, GOLD)
-    this.audio.play('loot')
+    this.audio.play('loot', item.x)
   }
   private lootStep(dt: number) {
     const reach = (48 + this.perm('magnet') * 7) ** 2
@@ -592,6 +602,7 @@ export class Game {
       if ((p.delay -= dt) > 0) continue
       p.alive = false
       const radius = p.kind === 'quake' ? 59 : p.kind === 'undertow' ? 120 : 420
+      this.audio.play(p.kind, p.x)
       this.ripple(p.x, p.y, radius, p.kind === 'undertow' ? CYAN : GOLD, 0.46)
       for (const e of this.enemies.items) {
         if (!e.alive || (e.submerged && p.kind !== 'ember') || d2(p, e) > (radius + e.r) ** 2) continue
@@ -622,6 +633,7 @@ export class Game {
     if (source === 'shot') {
       if (e.affix === 'plated') n *= 0.6
       if (e.affix === 'mirror' && e.traitTime <= 0) {
+        this.audio.play('reflect', e.x)
         this.fire(e.x, e.y, Math.atan2(CY - e.y, CX - e.x), 93, 4, true)
         this.ripple(e.x, e.y, 20, AFFIXES.mirror.color)
         e.traitTime = 2
@@ -632,6 +644,7 @@ export class Game {
         n -= blocked
         e.attack = 4.5
         if (!e.barrier) {
+          this.audio.play('shield', e.x)
           this.ripple(e.x, e.y, 24, CYAN)
           this.notify(e.x, e.y - 12, '破盾', CYAN)
         }
@@ -675,6 +688,7 @@ export class Game {
       }
     }
     if (e.kind === Kind.Fuse && e.windup > 0 && source !== 'burst') {
+      this.audio.play('fuse', e.x)
       this.ripple(e.x, e.y, 55, GOLD)
       for (const other of this.enemies.items)
         if (other.alive && d2(e, other) < 55 ** 2) this.damage(other, e.max * 0.75, false, 'area', 'fuse')
@@ -692,8 +706,8 @@ export class Game {
     )
     this.emit(e.x, e.y, e.boss >= 0 ? 65 : 9, e.boss >= 0 ? GOLD : PURPLE, e.boss >= 0 ? 145 : 60)
     this.fracture(e)
+    if (e.boss < 0) this.audio.play('kill', e.x, e.kind, this.combo)
     if (this.burstFlash <= 0 && e.boss < 0) {
-      this.audio.play('kill', this.combo)
       this.haptics.play('kill', this.save.haptics)
       if (this.time >= this.impactReady) {
         this.stop = Math.max(this.stop, crit ? 0.064 : 0.032)
@@ -707,7 +721,7 @@ export class Game {
       this.ripple(e.x, e.y, 142, GOLD, 0.8)
       this.finishShot('boss', e.x, e.y)
       this.haptics.play('boss', this.save.haptics)
-      this.audio.play('defeat')
+      this.audio.play('defeat', e.x, e.boss, this.combo)
     }
   }
   hurt(n: number) {
@@ -715,6 +729,7 @@ export class Game {
     if (this.shield > 0) {
       if (this.shield === this.lv('shield')) this.shieldTime = 10
       this.shield--
+      this.audio.play('shield')
       if (this.lv('shield')) this.shieldGrace = 0.18
       this.ripple(CX, CY, 65, CYAN)
       this.emit(CX, CY, 12, CYAN)
@@ -743,8 +758,8 @@ export class Game {
     this.burstMusic = 2.8
     this.finishShot('burst', CX, CY)
     this.haptics.play('burst', this.save.haptics)
-    this.audio.setScene('burst')
-    this.audio.play('burst')
+    this.scoreBattle()
+    this.audio.play(this.lv('nova') ? 'nova' : 'burst')
     this.ripple(CX, CY, 162, CYAN, 0.58)
     this.emit(CX, CY, 65, CYAN, 210)
     this.bullets.items.forEach(p => {
@@ -765,6 +780,7 @@ export class Game {
     const tier = e.hp / e.max <= 0.33 ? 3 : e.hp / e.max <= 0.66 ? 2 : 1
     if (tier > e.stage) {
       e.stage = tier
+      this.audio.play('bossShift', e.x, e.boss, tier)
       this.notify(e.x, e.y - 26, CAPTAINS[e.boss].stages[tier - 1], CAPTAINS[e.boss].color)
       this.ripple(e.x, e.y, 55, CAPTAINS[e.boss].color)
     }
@@ -778,6 +794,7 @@ export class Game {
       if (e.windup > 0) {
         e.windup -= dt
         if (e.windup <= 0) {
+          this.audio.play('bossCast', e.x, e.boss, tier)
           e.dash = 0.95
           e.contact = 0
         }
@@ -803,12 +820,14 @@ export class Game {
     e.y += ((ty - e.y) / dist) * Math.min(dist, e.speed * dt * 1.8)
     if (e.boss === 1 && e.hp / e.max < 0.8 - 0.24 * e.splitAt && e.splitAt < 3) {
       e.splitAt++
+      this.audio.play('bossSplit', e.x, e.boss, tier)
       for (let i = 0; i < 3; i++)
         this.spawn(1, -1, { x: e.x + Math.cos((i * TAU) / 3) * 20, y: e.y + Math.sin((i * TAU) / 3) * 20 })
       this.ripple(e.x, e.y, 46, PURPLE)
     }
     if (e.attack > 0) return
     e.phase++
+    this.audio.play(e.boss === 2 ? 'bossWarn' : 'bossCast', e.x, e.boss, tier)
     if (e.boss === 0) {
       const count = 8 + e.stage * 2
       for (let i = 0; i < count; i++)
@@ -820,7 +839,10 @@ export class Game {
       e.attack = 2.15
     } else if (e.boss === 2) {
       e.windup = 1.05 - e.stage * 0.09
-      if (e.stage >= 2) for (const side of [-1, 1]) this.fire(e.x, e.y, toward + side * 0.23, 86, 5, true)
+      if (e.stage >= 2) {
+        this.audio.play('bossEcho', e.x, e.boss, tier)
+        for (const side of [-1, 1]) this.fire(e.x, e.y, toward + side * 0.23, 86, 5, true)
+      }
       e.dx = Math.cos(toward)
       e.dy = Math.sin(toward)
       e.angle = toward
@@ -859,6 +881,7 @@ export class Game {
     e.revealed -= dt
     e.traitTime -= dt
     if (e.affix === 'leech' && e.traitTime <= 0 && range < 90 && !e.submerged) {
+      this.audio.play('drain', e.x)
       const before = this.hp
       this.link(e, center, AFFIXES.leech.color)
       this.hurt(2)
@@ -868,18 +891,21 @@ export class Game {
     }
     switch (e.kind) {
       case Kind.Veil:
+        if (!e.hidden && e.revealed <= 0 && range > 58 && e.age % 3.9 > 2.25) this.audio.play('enemy', e.x, e.kind)
         e.hidden = e.revealed <= 0 && range > 58 && e.age % 3.9 > 2.25
         e.angle += 0.28 * Math.sin(e.age * 3.3)
         break
       case Kind.Ward:
         if (e.attack <= 0 && e.barrier === 0) {
           e.barrier = Math.ceil(e.max * 0.48)
+          this.audio.play('enemy', e.x, e.kind)
           this.ripple(e.x, e.y, 19, CYAN)
         }
         break
       case Kind.Fuse:
         if (range < 66 || e.windup > 0) {
           if (e.windup === 0) {
+            this.audio.play('enemy', e.x, e.kind)
             e.windup = 1.45
             this.ripple(e.x, e.y, 30, PINK)
           }
@@ -887,6 +913,7 @@ export class Game {
           e.windup -= dt
           if (e.windup <= 0) {
             e.alive = false
+            this.audio.play('fuse', e.x)
             this.ripple(e.x, e.y, 77, PINK)
             if (range <= 77) this.hurt(10)
             return
@@ -898,6 +925,7 @@ export class Game {
           speed = 0
           if (e.windup > 0) {
             if ((e.windup -= dt) <= 0) {
+              this.audio.play('enemy', e.x, e.kind)
               this.fire(e.x, e.y, a, 196, 6, true)
               e.windup = 0
               e.attack = 3.2
@@ -917,6 +945,7 @@ export class Game {
             if (!patient || other.hp / other.max < patient.hp / patient.max) patient = other
           }
           if (patient) {
+            this.audio.play('enemy', e.x, e.kind)
             patient.hp = Math.min(patient.max, patient.hp + e.max * 0.32)
             this.link(e, patient, '#94e5a5')
             this.ripple(patient.x, patient.y, 18, '#94e5a5')
@@ -926,6 +955,7 @@ export class Game {
         break
       case Kind.Borer: {
         const cycle = e.age % 4.2
+        if (e.submerged && (cycle >= 3.15 || range <= 64)) this.audio.play('enemy', e.x, e.kind)
         e.submerged = range > 64 && cycle >= 1.8 && cycle < 3.15
         speed *= e.submerged ? 1.5 : cycle >= 3.15 && cycle < 3.75 ? 0 : 0.82
         break
@@ -941,6 +971,7 @@ export class Game {
             speed = 0
           } else {
             e.leaderId = 0
+            this.audio.play('enemy', e.x, e.kind)
             e.revealed = 0.85
           }
         } else if (e.revealed > 0) e.angle += e.wingSide * 1.05
@@ -959,11 +990,13 @@ export class Game {
     e.x += Math.cos(e.angle) * speed * dt
     e.y += Math.sin(e.angle) * speed * dt
     if (e.kind === Kind.Ray && e.attack <= 0) {
+      this.audio.play('enemy', e.x, e.kind)
       this.fire(e.x, e.y, a, 88, 4, true)
       e.attack = 3.8
     }
     if (d2(e, center) < (18 + e.r) ** 2) {
       e.alive = false
+      this.audio.play('enemy', e.x, e.kind)
       this.hurt(e.kind === 2 ? 10 : 6)
       return
     }
@@ -973,8 +1006,9 @@ export class Game {
     const weapon = p.returning ? 'return' : p.hits.length > 1 ? 'pierce' : p.weapon
     this.damage(e, p.damage * (crit ? 2 : 1), crit, 'shot', weapon)
     this.emit(p.x, p.y, 3, CYAN, 37)
-    this.audio.play('hit')
+    this.audio.play(crit ? 'critical' : weapon === 'pierce' ? 'pierce' : 'hit', p.x)
     if (this.lv('blast')) {
+      this.audio.play('blast', e.x)
       const r = 19 + this.lv('blast') * 6
       this.ripple(e.x, e.y, r, GOLD, 0.19)
       if (this.lv('quake')) this.delayPulse('quake', e.x, e.y, 0.32, p.damage * 0.8)
@@ -998,6 +1032,7 @@ export class Game {
           }
         }
         if (!found) break
+        if (i === 0) this.audio.play(this.lv('storm') ? 'storm' : 'arc', found.x)
         this.link(last, found, this.lv('storm') ? GOLD : PURPLE)
         if (i === 0 && this.lv('storm')) {
           const branch = this.grid
@@ -1025,6 +1060,7 @@ export class Game {
     if (this.weather?.active('gravity')) this.weather.pull(p, dt)
     if (p.canReturn && !p.returning && (p.life < 1.14 || p.x < 5 || p.y < 5 || p.x > W - 5 || p.y > H - 5)) {
       p.returning = true
+      this.audio.play('return', p.x)
       p.hits.length = 0
       p.pierce = this.lv('pierce')
       p.homing = 0
@@ -1065,6 +1101,7 @@ export class Game {
         if (d2(p, c) < (13 + this.lv('blade') * 2) ** 2) {
           p.alive = false
           this.blocks++
+          this.audio.play('block', p.x)
           this.emit(p.x, p.y, 6, GOLD)
           this.tide = Math.min(100, this.tide + (this.keeper?.trait === 'conductor' ? 6.5 : 1.5))
           return
@@ -1100,8 +1137,10 @@ export class Game {
       for (const e of this.grid.near(c.x, c.y, 32 + this.lv('blade') * 3, this.targets)) {
         if (e.submerged || e.contact > 0 || d2(c, e) > (e.r + 8 + this.lv('blade') * 3) ** 2) continue
         e.contact = 0.36
+        this.audio.play(this.lv('blade') ? 'blade' : 'contact', e.x)
         this.damage(e, 5 + this.lv('blade') * 5 + this.perm('edge') * 2, false, 'contact', this.lv('blade') ? 'blade' : 'contact')
         if (this.lv('razor')) {
+          this.audio.play('razor', c.x)
           for (let j = 0; j < 6; j++) this.fire(c.x, c.y, a + (j * TAU) / 6, 260, 16, false, 0, 0, 'razor')
           this.ripple(c.x, c.y, 30, GOLD)
         }
@@ -1167,7 +1206,7 @@ export class Game {
     if (this.phase !== 'upgrade' || !this.offers.some(c => c.id === id)) return false
     this.equip(id)
     this.picks++
-    this.audio.play('tap')
+    this.audio.play('equip')
     this.startWave()
     const evolved = EVOLUTIONS.find(e => e.id === id)
     if (evolved) {
@@ -1221,12 +1260,14 @@ export class Game {
       const e = this.nearest(CX, CY)
       if (e) {
         this.wellX = e.x
+        this.audio.play('well', e.x)
         this.wellY = e.y
         this.wellLife = 2 + this.lv('well') * 0.5
       }
       this.wellTime = 5
     }
     if (this.lv('slow') && (this.slowTime -= dt) <= 0) {
+      this.audio.play('slow')
       this.slow = 1.3 + this.lv('slow') * 0.48
       this.slowTime = 8
     }
@@ -1262,6 +1303,7 @@ export class Game {
     if (this.lv('wake') && (this.wakeTime -= dt) <= 0) {
       const r = 38 + this.lv('wake') * 7
       for (const c of this.cores) {
+        this.audio.play('wake', c.x)
         this.ripple(c.x, c.y, r, CYAN)
         for (const e of this.grid.near(c.x, c.y, r + 22, this.targets))
           if (d2(c, e) < (r + e.r) ** 2) this.damage(e, 5 + this.lv('wake') * 3, false, 'area', 'wake')
@@ -1311,7 +1353,7 @@ export class Game {
     this.rings.sweep()
     this.shards.sweep()
     if (this.phase !== 'battle') return
-    this.updateScore(closeEnemies)
     if (this.budget === 0 && !this.enemies.items.length && this.cinema === 0 && this.stop === 0) this.waveEnd()
+    else this.updateScore(closeEnemies)
   }
 }

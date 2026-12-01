@@ -23,6 +23,8 @@ try {
     let stored = JSON.stringify(old)
     globalThis.localStorage = { getItem: () => stored, setItem: (_,v) => { stored = v } }
     const migrated = readSave()
+    assert.equal(migrated.musicVolume, old.volume)
+    assert.equal(migrated.effectsVolume, old.volume)
     for (const k of ['dust','kills','best','runs','skins','skin','dailyKey','dailyBest','volume','hand']) assert.deepEqual(migrated[k], old[k])
     assert.equal(migrated.talents.armor, 3)
     assert.equal(migrated.control, 'direct')
@@ -43,6 +45,23 @@ try {
     assert.equal(depthLimit(log), 10)
     assert.ok(keeperOpen(log, 60, 3))
     assert.equal(depthLimit({ clears: [0,0,0,0,0], keeper: 0 }), 5)
+  })
+
+  test('雙音軌保留舊靜音與零音量，局部損壞各自轉讀', () => {
+    for (const [fields, music, effects] of [
+      [{volume:0},0,0], [{volume:.41,musicVolume:0},0,.41],
+      [{volume:.32,musicVolume:'壞檔',effectsVolume:1.5},.32,1],
+      [{musicVolume:.87,effectsVolume:-1},.87,0],
+    ]) {
+      let stored = JSON.stringify({...fields,muted:true,runs:8})
+      globalThis.localStorage = {getItem:()=>stored,setItem:(_,v)=>{ stored=v }}
+      const s = readSave()
+      assert.equal(s.musicVolume, music)
+      assert.equal(s.effectsVolume, effects)
+      assert.equal(s.runs,8)
+      assert.ok(s.muted && persist(s))
+      assert.deepEqual(readSave(),s)
+    }
   })
 
   test('四種起始武器與被動可在戰役及無盡生效，每日挑戰獨立', () => {

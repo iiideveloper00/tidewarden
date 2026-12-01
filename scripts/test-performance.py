@@ -29,7 +29,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
-def run(channel, samples, dense):
+def run(channel, samples, dense, audio):
     with tempfile.TemporaryDirectory() as temp:
         subprocess.run(["node", "--input-type=module", "-e", BUILD, temp], cwd=ROOT, check=True)
         server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=temp))
@@ -42,7 +42,7 @@ def run(channel, samples, dense):
                 page = context.new_page()
                 errors = []
                 page.on("pageerror", lambda e: errors.append(str(e)))
-                profile = {"runs": 1, "muted": True, "colorAssist": dense}
+                profile = {"runs": 1, "muted": not audio, "colorAssist": dense}
                 page.add_init_script("localStorage.setItem('tidewarden.harbor.v1', JSON.stringify(" + json.dumps(profile) + "))")
                 page.goto(f"http://127.0.0.1:{server.server_port}/")
                 page.locator('[data-action="start"]').first.tap()
@@ -50,7 +50,7 @@ def run(channel, samples, dense):
                 session = context.new_cdp_session(page)
                 session.send("Emulation.setCPUThrottlingRate", {"rate": 4})
                 result = page.evaluate("args => window.measureTide(...args)", [samples, dense])
-                result.update(chrome=browser.version, throttle=4, viewport=[390,844], dpr=2)
+                result.update(chrome=browser.version, throttle=4, viewport=[390,844], dpr=2, audio=audio)
                 print(json.dumps(result, indent=2))
                 assert not errors, errors
                 assert result["minVisible"] >= (1000 if dense else 800) and result["draws"] == samples
@@ -69,7 +69,8 @@ if __name__ == "__main__":
     parser.add_argument("--channel", default="chrome")
     parser.add_argument("--frames", type=int, default=600)
     parser.add_argument("--dense", action="store_true", help="使用色盲友善彈道與 1,024 個戰鬥物件")
+    parser.add_argument("--audio", action="store_true", help="壓測時同時播放配樂和戰鬥音效")
     args = parser.parse_args()
     if args.frames < 120:
         parser.error("至少取樣 120 個畫格")
-    run(args.channel, args.frames, args.dense)
+    run(args.channel, args.frames, args.dense, args.audio)

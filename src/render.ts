@@ -376,10 +376,25 @@ export class Renderer {
     const marginX = this.ox / this.scale + 8,
       marginY = this.oy / this.scale + 8
     c.drawImage(this.sky, -marginX + offsetX, -marginY + offsetY, W + 2 * marginX, H + 2 * marginY)
+    const rhythm = strength && g.phase === 'battle' ? g.audio.rhythm() : undefined
+    const tideLight = (rhythm?.beat ?? 0) * strength
+    if (rhythm) {
+      if (this.tier > 0) {
+        const radius = 142 + tideLight * 15
+        c.globalAlpha = tideLight * .32
+        c.drawImage(this.aura[g.boss?.alive ? 3 : (g.scoreSector + 2) % 6], CX - radius, CY - radius * 1.36, radius * 2, radius * 2)
+      }
+      if (rhythm.kill > .015) {
+        const x = CX + rhythm.pan * CX
+        const width = this.tier === 0 ? 110 : 190
+        c.globalAlpha = rhythm.kill * strength * .59
+        c.drawImage(this.aura[1], x - width/2, CY - width*.95, width, width*1.58)
+      }
+    }
     c.fillStyle = '#abdfec'
     for (let i = 0; i < this.stars.length; i += this.tier === 0 ? 3 : 1) {
       const s = this.stars[i]
-      c.globalAlpha = 0.2 + s.layer * 0.55 + Math.sin(g.time * (0.5 + s.layer) + s.x) * 0.13
+      c.globalAlpha = Math.min(1, 0.2 + s.layer * (0.55 + tideLight * .23) + Math.sin(g.time * (0.5 + s.layer) + s.x) * 0.13)
       const x = (s.x / W) * (W + 2 * marginX) - marginX + offsetX * s.layer * 1.8
       const y = (((s.y / H) * (H + 2 * marginY) + g.time * s.layer * 1.8) % (H + 2 * marginY + 18)) - marginY - 8
       c.fillRect(x, y, s.s, s.s)
@@ -442,7 +457,8 @@ export class Renderer {
       c.fillRect(0, 0, W, H)
       this.circle(CX, CY, 148 + Math.sin(g.time) * 6, '#c8a9ff55')
     }
-    c.drawImage(this.aura[1], CX - 22, CY - 46, 44, 44)
+    const lamp = 22 + tideLight*6
+    c.drawImage(this.aura[1], CX - lamp, CY - 24 - lamp, lamp*2, lamp*2)
     this.sprites.draw(c, 'tower', CX, CY, 77, 0, -1, fringe)
     if (g.shield > 0) {
       this.circle(CX, CY, 35, '#87e5f7aa', 1.5)

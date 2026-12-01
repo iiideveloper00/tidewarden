@@ -76,6 +76,13 @@ dialog.sheet { scroll-padding-block:12px calc(52px + env(safe-area-inset-bottom)
 .assist-legend span+span i { width:9px; height:9px; transform:rotate(45deg); border:2px solid #ffcb70; background:transparent; border-radius:0; }
 .setting { padding-block:10px; min-height:48px; }
 .setting input[type=range] { height:44px; }
+.score-player { margin:12px 0 22px; padding:14px; border:1px solid #3f6865; border-radius:10px; background:linear-gradient(122deg,#203d3c,#172932 72%); }
+.score-player label { display:flex; align-items:center; gap:8px; margin-bottom:8px; color:#a5e4cc; font-weight:650; font-size:.88rem; }
+.score-player select { width:100%; min-height:46px; padding:6px 8px; color:#f4eddc; background:#13282d; border:1px solid #486560; border-radius:5px; font:600 1rem var(--sans); }
+.score-player p { margin:8px 0 12px; color:#c4d3cf; font-size:.83rem; line-height:1.55; }
+.score-player > div { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.score-player button { min-height:45px; padding:5px; display:flex; gap:6px; align-items:center; justify-content:center; border:1px solid #476761; border-radius:6px; color:#c5e5d6; background:#203a39; font:600 .9rem var(--sans); }
+.score-player button[aria-pressed=true] { color:#ffe3ab; background:#3e382b; border-color:#9d865c; }
 .practice-entry,.share-entry { display:flex; width:100%; min-height:48px; align-items:center; justify-content:center; gap:9px; border:1px solid #6d6550; border-radius:6px; color:#f4dba7; background:linear-gradient(110deg,#35372f,#263138); font-size:.96rem; font-weight:650; }
 .practice-entry { margin-bottom:16px; }
 .practice-entry .ico:last-child { margin-left:auto; }

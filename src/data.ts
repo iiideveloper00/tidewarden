@@ -185,6 +185,8 @@ export interface Save {
   talents: Record<string, number>
   muted: boolean
   volume: number
+  musicVolume: number
+  effectsVolume: number
   shake: boolean
   effects: boolean
   haptics: boolean
@@ -213,6 +215,8 @@ export function readSave(): Save {
     talents: {},
     muted: false,
     volume: 0.55,
+    musicVolume: 0.55,
+    effectsVolume: 0.55,
     shake: true,
     effects: true,
     haptics: true,
@@ -241,6 +245,8 @@ export function readSave(): Save {
     if (v.control === 'relative' || v.control === 'offset' || v.control === 'direct') base.control = v.control
     if (v.hand === 'left' || v.hand === 'right') base.hand = v.hand
     if (Number.isFinite(v.volume)) base.volume = Math.min(1, Math.max(0, v.volume))
+    for (const key of ['musicVolume', 'effectsVolume'] as const)
+      base[key] = Number.isFinite(v[key]) ? Math.min(1, Math.max(0, v[key])) : base.volume
     if (Array.isArray(v.skins)) base.skins = [0, ...CORES.map((_,i) => i).slice(1).filter((i) => v.skins.includes(i))]
     if (base.skins.includes(v.skin)) base.skin = v.skin
     for (const t of TALENTS)

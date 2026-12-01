@@ -35,27 +35,39 @@ export function deepBossStep(g: Game, e: Enemy, dt: number) {
     if (e.windup > 0) return
     e.phase++
     const tier = e.stage
+    const origin = e.boss === 5 || e.boss === 6 ? e.anchorX : e.x
+    g.audio.play('bossCast', origin, e.boss, tier)
     switch (e.boss) {
       case 4:
         wheel(g, e.x, e.y, 10 + tier * 2, a)
         if (tier >= 2) e.repeat = 0.42
-        if (tier === 3) fan(g, e.anchorX, e.anchorY, 3, 0.17, 112)
+        if (tier === 3) {
+          g.audio.play('bossEcho', e.anchorX, e.boss, tier)
+          fan(g, e.anchorX, e.anchorY, 3, 0.17, 112)
+        }
         break
       case 5:
         fan(g, e.anchorX, e.anchorY, tier === 1 ? 1 : 3, 0.23, 112)
         g.ripple(e.anchorX, e.anchorY, 24, color)
         e.repeat = 0.48
-        if (tier === 3) fan(g, e.x, e.y, 5, 0.19, 81)
+        if (tier === 3) {
+          g.audio.play('bossEcho', e.x, e.boss, tier)
+          fan(g, e.x, e.y, 5, 0.19, 81)
+        }
         break
       case 6:
         e.submerged = false
         e.x = e.anchorX
         e.y = e.anchorY
         wheel(g, e.x, e.y, 9, a)
-        if (tier >= 2) fan(g, e.x, e.y, 3, 0.14, 124)
-        if (tier === 3) g.spawn(Kind.Borer, -1, e)
+        if (tier >= 2) {
+          g.audio.play('bossEcho', e.x, e.boss, tier)
+          fan(g, e.x, e.y, 3, 0.14, 124)
+        }
+        if (tier === 3 && g.spawn(Kind.Borer, -1, e)) g.audio.play('enemy',e.x,Kind.Borer)
         break
       case 7:
+        g.audio.play('bossEcho', e.anchorX, e.boss, tier)
         fan(g, e.x, e.y, 3, 0.21, 105)
         fan(g, e.anchorX, e.anchorY, 3, 0.21, 105)
         if (tier >= 2) wheel(g, e.x, e.y, 12, a)
@@ -67,6 +79,7 @@ export function deepBossStep(g: Game, e: Enemy, dt: number) {
     return
   }
   if (e.repeat > 0 && (e.repeat -= dt) <= 0) {
+    g.audio.play('bossEcho', e.boss === 5 ? e.otherX : e.x, e.boss, e.stage)
     if (e.boss === 5) {
       fan(g, e.otherX, e.anchorY, e.stage === 1 ? 1 : 3, 0.23, 112)
       g.ripple(e.otherX, e.anchorY, 24, color)
@@ -97,4 +110,5 @@ export function deepBossStep(g: Game, e: Enemy, dt: number) {
       e.anchorY = CY + Math.sin(a + 1.1) * 119
       break
   }
+  g.audio.play('bossWarn', e.boss === 5 || e.boss === 6 ? e.anchorX : e.x, e.boss, e.stage)
 }
