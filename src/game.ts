@@ -394,6 +394,8 @@ export class Game {
   precisionUntil = 0
   private riposteExpiries: number[] = []
   riposteHits = 0
+  bossBreaches = 0
+  breachBursts = 0
   get riposteTime() { return Math.max(0, (this.riposteExpiries.at(-1) ?? 0) - this.time) }
   get riposteCount() {
     return Number(this.riposteTime > 0) + Number(this.riposteExpiries.length === 2 && this.riposteExpiries[0] > this.time)
@@ -1242,7 +1244,10 @@ export class Game {
     }
   }
   get burstBossFraction() { return 0.26 + 0.08 * this.lv('nova') + 0.015 * this.perm('ignite') }
-  burstBossDamage(enemy: Enemy) { return enemy.max * this.burstBossFraction }
+  get breachBurstBonus() { return this.canCounterCurrent && this.bossBreach > 0 ? 0.08 : 0 }
+  burstBossDamage(enemy: Enemy) {
+    return enemy.max * (this.burstBossFraction + (enemy === this.boss ? this.breachBurstBonus : 0))
+  }
   get burstHeal() { return Math.min(this.maxHp - this.hp, 5 * this.lv('nova') + (this.keeper?.trait === 'afterglow' ? 10 : 0)) }
   get canBurst() {
     if (this.phase !== 'battle' || this.tide < 100) return false
@@ -1271,6 +1276,10 @@ export class Game {
     if (!this.canBurst) return false
     this.tide = 0
     this.bursts++
+    if (this.breachBurstBonus) {
+      this.breachBursts++
+      this.notify(CX, CY - 82, '破潮爆發', GOLD)
+    }
     this.burstFlash = 0.8
     this.burstMusic = 2.8
     this.finishShot('burst', CX, CY)
@@ -1371,6 +1380,7 @@ export class Game {
       if (!e.alive || e.hidden || e.submerged || !inCounterArc(arc, e)) continue
       this.damage(e, e.boss >= 0 ? Math.min(power, e.max * 0.04) : power, false, 'area', 'counter')
       if (e === this.boss && e.alive) {
+        this.bossBreaches++
         this.breachUntil = this.time + BREACH_WINDOW
         this.ripple(e.x, e.y, 40, GOLD, 0.55)
       }

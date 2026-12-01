@@ -61,7 +61,9 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const boss = g.boss
     if (boss?.alive) {
       bossFinish = g.burstBossDamage(boss) >= boss.hp
-      burstTip = bossFinish ? '可擊破首領' : '首領耐久 −' + Math.round(g.burstBossFraction * 100) + '%'
+      const percent = Math.round(100 * g.burstBossDamage(boss) / boss.max)
+      burstTip = g.breachBurstBonus ? (bossFinish ? '破潮 · 可擊破' : '破潮 · 首領 −' + percent + '%')
+        : bossFinish ? '可擊破首領' : '首領耐久 −' + percent + '%'
     } else {
       let targets = 0, obscured = false
       for (const e of g.enemies.items) {
@@ -247,6 +249,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   const burst = $<HTMLButtonElement>('#burst')
   burst.disabled = !burstReady
   burst.classList.toggle('ready', !burst.disabled)
+  burst.classList.toggle('breach-ready', burstReady && g.breachBurstBonus > 0 && !bossFinish)
   burst.classList.toggle('finisher-ready', burstReady && bossFinish && g.canCounterCurrent)
   $('#tide-fill').style.width = g.tide + '%'
   $('#burst-tip').textContent = burstTip

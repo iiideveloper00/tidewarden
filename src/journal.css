@@ -113,6 +113,13 @@ dialog.log-screen #dialog-body { width:100%; height:100%; padding:0; display:fle
 .awards-report[open] summary::after { transform:rotate(180deg); }
 .awards-report span,.awards-report b { margin-left:auto; font-size:0.75rem; }
 .awards-report p { margin:0; padding:7px 0; border-top:1px solid #4b4f41; color:#d7dcca; }
+.next-watch {
+  margin:12px 0; padding:12px 14px; border:1px solid #426365; border-radius:8px;
+  background:#152b34; color:#dbefeb;
+}
+.next-watch header { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; }
+.next-watch header span { color:#ffe3a2; }
+.next-watch p { margin:6px 0 0; line-height:1.55; }
 .report-screen .result-actions { position:sticky; bottom:-1px; background:#101e28; padding:9px 0 max(4px,env(safe-area-inset-bottom)); z-index:1; }
 .report-screen .result-actions button,.skin-tabs button { min-height:44px; }
 .skin-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }

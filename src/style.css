@@ -1317,6 +1317,8 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   background: linear-gradient(110deg, #193b39, #10272e);
 }
 .thumb-bar #burst.ready { background: linear-gradient(105deg, #a2ffdb, #60d5c2); }
+.thumb-bar #burst.breach-ready { background:linear-gradient(105deg,#e7d6ff,#ba9de9); color:#231a3a; border-color:#ecddff; }
+.thumb-bar #burst.breach-ready small { color:#382953; }
 .thumb-bar #burst.finisher-ready { background: linear-gradient(105deg, #ffe1a1, #efba77); color: #352612; border-color: #ffefc6; }
 .thumb-bar #burst.finisher-ready small { color: #50371c; }
 #repair-tide {

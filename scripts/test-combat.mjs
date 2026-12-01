@@ -858,7 +858,18 @@ try {
     assert.equal(first.counter.x, CX + 130)
     assert.equal(last.counter, undefined)
     assert.equal(last.breach, g.bossBreach)
+    assert.equal(g.burstBossDamage(boss), 170)
+    const unrelated = { ...boss }
+    assert.equal(g.burstBossDamage(unrelated), 130)
+    const hp = boss.hp
+    g.tide = 100
+    assert.equal(g.burst(), true)
+    assert.equal(hp - boss.hp, 170)
+    assert.equal(g.breachBursts, 1)
+    assert.equal(g.bossBreaches, 1)
+    assert.ok(g.bossBreach > 0)
     g.time += 3
+    assert.equal(g.burstBossDamage(boss), 130)
     g.onHit(boss, arrow)
     assert.equal(g.bossBreach, 0)
   })

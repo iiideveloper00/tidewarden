@@ -42,6 +42,13 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         nearRound() { game.fire(CX - 72, CY, Math.PI, 0, 4, true) },
         farRound() { game.fire(CX - 110, CY, 0, 220, 8, true) },
         lowBoss() { game.boss.hp = 180 },
+        routeState() { return [game.seed, game.passage.sector, game.depth] },
+        defeat() { game.hurt(10000) },
+        armBurst() {
+          for (let i = 0; i < 3; i++) game.intercept({ x: CX + 130, y: CY, vx: -120, vy: 0 })
+          game.tide = 100
+          game.boss.hp = 320
+        },
         battleTime() { return game.time },
         aim() { return game.targetAngle },
         reflected() { return game.weapons.counter?.damage },
@@ -221,7 +228,7 @@ def play(browser, url, relative, screens):
     expect(repair).to_be_enabled()
     expect(burst).to_be_enabled()
     page.evaluate('interceptionFixture.nearRound()')
-    expect(page.locator('#burst-tip')).to_have_text('首領耐久 −26%')
+    expect(page.locator('#burst-tip')).to_have_text('破潮 · 首領 −34%')
     expect(page.locator('#repair-tip')).to_have_text('＋22 · 清彈 1')
     assert page.locator('.thumb-bar').evaluate('e=>e.scrollWidth <= e.clientWidth')
     if screens and relative:
@@ -513,6 +520,51 @@ def play_reserve(browser, url):
     context.close()
 
 
+def play_breach_retry(browser, url):
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                  has_touch=True, is_mobile=True, service_workers='block')
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    profile = json.dumps({'runs': 1, 'typeSize': 'larger', 'quietLight': True, 'muted': True})
+    page.add_init_script(f'localStorage.setItem({json.dumps(KEY)}, {json.dumps(profile)})')
+    page.goto(url)
+    page.locator('[data-action=map]').first.tap()
+    page.locator('[data-action=campaign-start]').tap()
+    before = page.evaluate('interceptionFixture.routeState()')
+
+    # Send a real pointer down followed by a release with no intervening move event.
+    page.evaluate("""() => {
+        document.querySelector('#arena').addEventListener('pointerdown', event => {
+            window.releaseAt = () => event.target.dispatchEvent(new PointerEvent('pointerup', {
+                pointerId: event.pointerId, clientX: event.clientX + 65, clientY: event.clientY
+            }))
+        }, {once: true})
+    }""")
+    arena = page.locator('#arena').bounding_box()
+    page.mouse.move(arena['x'] + 150, arena['y'] + arena['height'] * .7)
+    page.mouse.down()
+    angle = page.evaluate('interceptionFixture.aim()')
+    page.evaluate('window.releaseAt()')
+    page.mouse.up()
+    assert page.evaluate('interceptionFixture.aim()') != angle
+
+    page.evaluate('interceptionFixture.setup(); interceptionFixture.armBurst()')
+    expect(page.locator('#burst-tip')).to_have_text('破潮 · 可擊破')
+    page.locator('#burst').tap()
+    page.evaluate('interceptionFixture.defeat()')
+    expect(page.locator('.next-watch')).to_contain_text('破綻 1 · 破潮爆發 1')
+    retry = page.get_by_role('button', name='重挑同一來潮', exact=True)
+    box = retry.bounding_box()
+    assert box['height'] >= 44 and 0 <= box['y'] <= 844 - box['height']
+    retry.tap()
+    assert page.evaluate('interceptionFixture.routeState()') == before
+    page.evaluate('interceptionFixture.defeat()')
+    expect(page.locator('.watch-comparison')).to_contain_text('精準攔截')
+    assert not errors, errors
+    context.close()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--engine', choices=['chromium', 'webkit', 'both'], default='both')
@@ -529,6 +581,8 @@ if __name__ == '__main__':
                 for engine in engines:
                     browser = getattr(pw, engine).launch(**({'channel': 'chrome'} if engine == 'chromium' else {}))
                     try:
+                        play_breach_retry(browser, f'http://127.0.0.1:{server.server_port}/')
+                        print(engine, '390×844 breach finisher, report, same-tide retry and release steering passed', flush=True)
                         play(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
                         print(engine, '390×844 touch interception, expiry, repair, burst and report passed', flush=True)
                         play_draft(browser, f'http://127.0.0.1:{server.server_port}/', args.screens, engine == 'chromium')

@@ -8,7 +8,7 @@ import './salvage.css'
 import './tide-briefing.css'
 import { dailyOrders, settleOrders } from './daily-orders'
 import { openingBriefing, openingBudget, openingSelection, orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
-import { watchComparison, watchReport, splitRecap } from './watch-report'
+import { watchComparison, watchReport, splitRecap, nextWatchFocus } from './watch-report'
 import { recordWatch, watchScore, type WatchScore } from './watch-record'
 import { departureStatus, salvageCollection, supplyDock, watchRecap } from './salvage-dock'
 import { oathBattleStatus, oathDock, oathSelection } from './oath-dock'
@@ -332,7 +332,7 @@ function guide() {
   if (!game || game.canCounterCurrent) rows.splice(1, 0,
     ['aim', '接彈、留燈與反潮', '金箭頭標出外圈來彈，斷開的小箭頭提示另一側。箭頭加上藍色虛線圈，代表目前彈道經過仍會亮著的留燈，可以先照顧另一邊。攔到兩發後，虛線扇面預估第三攔的反潮方向，首領在扇內時會被圈起。'],
     ['aim', '折潮箭與餘潮', '外圈精準攔截多蓄 3%，並存一發折潮箭，最多兩發，各保留四秒。箭形變成虛線代表剩一秒。折潮箭在首領破綻內造成傷害可多爭取 0.45 秒，剩餘時間最多三秒。光核攔彈、三連攔及滿燈的溢出潮汐全額存為餘潮，上限 18%。爆發與回護會補回餘潮。'])
-  if (!game || game.canCounterCurrent) rows.splice(2, 0, ['bolt', '滿潮與首領斬殺線', '星域與無盡中，爆發會等到可傷敵、清彈或修復時才開放。滿潮時，首領血條的小三角標出爆發能擊破的耐久線。按鈕轉成金色並寫著「可擊破首領」時，即可用一次爆發收尾。'])
+  if (!game || game.canCounterCurrent) rows.splice(2, 0, ['bolt', '滿潮與首領斬殺線', '星域與無盡中，爆發會等到可傷敵、清彈或修復時才開放。滿潮時，首領血條的小三角標出爆發能擊破的耐久線。反潮打開破綻時，爆發額外削去首領最大耐久的 8%，小三角也會往右移。按鈕轉成金色時，即可用一次爆發收尾。'])
   if (!game || game.canCounterCurrent) rows.push(
     ['flag', '留燈與移燈', '花 30% 蓄潮把燈放在光核位置。每波可放一盞，持續 5 秒，擋滿 3 發便回潮 12%。光核移到燈圈外後，可點「移燈續亮」免費搬動一次，保留攔彈容量並延長 1.5 秒，剩餘時間最多 5 秒。搬動前可在按鈕上查看預計秒數。'],
     ['bolt', '接力與超頻', '清空當前敵群且還有增援時，連擊最多暫停 1.25 秒，可先換邊迎敵。每累積 8 連擊，主光核射速提升 30%，持續 3 秒。精準攔彈可延長仍在計時的連擊 0.7 秒。'],
@@ -520,6 +520,7 @@ async function finish(retired = false) {
   const won = game.phase === 'victory' && !retired
   const voyage = game
   const score = voyage.mode === 'standard' ? watchScore(voyage) : undefined
+  const comparison = previousWatch ? watchComparison(score ?? watchScore(voyage), previousWatch, watchFromDeck) : ''
   let newWatchBest = false
   const place = voyageName(mode)
   const recordKey = boardKey(mode,voyage.trial?.key ?? voyage.dailyKey)
@@ -590,7 +591,7 @@ async function finish(retired = false) {
   const splits = voyage.splits.length ? '<details class="route-list"><summary>各席累計時間</summary><ol class="split-list">'+voyage.splits.map((t,i)=>'<li>'+CAPTAINS[ROTATION[i]].name+'<b>'+stopwatch(t)+'</b></li>').join('')+'</ol></details>' : ''
   const next = voyage.passage && won && sectorOpen(save.campaign, voyage.passage.sector + 1)
     ? SECTORS[voyage.passage.sector + 1] : undefined
-  const replayLabel = voyage.passage ? '重挑本星域' : voyage.sea ? '再聽一程' : '再次守夜'
+  const replayLabel = voyage.passage ? '重挑同一來潮' : voyage.sea ? '再聽一程' : '再次守夜'
   const share = `<button class="share-entry secondary" data-action="share-card">${icon('share',18)}${mode === 'standard' ? '製作分享圖' : '製作戰績分享圖'}</button>`
   const rematch = mode === 'standard' ? '<button class="secondary" data-action="rematch">'+icon('flag',16)+'重挑同一來潮</button>' : ''
   const actions = `<div class="result-actions">${voyage.passage
@@ -606,7 +607,7 @@ async function finish(retired = false) {
     'result',
     place+(voyage.trial?'　／　'+voyage.trial.key:''),
     outcome,
-    `${ribbons}${newWatchBest ? '<p class="watch-split watch-personal-best">刷新同潮最佳航次</p>' : ''}${score && previousWatch ? watchComparison(score, previousWatch, watchFromDeck) : ''}${splits}${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
+    `${ribbons}${nextWatchFocus(voyage, won, retired)}${newWatchBest ? '<p class="watch-split watch-personal-best">刷新同潮最佳航次</p>' : ''}${comparison}${splits}${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
     <div class="reward">${icon('gem', 32)}<div><small>本局航行星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
     ${watchReport(voyage, previousWatch)}
     ${voyage.oathDust ? '<p class="oath-recap"><strong>守夜誓約</strong><span>已計入航行星塵 ＋'+voyage.oathDust+'</span></p>' : ''}
@@ -820,7 +821,7 @@ function start(m: Voyage) {
   if (save.training === 'new' && m!=='zen') practice(m)
   else launch(m)
 }
-function launch(m: Voyage, rematch?: WatchScore, fromDeck = false) {
+function launch(m: Voyage, { rematch, fromDeck = false }: { rematch?: WatchScore; fromDeck?: boolean } = {}) {
   if (typeof m === 'object' && (!sectorOpen(save.campaign, m.sector) || m.depth < 0 || m.depth > depthLimit(save.campaign))) return
   if (typeof m === 'object') route = { ...m }
   holdMedal()
@@ -996,13 +997,16 @@ document.addEventListener('click', async (e) => {
       start('daily')
       break
     case 'again':
-      if (page === 'result') start(mode)
+      if (page === 'result' && game) {
+        if (game.passage) launch(game.passage, { rematch: watchScore(game) })
+        else start(mode)
+      }
       break
     case 'saved-tide':
-      if (!game && save.bestTide) launch('standard', save.bestTide, true)
+      if (!game && save.bestTide) launch('standard', { rematch: save.bestTide, fromDeck: true })
       break
     case 'rematch':
-      if (page === 'result' && game?.mode === 'standard') launch('standard', watchScore(game))
+      if (page === 'result' && game?.mode === 'standard') launch('standard', { rematch: watchScore(game) })
       break
     case 'next-passage':
       if (page === 'result' && game?.passage && game.phase === 'victory') {

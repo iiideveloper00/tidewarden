@@ -15,6 +15,21 @@ export function watchComparison(score: WatchScore, previous: WatchScore, fromDec
     }).join('')}</dl></section>`
 }
 
+export function nextWatchFocus(game: Game, won: boolean, retired: boolean) {
+  if (!game.canCounterCurrent || retired || (!game.blocks && !game.bosses && game.wave < 2)) return ''
+  const breach = game.bossBreaches
+  const bursts = game.breachBursts
+  const drill = bursts > 0 ? (won ? '再遇到首領時可先蓄滿潮汐，用第三攔再接一次爆發。'
+    : '下次把潮汐留到首領下一次破綻，再壓低它的耐久。')
+    : breach > 0 ? '你已打開首領破綻。下次在第三攔前存滿潮汐，看到「破潮」就按爆發。'
+    : game.wave >= 5 ? '接到兩發後，沿金色扇面找能打中首領的第三發。首領出現破綻時再爆發。'
+    : game.blocks ? '箭頭外有藍色虛線圈時，留燈能接那一路。用光核去攔另一側，接滿三發可反潮。'
+    : '沿外圈的來彈箭頭移動光核，迎上敵彈。每攔下一發都能蓄潮。'
+  return `<section class="next-watch" aria-label="下次守夜">
+    <header><strong>下次守夜</strong><span>${breach || bursts ? '破綻 ' + breach + ' · 破潮爆發 ' + bursts : '攔彈 ' + game.blocks + ' 發'}</span></header>
+    <p>${drill}</p></section>`
+}
+
 function orderName(order: WatchEntry['order']) {
   return order === 'crossfire' ? '裂潮' : order === 'rapid' ? '急潮' : '一般'
 }

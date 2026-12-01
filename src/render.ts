@@ -937,7 +937,7 @@ export class Renderer {
       if (g.canCounterCurrent && g.tide >= 100 && g.phase === 'battle') {
         const threshold = g.burstBossDamage(b)
         const x = 83 + 234 * Math.min(1, threshold / b.max)
-        c.fillStyle = threshold >= b.hp ? '#ffe4a3' : '#a2ffdb'
+        c.fillStyle = threshold >= b.hp ? '#ffe4a3' : g.breachBurstBonus ? '#e7d6ff' : '#a2ffdb'
         c.fillRect(x - 1, 32, 2, 7)
         c.beginPath()
         c.moveTo(x - 4, 39)

@@ -61,6 +61,13 @@ export function bindSteering(canvas: HTMLCanvasElement, game: Game, paint: Rende
   }
   canvas.onpointerup = (e) => {
     if (e.pointerId !== pointer) return
+    if (enabled()) {
+      moved ||= Math.hypot(e.clientX - downX, e.clientY - downY) > 13
+      if (e.clientX !== lastX || e.clientY !== lastY) {
+        move(e)
+        if (moved) onDrag?.()
+      }
+    }
     pointer = undefined
     game.aiming = false
     const now = performance.now()
