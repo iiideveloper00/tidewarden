@@ -23,6 +23,46 @@ try {
     console.log('✓', name)
   }
 
+  check('畫格吃緊會降階，持續有餘裕才回升，手動低粒子維持上限', () => {
+    const g = run()
+    const q = g.quality
+    const sample = (frames, interval, work, actors) => {
+      for (let i = 0; i < frames; i++) q.observe(interval, work, actors)
+    }
+    sample(120, 16.7, 5, 834)
+    assert.equal(q.tier, 1)
+    sample(90, 33.3, 17, 60)
+    assert.equal(q.tier, 0)
+    sample(240, 16.7, 3, 60)
+    assert.equal(q.tier, 0)
+    sample(500, 16.7, 3, 60)
+    assert.equal(q.tier, 2)
+    assert.equal(g.effectTier, 0)
+    g.emit(CX, CY, 1000, '#fff')
+    assert.equal(g.sparks.items.length, 80)
+  })
+
+  check('破盾保護限時；爆炸連殺依擊破順序計一次再生', () => {
+    const g = run()
+    g.equip('shield')
+    g.hurt(8)
+    g.hurt(8)
+    assert.equal(g.hp, g.maxHp)
+    for (let i = 0; i < 12; i++) g.step(dt)
+    g.hurt(8)
+    assert.ok(g.hp < g.maxHp)
+    g.kills = 4
+    g.hp = 30
+    g.equip('mend')
+    const fuse = g.spawn(Kind.Fuse, -1, origin)
+    fuse.windup = 1
+    const mote = g.spawn(Kind.Mote, -1, origin)
+    mote.hp = 1
+    g.damage(fuse, fuse.hp)
+    assert.equal(g.kills, 6)
+    assert.equal(g.hp, 33)
+  })
+
   check('八種暗潮能分裂、揭形、破盾、引爆、狙擊、治療、潛行與解隊', () => {
     const g = run()
     const brood = g.spawn(Kind.Brood, -1, origin)

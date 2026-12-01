@@ -44,24 +44,32 @@ export class Grid<T extends Point & { alive: boolean }> {
   private readonly cols = 12
   private readonly rows = 17
   private cells: T[][] = Array.from({ length: this.rows * this.cols }, () => [])
+  private counts = new Uint16Array(this.rows * this.cols)
   private index(v: number, max: number) {
     return clamp(Math.floor((v + 44) / this.size), 0, max - 1)
   }
   rebuild(items: T[]) {
-    for (const cell of this.cells) cell.length = 0
-    for (const o of items)
-      if (o.alive) this.cells[this.index(o.y, this.rows) * this.cols + this.index(o.x, this.cols)].push(o)
+    this.counts.fill(0)
+    for (const o of items) {
+      if (!o.alive) continue
+      const cell = this.index(o.y, this.rows) * this.cols + this.index(o.x, this.cols)
+      this.cells[cell][this.counts[cell]++] = o
+    }
   }
   near(x: number, y: number, r: number, out: T[]) {
-    out.length = 0
+    let found = 0
     const x1 = this.index(x - r, this.cols),
       x2 = this.index(x + r, this.cols)
     const y1 = this.index(y - r, this.rows),
       y2 = this.index(y + r, this.rows)
     for (let row = y1; row <= y2; row++)
       for (let col = x1; col <= x2; col++) {
-        for (const target of this.cells[row * this.cols + col]) if (target.alive) out.push(target)
+        const index = row * this.cols + col, cell = this.cells[index]
+        for (let i = 0; i < this.counts[index]; i++) {
+          if (cell[i].alive) out[found++] = cell[i]
+        }
       }
+    out.length = found
     return out
   }
 }

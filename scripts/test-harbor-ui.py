@@ -1,6 +1,7 @@
 """Exercise first launch, paused replay and PNG export with real Chromium touch events."""
 import argparse
 import struct
+import time
 from playwright.sync_api import sync_playwright
 
 
@@ -76,9 +77,23 @@ def verify(browser, url):
     tap("start")
     page.locator("#arena").wait_for()
     assert not page.locator("dialog[open]").count()
+    # Keep steering across the wave transition, then tap the very first draft.
+    # Chromium sometimes omits a compatibility click following a touch drag.
+    choices = page.locator('dialog[open] [data-action="choose"]')
+    deadline = time.monotonic() + 45
+    while not choices.count() and time.monotonic() < deadline:
+        drag(session, 180, 545, 48, -38)
+        page.wait_for_timeout(180)
+    assert choices.count() == 3
+    card = choices.first
+    box = card.bounding_box()
+    drag(session, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, 0, -45)
+    assert choices.count() == 3, "捲動選卡時誤觸裝配"
+    card.tap()
+    page.wait_for_function("document.querySelector('#hud-wave').textContent === '02'")
     assert not errors, errors
     context.close()
-    print("通過首航教學、暫停重練、戰報下載、存檔重讀與再次出航")
+    print("通過首航教學、暫停重練、戰報下載、存檔重讀與拖曳後單點選卡")
 
 
 if __name__ == "__main__":

@@ -42,10 +42,9 @@ export function deepBossStep(g: Game, e: Enemy, dt: number) {
         if (tier === 3) fan(g, e.anchorX, e.anchorY, 3, 0.17, 112)
         break
       case 5:
-        for (const x of [e.anchorX, e.otherX]) {
-          fan(g, x, e.anchorY, tier === 1 ? 1 : 3, 0.16, 112)
-          g.ripple(x, e.anchorY, 24, color)
-        }
+        fan(g, e.anchorX, e.anchorY, tier === 1 ? 1 : 3, 0.23, 112)
+        g.ripple(e.anchorX, e.anchorY, 24, color)
+        e.repeat = 0.48
         if (tier === 3) fan(g, e.x, e.y, 5, 0.19, 81)
         break
       case 6:
@@ -67,7 +66,12 @@ export function deepBossStep(g: Game, e: Enemy, dt: number) {
     e.attack = (e.boss === 6 ? 3.8 : 2.95) - tier * 0.27
     return
   }
-  if (e.repeat > 0 && (e.repeat -= dt) <= 0) wheel(g, e.x, e.y, 14, a + 0.22)
+  if (e.repeat > 0 && (e.repeat -= dt) <= 0) {
+    if (e.boss === 5) {
+      fan(g, e.otherX, e.anchorY, e.stage === 1 ? 1 : 3, 0.23, 112)
+      g.ripple(e.otherX, e.anchorY, 24, color)
+    } else wheel(g, e.x, e.y, 14, a + 0.22)
+  }
   const radius = e.boss === 5 ? 133 : 144
   e.x += (CX + Math.cos(a) * radius - e.x) * dt * 1.65
   e.y += (CY + Math.sin(a) * radius - e.y) * dt * 1.65

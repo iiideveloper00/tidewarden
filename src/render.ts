@@ -23,6 +23,39 @@ function glowSprite(r: number, g: number, b: number) {
   c.fillRect(0, 0, 64, 64)
   return canvas
 }
+function lighthouseBeam() {
+  const tile = document.createElement('canvas')
+  tile.width = 178
+  tile.height = 36
+  const c = tile.getContext('2d')!
+  const ink = c.createLinearGradient(0, 0, tile.width, 0)
+  ink.addColorStop(0, '#ffcd6b42')
+  ink.addColorStop(1, '#ffc76f00')
+  c.fillStyle = ink
+  c.beginPath()
+  c.moveTo(0, 18)
+  c.lineTo(178, 0)
+  c.lineTo(178, 36)
+  c.fill()
+  return tile
+}
+function hostileMarker() {
+  const tile = document.createElement('canvas')
+  tile.width = tile.height = 28
+  const c = tile.getContext('2d')!
+  c.scale(2, 2)
+  c.lineWidth = 3.1
+  c.strokeStyle = '#ffcb70'
+  c.beginPath()
+  c.moveTo(7, 2)
+  c.lineTo(11, 7)
+  c.lineTo(7, 12)
+  c.lineTo(3, 7)
+  c.closePath()
+  c.lineJoin = 'round'
+  c.stroke()
+  return tile
+}
 function makeSky(seed: number, sector?: number) {
   const canvas = document.createElement('canvas')
   canvas.width = 220
@@ -67,6 +100,12 @@ function makeSky(seed: number, sector?: number) {
     ctx.imageSmoothingEnabled = false
     ctx.drawImage(planet(sector), sector % 2 ? 126 : -18, 14, 104, 85)
   }
+  // Distant stars travel with the nebula. Only the nearby stars need per-frame twinkle.
+  ctx.fillStyle = '#abdfec'
+  for (let i = 0; i < 108; i++) {
+    ctx.globalAlpha = 0.2 + rng() * 0.35
+    ctx.fillRect(rng() * canvas.width, rng() * canvas.height, 0.65, 0.65)
+  }
   return canvas
 }
 export class Renderer {
@@ -79,6 +118,9 @@ export class Renderer {
   private w = 0
   private h = 0
   private ratio = 1
+  private tier = -1
+  private readonly beam = lighthouseBeam()
+  private readonly hostileGlyph = hostileMarker()
   private zoom = 1
   private panX = 0
   private panY = 0
@@ -105,7 +147,7 @@ export class Renderer {
     this.ctx = canvas.getContext('2d', { alpha: false })!
     this.sky = makeSky(game.seed, game.passage?.sector)
     const rng = random(game.seed ^ 0x32155)
-    this.stars = Array.from({ length: 158 }, () => ({
+    this.stars = Array.from({ length: 50 }, () => ({
       x: rng() * (W + 18) - 9,
       y: rng() * (H + 20) - 10,
       s: 0.45 + rng() * 1.15,
@@ -122,9 +164,7 @@ export class Renderer {
     const bounds = this.canvas.getBoundingClientRect()
     this.w = bounds.width
     this.h = bounds.height
-    this.ratio = Math.min(window.devicePixelRatio || 1, 2)
-    this.canvas.width = Math.max(1, Math.round(this.w * this.ratio))
-    this.canvas.height = Math.max(1, Math.round(this.h * this.ratio))
+    this.resizeBuffer()
     this.scale = Math.min(this.w / W, this.h / H) || 1
     this.ox = (this.w - W * this.scale) / 2
     this.oy = (this.h - H * this.scale) / 2
@@ -134,6 +174,14 @@ export class Renderer {
     this.wavefront.style.top = y - 120 + 'px'
     this.waveScale = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) / 120
     this.draw()
+  }
+  private resizeBuffer() {
+    this.tier = this.game.quality.tier
+    this.ratio = Math.min(window.devicePixelRatio || 1, 1 + this.tier * 0.5)
+    const w = Math.max(1, Math.round(this.w * this.ratio))
+    const h = Math.max(1, Math.round(this.h * this.ratio))
+    if (this.canvas.width !== w) this.canvas.width = w
+    if (this.canvas.height !== h) this.canvas.height = h
   }
   point(x: number, y: number) {
     const r = this.canvas.getBoundingClientRect()
@@ -194,7 +242,7 @@ export class Renderer {
     }
     c.closePath()
     c.fill()
-    for (let layer = 0; layer < (g.save.effects ? 2 : 0); layer++) {
+    for (let layer = 0; layer < g.effectTier; layer++) {
       c.beginPath()
       for (let i = 0; i < trail.length; i++) {
         const q = trail[(this.trailHead + 1 + i) % trail.length]
@@ -267,8 +315,12 @@ export class Renderer {
       this.sprites.draw(c, 'boss7', e.anchorX, e.anchorY, 40, -e.age * 0.2)
       c.globalAlpha = 1
     }
-    if (e.windup <= 0) return
     const col = this.game.save.colorAssist ? '#ffd176' : e.boss >= 0 ? CAPTAINS[e.boss].color : '#ff9b9b'
+    if (e.boss === 5 && e.repeat > 0) {
+      this.sight(e.otherX, e.anchorY, CX, CY, col)
+      this.circle(e.otherX, e.anchorY, 5 + 10 * e.repeat, col, 2)
+    }
+    if (e.windup <= 0) return
     if (e.boss === 5) {
       for (const x of [e.anchorX, e.otherX]) {
         this.sight(e.x, e.y, x, e.anchorY, col)
@@ -291,6 +343,7 @@ export class Renderer {
     } else this.sight(e.x, e.y, CX, CY, col)
   }
   draw() {
+    if (this.tier !== this.game.quality.tier) this.resizeBuffer()
     const c = this.ctx,
       g = this.game,
       k = this.scale * this.ratio,
@@ -307,9 +360,6 @@ export class Renderer {
     const progress = 1 - g.cinema / g.cinemaDuration
     const lens = strength * Math.min(1, progress * 11) * (1 - progress) ** 1.4
     const fringe = lens * 5 + strength * g.flash * 4
-    c.setTransform(this.ratio, 0, 0, this.ratio, 0, 0)
-    c.fillStyle = '#07121d'
-    c.fillRect(0, 0, this.w, this.h)
     let dx = 0,
       dy = 0
     if (g.save.shake && g.shake > 0) {
@@ -327,7 +377,8 @@ export class Renderer {
       marginY = this.oy / this.scale + 8
     c.drawImage(this.sky, -marginX + offsetX, -marginY + offsetY, W + 2 * marginX, H + 2 * marginY)
     c.fillStyle = '#abdfec'
-    for (const s of this.stars) {
+    for (let i = 0; i < this.stars.length; i += this.tier === 0 ? 3 : 1) {
+      const s = this.stars[i]
       c.globalAlpha = 0.2 + s.layer * 0.55 + Math.sin(g.time * (0.5 + s.layer) + s.x) * 0.13
       const x = (s.x / W) * (W + 2 * marginX) - marginX + offsetX * s.layer * 1.8
       const y = (((s.y / H) * (H + 2 * marginY) + g.time * s.layer * 1.8) % (H + 2 * marginY + 18)) - marginY - 8
@@ -364,19 +415,10 @@ export class Renderer {
       c.fillRect(g.radius - 1, -2, 2, 4)
     }
     c.restore()
-    // Rotating lighthouse beam, shaded once per frame without shadow filters.
     c.save()
     c.translate(CX, CY - 18)
     c.rotate(g.time * 0.39)
-    const beam = c.createLinearGradient(0, 0, 178, 0)
-    beam.addColorStop(0, '#ffcd6b42')
-    beam.addColorStop(1, '#ffc76f00')
-    c.fillStyle = beam
-    c.beginPath()
-    c.moveTo(0, 0)
-    c.lineTo(178, -18)
-    c.lineTo(178, 18)
-    c.fill()
+    c.drawImage(this.beam, 0, -18)
     c.restore()
     if (g.wellLife > 0) {
       c.save()
@@ -485,6 +527,7 @@ export class Renderer {
       const hostile = layer >= 2,
         hot = layer % 2 === 1,
         trail = hot ? 0.023 : 0.045
+      if (this.tier === 0 && !hot) continue
       c.globalAlpha = hot ? 1 : 0.28
       const gold = g.lv('prism') || g.lv('return') || g.lv('quake')
       c.strokeStyle = g.save.colorAssist ? (hostile ? '#ffcb70' : '#8edfff') : hostile
@@ -499,6 +542,11 @@ export class Renderer {
             ? '#b9ffec'
             : col
       c.lineWidth = (hostile ? 3.1 : 2 + g.lv('mass') * 0.8) * (hot ? 1 : 2.5)
+      if (this.tier === 0 && hostile && g.save.colorAssist) {
+        for (const p of g.bullets.items)
+          if (p.alive && p.enemy) c.drawImage(this.hostileGlyph, p.x - 7, p.y - 7, 14, 14)
+        continue
+      }
       c.beginPath()
       for (const p of g.bullets.items) {
         if (!p.alive || p.enemy !== hostile) continue
@@ -518,7 +566,7 @@ export class Renderer {
     for (const p of g.sparks.items) {
       c.globalAlpha = clamp(p.life / p.max, 0, 1) * (g.save.quietLight ? 0.45 : 1)
       c.fillStyle = p.color
-      if (p.kind === 0 && g.save.effects) {
+      if (p.kind === 0 && g.effectTier === 2) {
         c.strokeStyle = p.color
         c.lineWidth = p.size * 0.78
         c.beginPath()

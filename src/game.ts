@@ -7,6 +7,7 @@ import type { Soundscape } from './audio'
 import { Haptics } from './haptics'
 import { FINAL_WAVE, KEEPERS, SECTORS, type Passage } from './campaign'
 import { FOG_REACH, SAFE_ORBIT, Weather } from './weather'
+import { FrameQuality } from './frame-quality'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
 export type Voyage = 'standard' | 'daily' | Passage
@@ -86,6 +87,8 @@ const CYAN = '#61ffdb',
 const variantBase = { speed: 1, fire: 1, hull: 1, tide: 1, count: 1 }
 
 export class Game {
+  readonly quality = new FrameQuality()
+  get effectTier() { return this.save.effects ? this.quality.tier : 0 }
   readonly enemies = new Pool(enemy, 420, 100)
   readonly bullets = new Pool(shot, 1100, 180)
   readonly sparks = new Pool(particle, 850, 250)
@@ -99,6 +102,8 @@ export class Game {
   readonly grid = new Grid<Enemy>()
   readonly targets: Enemy[] = []
   readonly secondary: Enemy[] = []
+  private readonly locks: Enemy[] = []
+  private readonly arcVisited: number[] = []
   readonly cores: Point[] = []
   readonly drones: Point[] = []
   readonly levels: Record<string, number> = {}
@@ -144,6 +149,7 @@ export class Game {
   comboTime = 0
   shield = 0
   shieldTime = 0
+  private shieldGrace = 0
   budget = 0
   total = 0
   spawned = 0
@@ -222,8 +228,9 @@ export class Game {
   move(x: number, y: number) {
     const dx = x - CX,
       dy = y - CY
-    if (Math.hypot(dx, dy) > 5) this.targetAngle = Math.atan2(dy, dx)
-    this.targetRadius = clamp(Math.hypot(dx, dy), 46, 151)
+    const radius = Math.hypot(dx, dy)
+    if (radius > 5) this.targetAngle = Math.atan2(dy, dx)
+    this.targetRadius = clamp(radius, 46, 151)
   }
   startWave() {
     this.wave++
@@ -250,6 +257,7 @@ export class Game {
     this.audio.play(this.wave % 5 === 0 ? 'boss' : 'wave')
     if (this.wave % 5 === 0) {
       this.boss = this.spawn(0, this.weather?.sector.boss ?? bossAt(this.wave))
+      if (this.boss?.boss === 5) this.spawnTime = 1.6
     }
     this.updateScore(0)
   }
@@ -279,7 +287,7 @@ export class Game {
     const facing = boss ? (e.boss === 2 ? e.angle : Math.sin(e.age) * 0.1) : e.angle
     for (let i = 0; i < 4; i++) {
       if (!boss && this.shards.items.length >= this.shards.limit - 4) break
-      if (!this.save.effects && i % 2) continue
+      if (!boss && (this.effectTier < 2 && i % 2 || this.effectTier === 0 && i > 0)) continue
       const s = this.shards.take()
       if (!s) break
       // Split the actual atlas tile into quarters; start each piece in its original position.
@@ -399,7 +407,8 @@ export class Game {
     this.budget -= count
     this.spawned += count
     const interval = Math.max(0.28, 0.84 - this.wave * 0.017) * (1 - this.latePressure * 0.24)
-    this.spawnTime = interval * (0.84 + this.encounters() * 0.32) * (1 + (count - 1) * 0.68)
+    const escortSpacing = this.boss?.boss === 5 ? 1.4 : 1
+    this.spawnTime = interval * (0.84 + this.encounters() * 0.32) * (1 + (count - 1) * 0.68) * escortSpacing
   }
   private nearest(x: number, y: number, exclude = -1, max = Infinity) {
     let best: Enemy | undefined,
@@ -445,11 +454,13 @@ export class Game {
       if (!target) continue
       fired = true
       const a = Math.atan2(target.y - s.y, target.x - s.x)
-      const count = drone ? 1 : 1 + this.lv('split')
+      const satellite = !drone && s !== this.cores[0]
+      const split = drone ? 0 : this.lv('split')
+      const count = 1 + (satellite ? Math.min(2, split) : split)
       const damage =
         (9.4 * (1 + 0.28 * this.lv('power')) + this.lv('mass') * 2) *
         (1 + 0.08 * this.perm('focus')) *
-        (drone ? 0.56 : s === this.cores[0] ? 1 : 0.78)
+        (drone ? 0.56 : satellite ? 0.78 / (1 + 0.32 * (count - 1)) : 1 / (1 + 0.10 * split))
       if (drone && this.lv('hive')) {
         for (const side of [-1, 1]) {
           const x = s.x - Math.sin(a) * 10 * side,
@@ -459,13 +470,14 @@ export class Game {
         continue
       }
       const lockRange = this.weather?.active('mist') ? FOG_REACH : 210
-      const locks =
-        !drone && this.lv('prism')
-          ? this.grid
-              .near(s.x, s.y, lockRange, this.targets)
-              .filter(e => !e.hidden && !e.submerged && d2(e, s) < lockRange ** 2)
-              .sort((l, r) => d2(s, l) - d2(s, r))
-          : []
+      const locks = this.locks
+      let visible = 0
+      if (!drone && this.lv('prism')) {
+        for (const e of this.grid.near(s.x, s.y, lockRange, this.targets))
+          if (!e.hidden && !e.submerged && d2(e, s) < lockRange ** 2) locks[visible++] = e
+      }
+      locks.length = visible
+      if (visible > 1) locks.sort((l, r) => d2(s, l) - d2(s, r))
       for (let i = 0; i < count; i++) {
         const lock = locks.length ? locks[i % locks.length] : undefined
         this.fire(
@@ -486,7 +498,8 @@ export class Game {
     if (fired && !drone) this.audio.play('shoot')
   }
   emit(x: number, y: number, n: number, color: string, speed = 62) {
-    if (!this.save.effects) n = Math.ceil(n * 0.32)
+    const tier = this.effectTier
+    if (tier < 2) n = Math.min(Math.ceil(n * (tier ? 0.52 : 0.22)), (tier ? 240 : 80) - this.sparks.items.length)
     for (let i = 0; i < n; i++) {
       const p = this.sparks.take()
       if (!p) break
@@ -504,11 +517,22 @@ export class Game {
   }
   notify(x: number, y: number, text: string, color: string) {
     const t = this.labels.take()
-    if (t) Object.assign(t, { x, y, life: 0.68, text, color })
+    if (!t) return
+    t.x = x
+    t.y = y
+    t.life = 0.68
+    t.text = text
+    t.color = color
   }
   ripple(x: number, y: number, end: number, color: string, duration = 0.4) {
     const r = this.rings.take()
-    if (r) Object.assign(r, { x, y, r: 2, end, life: duration, max: duration, color })
+    if (!r) return
+    r.x = x
+    r.y = y
+    r.r = 2
+    r.end = end
+    r.life = r.max = duration
+    r.color = color
   }
   private link(a: Point, b: Point, color: string) {
     const bolt = this.bolts.take()
@@ -538,9 +562,13 @@ export class Game {
     this.audio.play('loot')
   }
   private lootStep(dt: number) {
+    const reach = (48 + this.perm('magnet') * 7) ** 2
     for (const item of this.drops.items) {
       item.age += dt
-      const core = this.cores.find(c => d2(c, item) < (48 + this.perm('magnet') * 7) ** 2)
+      let core: Point | undefined
+      for (const candidate of this.cores) {
+        if (d2(candidate, item) < reach) { core = candidate; break }
+      }
       const dest = core ?? center
       if (core || item.age > 4) {
         const dist = Math.sqrt(d2(item, dest))
@@ -625,6 +653,7 @@ export class Game {
     }
     e.alive = false
     this.kills++
+    if (this.kills % 5 === 0) this.hp = Math.min(this.maxHp, this.hp + this.lv('mend') * 3)
     hit.kills++
     if (e.affix || e.boss >= 0) {
       if (e.affix) this.elites++
@@ -671,7 +700,6 @@ export class Game {
         this.impactReady = this.time + 0.16
       }
     }
-    if (this.kills % 6 === 0) this.hp = Math.min(this.maxHp, this.hp + this.lv('mend') * 2)
     if (e.boss >= 0) {
       this.bosses++
       this.defeatedBoss = e.boss
@@ -683,8 +711,11 @@ export class Game {
     }
   }
   hurt(n: number) {
+    if (this.shieldGrace > 0) return
     if (this.shield > 0) {
+      if (this.shield === this.lv('shield')) this.shieldTime = 10
       this.shield--
+      if (this.lv('shield')) this.shieldGrace = 0.18
       this.ripple(CX, CY, 65, CYAN)
       this.emit(CX, CY, 12, CYAN)
       return
@@ -951,9 +982,11 @@ export class Game {
         if (next !== e && d2(e, next) < (r + next.r) ** 2) this.damage(next, p.damage * 0.36, false, 'area', 'blast')
     }
     if (this.lv('arc') && (this.lv('storm') || this.rand() < 0.32)) {
-      const visited = [e.id]
+      const visited = this.arcVisited
+      visited.length = 1
+      visited[0] = e.id
       let last = e
-      const reach = this.wellLife > 0 && d2(e, { x: this.wellX, y: this.wellY }) < 90 ** 2 ? 125 : 85
+      const reach = this.wellLife > 0 && (e.x - this.wellX) ** 2 + (e.y - this.wellY) ** 2 < 90 ** 2 ? 125 : 85
       for (let i = 0; i < this.lv('arc'); i++) {
         let found: Enemy | undefined,
           dist = reach ** 2
@@ -1075,11 +1108,12 @@ export class Game {
         this.emit(e.x, e.y, 4, CYAN)
       }
     }
-    this.drones.forEach((d, i) => {
+    for (let i = 0; i < this.drones.length; i++) {
+      const d = this.drones[i]
       const a = this.time * 1.6 + (i * TAU) / this.drones.length
       d.x = CX + Math.cos(a) * 47
       d.y = CY + Math.sin(a) * 47
-    })
+    }
   }
   private waveEnd() {
     this.waves = this.wave
@@ -1092,8 +1126,8 @@ export class Game {
       return
     }
     this.phase = 'upgrade'
-    const respite = this.time < 180 ? 4 : 1
-    const repair = respite + this.lv('repair') * 6 + this.perm('regen') * 3 + (this.keeper?.trait === 'relief' ? 4 : 0)
+    const respite = Math.round(4 - 3 * this.latePressure)
+    const repair = respite + this.lv('repair') * 7 + this.perm('regen') * 3 + (this.keeper?.trait === 'relief' ? 4 : 0)
     this.hp = Math.min(this.maxHp, this.hp + Math.floor(repair * (this.depth >= 2 ? 0.5 : 1)))
     const choices = CARDS.filter(c => this.lv(c.id) < 5)
     // Once every system is fully upgraded the three basic systems remain draftable.
@@ -1120,11 +1154,11 @@ export class Game {
     this.discoveries.add((EVOLUTIONS.some(e => e.id === id) ? 'evo/' : 'card/') + id)
     this.levels[id] = this.lv(id) + 1
     if (id === 'hull') {
-      const reinforcement = 22 + this.perm('refit') * 4
+      const reinforcement = 26 + this.perm('refit') * 4
       this.maxHp += reinforcement
       this.hp += reinforcement
     }
-    if (id === 'repair') this.hp = Math.min(this.maxHp, this.hp + 9)
+    if (id === 'repair') this.hp = Math.min(this.maxHp, this.hp + 14)
     if (id === 'shield') this.shield++
     if (id === 'core') this.cores.push({ ...center })
     if (id === 'drone') this.drones.push({ ...center })
@@ -1196,10 +1230,11 @@ export class Game {
       this.slow = 1.3 + this.lv('slow') * 0.48
       this.slowTime = 8
     }
+    this.shieldGrace = Math.max(0, this.shieldGrace - dt)
     if (this.lv('shield') && this.shield < this.lv('shield') && (this.shieldTime -= dt) <= 0) {
       this.shield++
-      this.shieldTime = 12
-    } else if (this.shield === this.lv('shield')) this.shieldTime = 12
+      this.shieldTime = 10
+    }
     if (this.budget > 0 && (this.spawnTime -= dt) <= 0) this.spawnGroup()
     let closeEnemies = 0
     for (const e of this.enemies.items) {

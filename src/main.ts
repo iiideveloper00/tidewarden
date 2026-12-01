@@ -134,7 +134,7 @@ function home() {
       <div class="module-grid">${moduleCard('daily', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
     </section><button class="archive-entry" data-action="archive"><i class="entry-folio">${icon('archive',30)}</i><span><strong>暗潮圖鑑</strong><em>已登錄 ${save.journal.seen.length}／${ARCHIVE_SIZE} · 觀測與裝配筆記</em></span>${icon('chevron',18)}</button>
     <div class="deck-links"><button class="deck-guide" data-action="guide">${icon('book',16)}操作指南</button><button class="deck-guide" data-action="settings">${icon('settings',16)}終端設定</button></div>
-    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.5</span></footer>
+    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.6</span></footer>
   </div>`
   refreshTools()
   drawTiles(deck)
@@ -332,6 +332,7 @@ function settings() {
       ${typeof navigator.vibrate === 'function' ? '' : '<p class="setting-note">此瀏覽器未提供裝置震動。</p>'}
       <h3 class="setting-group">戰場與音效</h3>${slider('intensity', '鏡頭與閃光強度')}
       ${toggle('shake', '畫面震動', save.shake)}${toggle('effects', '高密度粒子', save.effects)}
+      <p class="setting-note">開啟後，戰場會依畫格時間調整粒子與拖尾。關閉可固定使用少量粒子。</p>
       ${slider('volume', '主音量')}${toggle('muted', '靜音', save.muted)}</div>
       <button class="secondary wide" data-action="fullscreen">${icon('expand', 17)}${document.fullscreenElement ? '離開全螢幕' : '切換全螢幕'}</button>`,
   )
@@ -361,7 +362,7 @@ function upgrades() {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `<div class="draft-heading"><p class="muted">為下一波裝配一項強化。</p><button data-action="recipes">${icon('book',15)}配方</button></div><div class="upgrade-list ${save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+    `<div class="draft-controls"><div class="draft-heading"><p class="muted">為下一波裝配一項強化。</p><button data-action="recipes">${icon('book',15)}配方</button></div><div class="upgrade-list ${save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
       const recipe = EVOLUTIONS.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
         '進化搭配 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : '')) : ''
@@ -369,9 +370,10 @@ function upgrades() {
       <span class="card-back" aria-hidden="true">${logo}</span>
       <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
       <small><b>${RARITIES[c.rarity]}</b> · ${FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em>${c.desc}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}
-      </span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>`,
+    </span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div></div>`,
     false,
   )
+  bindBattleButtons($('.draft-controls'))
 }
 async function finish(retired = false) {
   if (!game || evaluated) return
@@ -563,9 +565,11 @@ function hud(force = false) {
 }
 function loop(t: number) {
   if (!game || !paint || evaluated) return
-  const elapsed = Math.min(0.1, Math.max(0, (t - prevTime) / 1000))
+  const interval = t - prevTime
+  const elapsed = Math.min(0.1, Math.max(0, interval / 1000))
   prevTime = t
   if (!paused) {
+    const started = performance.now()
     accumulator += elapsed
     while (accumulator >= 1 / 60 && game.phase === 'battle') {
       game.step(1 / 60)
@@ -577,6 +581,7 @@ function loop(t: number) {
       hud()
       hudTick = 0.1
     }
+    game.quality.observe(interval, performance.now() - started, game.bullets.items.length + game.enemies.items.length)
     if (game.phase === 'upgrade') {
       hud(true)
       upgrades()
@@ -590,17 +595,38 @@ function loop(t: number) {
   frameId = requestAnimationFrame(loop)
 }
 let resetTouch = () => {}
+function bindBattleButtons(controls: HTMLElement) {
+  // Chromium may suppress the next compatibility click after steering. Accept an
+  // actual tap that began on this button, including while the cards are flipping.
+  let pressed: HTMLButtonElement | null = null
+  let id = -1, x = 0, y = 0
+  controls.addEventListener('touchstart', e => {
+    pressed = e.touches.length === 1 ? (e.target as Element).closest('button') : null
+    if (!pressed) return
+    const touch = e.touches[0]
+    id = touch.identifier
+    x = touch.clientX
+    y = touch.clientY
+  }, { passive: true })
+  controls.addEventListener('touchmove', e => {
+    const touch = e.touches[0]
+    if (e.touches.length !== 1 || Math.hypot(touch.clientX - x, touch.clientY - y) > 10) pressed = null
+  }, { passive: true })
+  controls.addEventListener('touchcancel', () => { pressed = null })
+  controls.addEventListener('touchend', e => {
+    const button = pressed
+    pressed = null
+    if (!button || button.disabled || e.touches.length || e.changedTouches.length !== 1) return
+    const touch = e.changedTouches[0]
+    if (touch.identifier !== id || Math.hypot(touch.clientX - x, touch.clientY - y) > 10 ||
+        !button.contains(document.elementFromPoint(touch.clientX, touch.clientY))) return
+    e.preventDefault()
+    button.click()
+  }, { passive: false })
+}
 function wireArena() {
   const canvas = $<HTMLCanvasElement>('#arena')
-  // Mobile browsers can suppress the compatibility click immediately after a drag.
-  // Touchend retains its starting target, so a drag from the arena cannot fire a button.
-  $('.thumb-bar').addEventListener('touchend', (e) => {
-    const button = (e.target as Element).closest<HTMLButtonElement>('button')
-    if (!button || button.disabled || e.changedTouches.length !== 1) return
-    e.preventDefault()
-    const touch = e.changedTouches[0]
-    if (button.contains(document.elementFromPoint(touch.clientX, touch.clientY))) button.click()
-  }, { passive: false })
+  bindBattleButtons($('.thumb-bar'))
   resetTouch = bindSteering(canvas, game!, paint!, () => !paused, () => {
     game?.burst()
     hud(true)

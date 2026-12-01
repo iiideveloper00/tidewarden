@@ -110,12 +110,14 @@ export function train(body: HTMLElement, save: Save, sound: Soundscape, sprites:
   }, listener)
   function tick(t: number) {
     if (!document.hidden && stage !== 2 && (stage < 4 || game.burstFlash > 0)) {
+      const started = performance.now()
       debt += Math.min(.08, (t - last) / 1000)
       while (debt >= 1 / 60) {
         game.step(1 / 60)
         debt -= 1 / 60
       }
       renderer.draw()
+      game.quality.observe(t - last, performance.now() - started, game.bullets.items.length + game.enemies.items.length)
       if (stage === 0 && steered && Math.hypot(game.cores[0].x-startPoint.x,game.cores[0].y-startPoint.y) > 26) {
         stage = 1
         const target = game.spawn(0,-1,{ x:CX, y:CY-235 })!

@@ -259,7 +259,7 @@ try {
     assert.equal(g.maxHp - g.hp, 64)
     const prev = g.maxHp
     g.equip('hull')
-    assert.equal(g.maxHp - prev, 42)
+    assert.equal(g.maxHp - prev, 46)
     g.hp = 5
     g.drop(g.cores[0], 'chest', 8)
     g.lootStep(1 / 60)
