@@ -29,9 +29,44 @@ try {
   }
   const normal = make()
   clear(normal)
+  assert.equal(normal.surgeOffer, false)
   normal.choose(normal.offers[0].id)
   assert.equal(normal.salvage, undefined)
   assert.equal(normal.acceptedSignals, 0)
+
+  const rapid = make(), bruised = make()
+  for (const g of [normal, rapid, bruised]) {
+    if (g.wave === 1) {
+      clear(g)
+      g.choose(g.offers[0].id)
+    }
+    assert.equal(g.toggleSurge(), false)
+    clear(g)
+    assert.equal(g.surgeOffer, true)
+    assert.equal(g.toggleSurge(), true)
+    assert.equal(g.surgeQueued, true)
+    if (g === normal) assert.equal(g.toggleSurge(), true)
+    g.choose(g.offers[0].id)
+    assert.equal(g.surgeQueued, false)
+    assert.equal(g.surge, g !== normal)
+    assert.equal(g.result().surgeClears, undefined)
+    while (g.spawned === 0) g.step(dt)
+  }
+  assert.ok(Math.abs(rapid.spawnTime / normal.spawnTime - 0.6) < 1e-9)
+  assert.equal(rapid.total, normal.total)
+  assert.equal(rapid.spawned, normal.spawned)
+  bruised.hurt(10)
+  for (const g of [normal, rapid, bruised]) clear(g)
+  assert.equal(rapid.result().dust - normal.result().dust, 12)
+  assert.equal(bruised.result().dust - normal.result().dust, 8)
+  assert.equal(rapid.result().surgeClears, 1)
+  assert.equal(rapid.waveSurgeDust, 12)
+  assert.equal(rapid.surgeOffer, false)
+  rapid.choose(rapid.offers[0].id)
+  assert.equal(rapid.surge, false)
+  assert.equal(rapid.waveSurgeDust, 0)
+  assert.equal(rapid.result().surgeDust, 12)
+  console.log('✓ 急潮接戰可取消，來潮間隔縮短，清場才入帳，實際塔損影響獎金')
 
   // Run the real orbit interpolation at 60 Hz, with late first inputs and a missed capsule.
   const directions = new Set()

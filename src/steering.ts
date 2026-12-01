@@ -97,7 +97,7 @@ export function bindBattleButtons(controls: HTMLElement, enabled = () => true) {
   let pressed: HTMLElement | null = null
   let id = -1, x = 0, y = 0
   controls.addEventListener('touchstart', e => {
-    pressed = enabled() && e.touches.length === 1 ? (e.target as Element).closest('button,summary') : null
+    pressed = enabled() && e.touches.length === 1 ? (e.target as Element).closest('button:enabled,summary') : null
     if (!pressed) return
     const touch = e.touches[0]
     id = touch.identifier

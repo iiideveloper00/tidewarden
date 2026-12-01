@@ -64,6 +64,8 @@ const variantBase = { speed: 1, fire: 1, hull: 1, tide: 1, count: 1 }
 const beamDeck = CARDS.filter(card => card.family === 'beam')
 const beamRecipes = EVOLUTIONS.filter(recipe => recipe.family === 'beam' && beamDeck.some(card => card.id === recipe.partner))
 export const CLEAN_TIDE = 18
+export const SURGE_DUST = 8
+export const SURGE_CLEAN_DUST = 4
 export const CLEAN_WAVES = 2
 
 export class Game {
@@ -111,6 +113,20 @@ export class Game {
   salvage?: Salvage
   trackedRecipe?: string
   takeSignal = false
+  private takeSurge = false
+  surge = false
+  surgeClears = 0
+  surgeDust = 0
+  waveSurgeDust = 0
+  get surgeOffer() {
+    return this.mode === 'standard' && this.wave >= 2 && !this.signalOffer && this.captainAt(this.wave + 1) === undefined
+  }
+  get surgeQueued() { return this.takeSurge }
+  toggleSurge() {
+    if (this.phase !== 'upgrade' || !this.surgeOffer) return false
+    this.takeSurge = !this.takeSurge
+    return true
+  }
   acceptedSignals = 0
   readonly finds = { net: 0, spool: 0, ray: 0 }
   vouchers = 0
@@ -294,6 +310,9 @@ export class Game {
   }
   startWave() {
     const signal = this.takeSignal && this.signalOffer
+    this.surge = this.takeSurge && this.surgeOffer
+    this.takeSurge = false
+    this.waveSurgeDust = 0
     this.wave++
     this.salvage = signal ? new Salvage(signal, this.seed, this.wave, this.cores[0]) : undefined
     if (this.salvage) this.acceptedSignals++
@@ -335,7 +354,7 @@ export class Game {
     this.echoTime = -1
     this.grid.rebuild(this.enemies.items)
     const captain = this.captainAt(this.wave)
-    this.audio.play(captain !== undefined ? 'boss' : 'wave')
+    this.audio.play(captain !== undefined ? 'boss' : this.surge ? 'surge' : 'wave')
     if (captain !== undefined) {
       this.boss = this.spawn(0, captain)
       if (this.boss?.boss === 5) this.spawnTime = 1.6
@@ -542,7 +561,7 @@ export class Game {
     this.spawned += count
     const interval = Math.max(0.28, 0.84 - this.wave * 0.017) * (1 - this.latePressure * 0.24)
     const escortSpacing = this.boss?.boss === 5 ? 1.4 : 1
-    this.spawnTime = interval * (0.84 + this.encounters() * 0.32) * (1 + (count - 1) * 0.68) * escortSpacing
+    this.spawnTime = interval * (0.84 + this.encounters() * 0.32) * (1 + (count - 1) * 0.68) * escortSpacing * (this.surge ? 0.6 : 1)
   }
   private nearest(x: number, y: number, exclude = -1, max = Infinity) {
     let best: Enemy | undefined,
@@ -1144,6 +1163,11 @@ export class Game {
   }
   private waveEnd() {
     this.waves = this.wave
+    if (this.surge) {
+      this.surgeClears++
+      this.waveSurgeDust = SURGE_DUST + (this.hullLoss === 0 ? SURGE_CLEAN_DUST : 0)
+      this.surgeDust += this.waveSurgeDust
+    }
     this.cleanStreak = this.hullLoss === 0 ? this.cleanStreak + 1 : 0
     this.bestClean = Math.max(this.bestClean, this.cleanStreak)
     for (const item of this.drops.items) this.collect(item)
@@ -1189,7 +1213,7 @@ export class Game {
     while (this.offers.length < 3 && choices.length)
       this.offers.push(...choices.splice(Math.floor(this.draftRandom() * choices.length), 1))
     this.audio.setScene('pause')
-    this.audio.play(this.waveCleanTide > 0 ? 'cleanTide' : 'upgrade')
+    this.audio.play(this.waveCleanTide > 0 || this.waveSurgeDust ? 'cleanTide' : 'upgrade')
   }
   get signatureCard(): Card | undefined {
     const e = this.signature
@@ -1311,13 +1335,14 @@ export class Game {
       interceptChains: this.interceptChains,
       repairs: this.repairs,
       ...(this.earnsCleanTide ? { cleanTide: Math.floor(this.cleanTide) } : {}),
+      ...(this.surgeClears ? { surgeClears: this.surgeClears, surgeDust: this.surgeDust } : {}),
       combo: this.bestCombo, weapons: structuredClone(this.weapons), blocks: this.blocks, bursts: this.bursts,
       waves: this.waves, picks: this.picks, chests: this.chests,
       elites: this.elites,
       dust:
         Math.floor(
           (this.kills * 0.7 + this.waves * 4 + this.bosses * 12) * (1 + 0.12 * this.perm('salvage')),
-        ) + this.lootDust + this.wickDust + this.findsTotal * FIND_DUST,
+        ) + this.lootDust + this.wickDust + this.findsTotal * FIND_DUST + this.surgeDust,
     }
   }
   step(dt: number) {

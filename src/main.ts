@@ -199,7 +199,15 @@ function recipesPanel() {
   const tracker = canTrack ? `<label class="recipe-track"><strong>指定進化航向</strong><small>從下次補給起，原始牌面會提供缺少的主武器、搭配或黃金進化。定向換補仍可替換一般卡。</small>
     <select id="recipe-track"><option value="">依現有裝配自動推薦</option>${recipes.filter(e => !g.lv(e.id)).map(e =>
       '<option value="'+e.id+'"'+(e.id === g.trackedRecipe ? ' selected' : '')+'>'+cardName(e.base)+' ＋ '+cardName(e.partner)+'</option>').join('')}</select></label>` : ''
-  modal('recipes','本局裝配','進化線索', '<p class="folio-intro">主武器五級、搭配一級即可在清場後選取進化。</p>'+tracker+'<div class="folio">'+(recipes.map(e => {
+  const damage = (g.baseShotDamage() * g.mainShotShare(g.lv('split'))).toFixed(1)
+  const fireRate = (1 / g.shotInterval()).toFixed(2)
+  const gear = `<section class="draft-gear"><h3>本局裝配</h3><dl>
+    <div><dt>主光核基準火力</dt><dd>${damage} 傷害／發 · ${fireRate} 輪／秒</dd></div>
+    <div><dt>塔身耐久</dt><dd>${Math.ceil(g.hp)}／${g.maxHp}</dd></div>
+    <div><dt>剩餘護盾</dt><dd>${g.shield} 格</dd></div>
+    <div><dt>可用潮汐</dt><dd>${Math.floor(g.tide)}%</dd></div>
+    </dl><div class="draft-gear-items">${loadoutMarkup(g)}</div></section>`
+  modal('recipes','第 '+pad(g.wave)+' 波補給','裝配與配方', '<div class="folio">'+gear+'<p class="folio-intro">主武器五級、搭配一級即可在清場後選取進化。</p>'+tracker+(recipes.map(e => {
     const known = e.id === g.signature?.id || save.journal.seen.includes('evo/'+e.id)
     return `<article class="archive-recipe"><div class="recipe-head">${icon(e.icon)}<h3>${known ? e.name : '待辨識進化'}</h3><small>${g.lv(e.id) ? '已進化' : '配方'}</small></div><div class="ingredients"><span>${cardName(e.base)} <b>${Math.min(5,g.lv(e.base))}/5</b></span><span>${cardName(e.partner)} <b>${Math.min(1,g.lv(e.partner))}/1</b></span></div></article>`
   }).join('') || '<p class="muted">裝配第一張主武器或搭配裝備後，這裡會出現線索。</p>')+'</div>')
@@ -382,17 +390,22 @@ function upgrades(reforged = false) {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `${split}<div class="draft-controls ${g.mode === 'standard' ? 'endless-draft' : ''}">${forgeBench(g)}${watchRecap(g)}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}配方</button></div>${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+    `${split}<div class="draft-controls ${g.mode === 'standard' ? 'endless-draft' : ''}">${forgeBench(g)}${watchRecap(g)}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
       const recipe = g.recipes.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
         '進化搭配 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : '')) : ''
-      return `<button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" style="--delay:${i * 75}ms"><span class="card-turn">
+      return `<button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" ${reforged ? '' : 'disabled'} style="--delay:${i * 75}ms"><span class="card-turn">
       <span class="card-back" aria-hidden="true">${logo}</span>
       <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
       <small><b>${RARITIES[c.rarity]}</b> · ${i === 0 && g.signatureCard?.id === c.id ? '專武補給' : FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) ? g.lv(c.id) + ' → ' : '') + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em class="draft-preview">${draftPreview(g, c)}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}${trackedPart === c.id ? '<span class="recipe-hint tracked-part">指定進化零件</span>' : ''}
     </span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>${forgeDock(g)}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div></div>`,
     false,
   )
+  if (!reforged) {
+    // Give the last steering tap a moment to finish before a new card can accept touch.
+    const cards = body.querySelectorAll<HTMLButtonElement>('.card-slot')
+    window.setTimeout(() => cards.forEach(card => { card.disabled = false }), 160)
+  }
   const shop = body.querySelector<HTMLDetailsElement>('.supply-shop')
   shop?.addEventListener('toggle', () => {
     if (shop.open) shop.scrollIntoView({ block: 'nearest' })
@@ -486,7 +499,15 @@ async function finish(retired = false) {
     ${clip ? '<button class="secondary" data-action="report-clip">'+icon('play',16)+'精彩回放</button>' : ''}
     <button class="secondary" data-action="boards" data-key="${recordKey}">${icon('flag',16)}本機紀錄</button></div></section>`
   const splits = voyage.splits.length ? '<details class="route-list"><summary>各席累計時間</summary><ol class="split-list">'+voyage.splits.map((t,i)=>'<li>'+CAPTAINS[ROTATION[i]].name+'<b>'+stopwatch(t)+'</b></li>').join('')+'</ol></details>' : ''
-  const actions = `<div class="result-actions"><button class="share-entry" data-action="share-card">${icon('share',18)}製作戰績分享圖</button><button class="secondary" data-action="home">返回甲板</button>${game.passage ? '<button class="primary" data-action="result-map">' + icon('branch',16) + '返回星圖</button>' : '<button class="primary" data-action="again">' + icon('play',15) + (voyage.sea?'再聽一程':'再次守夜')+'</button>'}</div>`
+  const next = voyage.passage && won && sectorOpen(save.campaign, voyage.passage.sector + 1)
+    ? SECTORS[voyage.passage.sector + 1] : undefined
+  const replayLabel = voyage.passage ? '重挑本星域' : voyage.sea ? '再聽一程' : '再次守夜'
+  const share = `<button class="share-entry secondary" data-action="share-card">${icon('share',18)}製作戰績分享圖</button>`
+  const actions = `<div class="result-actions">${voyage.passage
+    ? `<button class="secondary" data-action="result-map">${icon('branch',16)}返回星圖</button>
+      <button class="${next ? 'secondary' : 'primary'}" data-action="again">${icon('play',15)}${replayLabel}</button>
+      ${next ? `<button class="primary next-passage" data-action="next-passage">${icon('play',15)}前往${next.name}</button>` : ''}`
+    : `${share}<button class="secondary" data-action="home">返回甲板</button><button class="primary" data-action="again">${icon('play',15)}${replayLabel}</button>`}</div>`
   if (voyage.sea) {
     modal('result','禪模式 · 水面拾燈',outcome,ribbons+'<p class="voyage-lead">燈火已靠岸。這是你第 '+save.records.zenVisits+' 次靜海航行。</p>'+actions,false)
     return
@@ -499,11 +520,11 @@ async function finish(retired = false) {
     <div class="reward">${icon('gem', 32)}<div><small>本局航行星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
     ${r.dailyKey ? orderCards(r.dailyKey, save.records.dailyOrders[r.dailyKey] ?? 0, orderStats(voyage), freshOrders) : ''}
     ${voyage.passage ? '<div class="pilot-report"><p>本航次護送 <b>'+voyage.escorted+'／2</b> 艘燈船'+(voyage.signature && voyage.lv(voyage.signature.id) ? ' · 已裝配'+voyage.signature.name : '')+'</p>'+(voyage.wicks ? '<p>帶回 '+voyage.wicks+' 枚燈芯 · 已計入航行星塵 ＋'+voyage.wickDust+'</p>' : '')+routeFlags(save.campaign.flags[voyage.passage.sector], freshFlags)+'</div>' : ''}
-    ${voyage.mode === 'standard' ? '<p class="haul-summary">本航次打撈 '+voyage.findsTotal+'／'+voyage.acceptedSignals+' 件 · 已計入 '+voyage.findsTotal*FIND_DUST+' 星塵<br>本局最長連續無損 '+voyage.bestClean+' 波</p>'+salvageCollection(save.records.finds,save.records.bestWatch) : ''}
+    ${voyage.mode === 'standard' ? '<p class="haul-summary">本航次打撈 '+voyage.findsTotal+'／'+voyage.acceptedSignals+' 件 · 已計入 '+voyage.findsTotal*FIND_DUST+' 星塵<br>本局最長連續無損 '+voyage.bestClean+' 波'+(voyage.surgeClears ? '<br>急潮清場 '+voyage.surgeClears+' 波 · 已計入 '+voyage.surgeDust+' 星塵' : '')+'</p>'+salvageCollection(save.records.finds,save.records.bestWatch) : ''}
     <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
     <div class="report-chips">${combatChips(r)}</div>${damageChart(r.weapons,'本局武器傷害')}
     ${voyageMedals.length ? '<details class="awards-report"><summary>'+icon('star',17)+' 本航次獲得 '+voyageMedals.length+' 枚勳章<span>＋'+voyageMedals.reduce((sum,m)=>sum+m.dust,0)+' 星塵</span></summary>'+voyageMedals.map(m=>'<p>'+icon(m.icon,16)+m.title+'<b>'+(m.skin ? CORES[m.skin].name+'光核 · ' : '')+'＋'+m.dust+'</b></p>').join('')+'</details>' : ''}
-    ${actions}`,
+    ${voyage.passage ? '<div class="report-extras">'+share+'<button class="secondary" data-action="home">返回甲板</button></div>' : ''}${actions}`,
     false,
   )
 }
@@ -561,7 +582,13 @@ function back() {
   if (page === 'keepers') { closeCrew(); return }
   if (page === 'depths') { mapPanel(); return }
   if ((page === 'archive' || page === 'recipes') && game?.phase === 'upgrade') {
-    upgrades()
+    const fromRecipes = page === 'recipes'
+    upgrades(true)
+    if (fromRecipes) {
+      dialog.scrollTop = draftScroll.sheet
+      $('.upgrade-list').scrollTop = draftScroll.cards
+      $('[data-action="recipes"]').focus({ preventScroll: true })
+    }
     return
   }
   if (page === 'result' || page === 'upgrade') return
@@ -676,6 +703,7 @@ function start(m: Voyage) {
 }
 function launch(m: Voyage) {
   if (typeof m === 'object' && (!sectorOpen(save.campaign, m.sector) || m.depth < 0 || m.depth > depthLimit(save.campaign))) return
+  if (typeof m === 'object') route = { ...m }
   cancelAnimationFrame(frameId)
   resetTouch()
   game?.haptics.cancel()
@@ -713,7 +741,7 @@ function launch(m: Voyage) {
 const navigationSounds: Record<string, Cue> = {
   back:'back', home:'back', 'map-back':'back', 'result-map':'back', sector:'select', 'depth-step':'select',
   'pick-core':'select', 'preview-keeper':'select', 'archive-tab':'select', period:'select', 'medal-group':'select',
-  start:'depart', again:'depart', 'campaign-start':'depart', 'daily-start':'depart', pause:'pauseUI', resume:'resumeUI',
+  start:'depart', again:'depart', 'next-passage':'depart', 'campaign-start':'depart', 'daily-start':'depart', pause:'pauseUI', resume:'resumeUI',
 }
 const ownFeedback = new Set(['mute','burst','repair-tide','choose','forge','resupply','equip','buy-talent','equip-keeper','claim','audition','audition-effects'])
 document.addEventListener('click', async (e) => {
@@ -845,7 +873,13 @@ document.addEventListener('click', async (e) => {
       start('daily')
       break
     case 'again':
-      start(mode)
+      if (page === 'result') start(mode)
+      break
+    case 'next-passage':
+      if (page === 'result' && game?.passage && game.phase === 'victory') {
+        const { sector, depth } = game.passage
+        start({ sector: sector + 1, depth })
+      }
       break
     case 'home':
       leave()
@@ -861,7 +895,10 @@ document.addEventListener('click', async (e) => {
       archive()
       break
     case 'recipes':
-      recipesPanel()
+      if (page === 'upgrade') {
+        draftScroll = { sheet: dialog.scrollTop, cards: $('.upgrade-list').scrollTop }
+        recipesPanel()
+      }
       break
     case 'archive-tab':
       archive(id as ArchiveTab)
@@ -984,6 +1021,12 @@ document.addEventListener('click', async (e) => {
         btn.setAttribute('aria-pressed', String(game.takeSignal))
         btn.querySelector('b')!.textContent = game.takeSignal ? '已接單 ✓' : '接單'
         $('#draft-signal-note').textContent = game.takeSignal ? '已接單 · 選卡出發' : '打撈可自由接單'
+      }
+      break
+    case 'surge':
+      if (page === 'upgrade' && game?.toggleSurge()) {
+        btn.setAttribute('aria-pressed', String(game.surgeQueued))
+        btn.querySelector('b')!.textContent = game.surgeQueued ? '已接戰 ✓' : '接戰'
       }
       break
     case 'resupply':

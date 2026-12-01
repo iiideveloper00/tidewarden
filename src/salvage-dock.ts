@@ -1,5 +1,5 @@
 import { FAMILIES, type Family } from './data'
-import { CLEAN_TIDE, CLEAN_WAVES, type Game } from './game'
+import { CLEAN_TIDE, CLEAN_WAVES, SURGE_DUST, SURGE_CLEAN_DUST, type Game } from './game'
 import { icon } from './icons'
 import { FIND_DUST, FIND_ORDER, FINDS, type SalvageKind } from './salvage'
 
@@ -28,7 +28,10 @@ export function supplyDock(g: Game) {
   const shop = canShop ? `<details class="supply-shop"><summary>${icon('layers',18)}定向換補 <b>${g.vouchers} 張券</b><span>選類別 ▾</span></summary>
     <p>每波可花一券換入同系新卡。黃金進化保留。</p><div>${families.map(f => `<button data-action="resupply" data-id="${f.id}" ${f.count ? '' : 'disabled'}>${FAMILIES[f.id]}<small>可換 ${f.count} 張</small></button>`).join('')}</div></details>` :
     '<p class="supply-note">'+icon('layers',16)+(g.resupplied ? '已換入'+FAMILIES[g.resupplied]+'補給，請選卡' : g.vouchers ? '目前沒有可換入的新卡' : '完成打撈可再取得換補券')+'<b>餘 '+g.vouchers+' 券</b></p>'
-  return '<div class="salvage-dock">'+signalOrder(g)+shop+'</div>'
+  const surge = g.surgeOffer ? `<button class="signal-order surge-order" data-action="surge" aria-pressed="${g.surgeQueued}">
+    ${icon('bolt',26)}<span><strong>第 ${g.wave+1} 波 · 急潮</strong><em>增援間隔縮短 40%<br>清場 ＋${SURGE_DUST} 星塵 · 無損再 ＋${SURGE_CLEAN_DUST}</em></span>
+    <b>${g.surgeQueued ? '已接戰 ✓' : '接戰'}</b></button>` : ''
+  return '<div class="salvage-dock">'+signalOrder(g)+surge+shop+'</div>'
 }
 
 export function watchRecap(g: Game) {
@@ -39,7 +42,7 @@ export function watchRecap(g: Game) {
       ? g.waveCleanTide > 0 ? '無損蓄潮 ＋'+Math.round(g.waveCleanTide * 10) / 10+'%' : '無損達成 · 潮汐已滿'
       : '再守 '+(CLEAN_WAVES - g.cleanStreak % CLEAN_WAVES)+' 波無損可蓄 '+CLEAN_TIDE+'% 潮汐'
     : ''
-  return `<div class="watch-recap">${icon(g.hullLoss ? 'wave' : 'shield',16)}<b>${g.hullLoss ? '塔損 '+g.hullLoss : '連續無損 '+g.cleanStreak+' 波'}</b><span>擊破 ${g.waveKills} · 攔彈 ${g.waveBlocks}</span>${tide ? '<span class="clean-outcome">'+tide+'</span>' : ''}${haul}</div>`
+  return `<div class="watch-recap">${icon(g.hullLoss ? 'wave' : 'shield',16)}<b>${g.hullLoss ? '塔損 '+g.hullLoss : '連續無損 '+g.cleanStreak+' 波'}</b><span>擊破 ${g.waveKills} · 攔彈 ${g.waveBlocks}</span>${tide ? '<span class="clean-outcome">'+tide+'</span>' : ''}${g.waveSurgeDust ? '<span class="haul-outcome">急潮清場 · 星塵 ＋'+g.waveSurgeDust+'</span>' : ''}${haul}</div>`
 }
 
 export function salvageCollection(finds: Record<SalvageKind, number>, best: number) {
@@ -49,6 +52,7 @@ export function salvageCollection(finds: Record<SalvageKind, number>, best: numb
 
 export function signalLine(g: Game) {
   const s = g.salvage
+  if (g.surge) return ['急潮 · '+(g.hullLoss ? '塔損 '+g.hullLoss : '無損'), g.budget ? '來潮 '+g.spawned+'／'+g.total : '增援已停止']
   if (!s) return [g.hullLoss ? '本波塔損 '+g.hullLoss : '本波無損', g.budget ? '來潮 '+g.spawned+'／'+g.total : '增援已停止']
   if (s.stage !== 'working') return [FINDS[s.kind].find, s.stage === 'landed' ? '已入艙 · 換補券 ＋1' : '已漂離 · 繼續守塔']
   const progress = s.kind === 'ray' ? Math.floor(s.progress * 10) / 10+'／2 秒' : s.progress+'／2'

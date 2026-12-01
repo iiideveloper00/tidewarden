@@ -107,7 +107,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   if (g.mode === 'standard') {
     const strip = $('.watch-strip'), [left, right] = signalLine(g)
     strip.dataset.kind = g.salvage?.kind ?? ''
-    strip.dataset.stage = g.salvage?.stage ?? ''
+    strip.dataset.stage = g.surge ? 'surge' : g.salvage?.stage ?? ''
     strip.firstElementChild!.textContent = left
     strip.lastElementChild!.textContent = right
   }

@@ -118,7 +118,7 @@ export function reportDetail(r: Report) {
   return `<div class="report-chips"><span>第 <b>${r.wave}</b> 波</span><span>擊破 <b>${r.kills}</b></span><span>首領 <b>${r.bosses}</b></span>${combatChips(r)}</div>`
 }
 export function combatChips(r: Report) {
-  return `<span>最高連擊 <b>×${r.combo}</b></span><span>爆發 <b>${r.bursts}</b></span><span>攔彈 <b>${r.blocks}</b></span>${r.interceptChains === undefined ? '' : `<span>三連攔 <b>${r.interceptChains}</b></span>`}${r.repairs === undefined ? '' : `<span>回護 <b>${r.repairs}</b></span>`}${r.cleanTide ? `<span>無損蓄潮 <b>＋${r.cleanTide}%</b></span>` : ''}`
+  return `<span>最高連擊 <b>×${r.combo}</b></span><span>爆發 <b>${r.bursts}</b></span><span>攔彈 <b>${r.blocks}</b></span>${r.interceptChains === undefined ? '' : `<span>三連攔 <b>${r.interceptChains}</b></span>`}${r.repairs === undefined ? '' : `<span>回護 <b>${r.repairs}</b></span>`}${r.cleanTide ? `<span>無損蓄潮 <b>＋${r.cleanTide}%</b></span>` : ''}${r.surgeClears ? `<span>急潮清場 <b>${r.surgeClears} 波 · ＋${r.surgeDust ?? 0} 星塵</b></span>` : ''}`
 }
 export function damageChart(battery: Battery, title: string) {
   const rows = Object.entries(battery)

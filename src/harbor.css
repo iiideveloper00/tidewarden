@@ -100,6 +100,18 @@ dialog.sheet { scroll-padding-block:12px calc(52px + env(safe-area-inset-bottom)
 .practice-entry .ico:first-child { margin-left:9px; }
 .report-screen .result-actions { display:grid; grid-template-columns:1fr 1fr; gap:7px; bottom:0; padding-bottom:max(10px,env(safe-area-inset-bottom)); }
 .result-actions .share-entry { grid-column:1/-1; }
+.result-actions .next-passage { grid-column:1/-1; min-height:48px; }
+.report-extras { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 6px; }
+.report-extras button { min-height:44px; flex:1 1 auto; }
+.draft-gear { background:#172c35; border:1px solid #45636a; border-radius:9px; padding:10px 12px; }
+.draft-gear h3 { font-size:1rem; margin:0 0 8px; color:#d5f0e7; }
+.draft-gear dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:0; }
+.draft-gear dl > :first-child { grid-column:1/-1; }
+.draft-gear dt { color:#b9cfd0; font-size:.78rem; }
+.draft-gear dd { color:#eff8ee; font-weight:700; font-variant-numeric:tabular-nums; margin:2px 0 0; }
+.draft-gear-items { display:flex; flex-wrap:wrap; gap:5px; border-top:1px solid #45636a; margin-top:10px; padding-top:8px; }
+.draft-gear-items span { display:inline-flex; gap:5px; align-items:center; padding:4px 7px; border:1px solid #45636a; border-radius:5px; font-size:.83rem; }
+.draft-gear-items p { margin:0; }
 .share-screen,.training-screen { width:min(100%,480px); max-width:100%; height:100dvh; max-height:100dvh; border:0; border-radius:0; background:#0d1c26; overflow:hidden; }
 .share-screen #dialog-body,.training-screen #dialog-body { padding:0; height:100%; display:flex; flex-direction:column; min-height:0; }
 .share-screen .modal-head,.training-screen .modal-head { margin:0; padding:max(13px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left)); align-items:center; background:#182a33; flex:none; }

@@ -1,0 +1,122 @@
+"""Play the new voyage flows from the production UI at 390×844."""
+import argparse
+import math
+import time
+
+from playwright.sync_api import expect, sync_playwright
+
+from pilot_voyage import KEY, make_helm, run_route
+
+
+def button(page, action):
+    return page.locator(f'button[data-action="{action}"]:visible').first
+
+
+def clear_wave(page, steer):
+    deadline = time.monotonic() + 50
+    step = 0
+    while not page.locator('dialog[open]').count():
+        assert time.monotonic() < deadline, page.locator('#hud-wave').inner_text()
+        burst = button(page, 'burst')
+        if burst.is_enabled():
+            burst.tap()
+        if page.locator('dialog[open]').count():
+            break
+        angle = step * .65
+        steer(99 * math.cos(angle), 99 * math.sin(angle))
+        step += 1
+        page.wait_for_timeout(210)
+    expect(page.locator('dialog')).to_have_attribute('data-page', 'upgrade')
+
+
+def endless(page, relative):
+    button(page, 'start').tap()
+    if page.locator('[data-lesson="exit"]:visible').count():
+        page.locator('[data-lesson="exit"]').tap()
+    steer = make_helm(page, relative)
+    cards = page.locator('.card-slot')
+    clear_wave(page, steer)
+    expect(page.locator('#hud-wave')).to_have_text('01')
+    assert button(page, 'surge').count() == 0
+    cards.first.tap()
+    clear_wave(page, steer)
+    surge = button(page, 'surge')
+    expect(surge).to_have_attribute('aria-pressed', 'false')
+    surge.tap()
+    expect(surge).to_have_attribute('aria-pressed', 'true')
+    surge.tap()
+    expect(surge).to_have_attribute('aria-pressed', 'false')
+    surge.tap()
+    offers = cards.evaluate_all('cards => cards.map(card => card.dataset.id)')
+    button(page, 'recipes').tap()
+    expect(page.locator('#dialog-title')).to_have_text('裝配與配方')
+    expect(page.locator('.draft-gear')).to_contain_text('傷害／發')
+    expect(page.locator('.draft-gear-items > span').first).to_be_visible()
+    expect(page.locator('#recipe-track')).to_be_visible()
+    page.locator('.sheet-return button').tap()
+    expect(surge).to_have_attribute('aria-pressed', 'true')
+    assert cards.evaluate_all('cards => cards.map(card => card.dataset.id)') == offers
+    cards.first.tap()
+    expect(page.locator('#hud-wave')).to_have_text('03')
+    expect(page.locator('.watch-strip')).to_have_attribute('data-stage', 'surge')
+    button(page, 'pause').tap()
+    button(page, 'resume').tap()
+    clear_wave(page, steer)
+    expect(page.locator('.watch-recap')).to_contain_text('急潮清場')
+    button(page, 'draft-retire').tap()
+    button(page, 'retire').tap()
+    expect(page.locator('.report-chips')).to_contain_text('急潮清場')
+    page.reload()
+    last = page.evaluate('key => JSON.parse(localStorage.getItem(key)).journal.last', KEY)
+    assert last['surgeClears'] == 1 and last['surgeDust'] in [8, 12], last
+    print('離線急潮接戰、補給裝配、清場結算與存讀通過', flush=True)
+
+
+def campaign(page, relative):
+    run_route(page, relative)
+    next_route = button(page, 'next-passage')
+    expect(next_route).to_have_text('前往垂井雙星')
+    next_route.tap()
+    expect(page.locator('#hud-wave')).to_have_text('01／5')
+    expect(page.locator('.sailing-strip')).to_contain_text('垂井雙星 · 深潮 0')
+    button(page, 'pause').tap()
+    button(page, 'retire').tap()
+    expect(page.locator('[data-page="result"]')).to_be_visible()
+    assert next_route.count() == 0
+    button(page, 'again').tap()
+    expect(page.locator('#hud-wave')).to_have_text('01／5')
+    expect(page.locator('.sailing-strip')).to_contain_text('垂井雙星 · 深潮 0')
+    print('戰役五波通航、下一星域與原星域重挑通過', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--url', default='http://127.0.0.1:4173/')
+    parser.add_argument('--engine', choices=['chromium', 'webkit'], default='chromium')
+    parser.add_argument('--campaign', action='store_true')
+    args = parser.parse_args()
+    relative = args.engine == 'chromium'
+    with sync_playwright() as pw:
+        browser = getattr(pw, args.engine).launch(**({'channel': 'chrome'} if relative else {}))
+        context = browser.new_context(viewport={'width':390, 'height':844}, device_scale_factor=2,
+                                      is_mobile=True, has_touch=True)
+        page = context.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        if relative:
+            context.new_cdp_session(page).send('Emulation.setSafeAreaInsetsOverride',
+                                               {'insets': {'top':44, 'bottom':34}})
+        page.goto(args.url)
+        page.locator('.hero').wait_for()
+        page.wait_for_function('!!navigator.serviceWorker.controller')
+        context.set_offline(True)
+        button(page, 'settings').last.tap()
+        page.locator('label:has(input[value="larger"])').tap()
+        if not relative:
+            page.locator('label:has(input[data-setting="control"][value="direct"])').tap()
+        page.locator('.sheet-return button').tap()
+        if args.campaign:
+            campaign(page, relative)
+        else:
+            endless(page, relative)
+        assert not errors, errors

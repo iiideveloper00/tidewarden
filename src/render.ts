@@ -784,9 +784,9 @@ export class Renderer {
     if (!this.practice && g.banner > 0 && g.cinema === 0 && (g.wave % 5 !== 0 || g.boss?.alive)) {
       c.globalAlpha = Math.min(1, g.banner * 2)
       c.font = 'bold ' + 13 * typeScale + 'px system-ui'
-      c.fillStyle = g.boss ? CAPTAINS[g.boss.boss].color : '#92e8d9'
+      c.fillStyle = g.boss ? CAPTAINS[g.boss.boss].color : g.surge ? '#ffd099' : '#92e8d9'
       c.fillText(
-        g.boss ? CAPTAINS[g.boss.boss].entry : '第 ' + String(g.wave).padStart(2, '0') + ' 波',
+        g.boss ? CAPTAINS[g.boss.boss].entry : '第 ' + String(g.wave).padStart(2, '0') + ' 波' + (g.surge ? ' · 急潮' : ''),
         CX,
         CY - 86,
       )

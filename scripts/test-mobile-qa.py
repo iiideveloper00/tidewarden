@@ -450,6 +450,10 @@ def check(browser, engine, url):
         page.locator('label:has(input[data-setting="control"][value="direct"])').tap()
         pilot.tap('back')
     run_route(page, relative=engine == 'chromium')
+    pilot.tap('next-passage')
+    expect(page.locator('.sailing-strip')).to_contain_text('垂井雙星')
+    pilot.tap('pause')
+    pilot.tap('retire')
     pilot.tap('home')
     pilot.tap('start')
     pilot.tap('pause')
@@ -458,8 +462,8 @@ def check(browser, engine, url):
     assert pilot.profile()['journal']['claims'] == 6
     source = (Path(__file__).resolve().parents[1] / 'src/main.ts').read_text(encoding='utf8')
     actions = set(re.findall(r"case '([a-z-]+)':", source))
-    # The timed, damaged-hull touch scenario is covered by test-interception-ui.py.
-    actions.remove('repair-tide')
+    # The timed scenarios are covered by test-interception-ui.py and test-surge-ui.py.
+    actions.difference_update({'repair-tide', 'surge'})
     clicked = set(page.evaluate("JSON.parse(sessionStorage.getItem('qa.actions'))"))
     assert actions <= clicked, ('未操作的按鈕', sorted(actions - clicked))
     assert not errors, errors
