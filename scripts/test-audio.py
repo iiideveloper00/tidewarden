@@ -90,7 +90,7 @@ def verify(browser, url):
     volume("effectsVolume", 0)
     volume("musicVolume", 80)
     songs = page.locator("#score-select option").evaluate_all("es=>es.map(e=>[e.value,e.textContent])")
-    assert len(songs) == 8
+    assert len(songs) == 9
     button("audition").tap()
     for key, label in songs:
         page.select_option("#score-select", key)
@@ -155,7 +155,7 @@ def verify(browser, url):
     desktop.goto(url)
     frame = desktop.frame_locator(".phone-bezel iframe")
     frame.locator('[data-action="settings"]').first.click()
-    assert frame.locator("#score-select option").count() == 8
+    assert frame.locator("#score-select option").count() == 9
     assert "phone=0" in desktop.locator("iframe").get_attribute("src")
     desktop.close()
     print("通過雙軌隔離、立體定位、靜音、暫停續播、結算、舊檔、離線試聽與手機框")

@@ -2,6 +2,7 @@ import { blankJournal, readJournal, type Journal } from './journal'
 import { SPECIES, CAPTAINS } from './encounters'
 import { emptyLog, readLog, SECTORS, type CampaignLog } from './campaign'
 import { random, dateKey } from './calendar'
+import { emptyRecords, readRecords, type Records } from './voyages'
 
 export { random, dateKey } from './calendar'
 export const TAU = Math.PI * 2
@@ -174,6 +175,7 @@ export const TALENTS = [
   { id: 'ignite', name: '灼冕星爐', icon: 'sun', cost: 36, desc: '每級使爆發額外削去首領最大耐久的 1.5%。', parent: 'reserve' },
 ]
 export interface Save {
+  records: Records
   journal: Journal
   campaign: CampaignLog
   dust: number
@@ -204,6 +206,7 @@ export const SAVE_KEY = 'tidewarden.harbor.v1'
 export function readSave(): Save {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const base: Save = {
+    records: emptyRecords(),
     journal: blankJournal(),
     campaign: emptyLog(),
     dust: 0,
@@ -253,6 +256,7 @@ export function readSave(): Save {
       base.talents[t.id] = Math.min(5, Math.max(0, Math.floor(Number(v.talents?.[t.id]) || 0)))
     if (typeof v.dailyKey === 'string') base.dailyKey = v.dailyKey
     base.campaign = readLog(v.campaign, base.kills)
+    base.records = readRecords(v.records)
     base.journal = readJournal(v.journal, new Set([
       ...SPECIES.map(s => 'tide/' + s.art), ...CAPTAINS.map((_, i) => 'boss/' + i),
       ...CARDS.map(c => 'card/' + c.id), ...EVOLUTIONS.map(c => 'evo/' + c.id),

@@ -1,6 +1,7 @@
 import { random } from './calendar'
 import { type Report } from './journal'
 import type { Sprites } from './sprites'
+import { stopwatch } from './voyages'
 
 export interface CardVoyage {
   report: Report
@@ -12,6 +13,8 @@ export interface CardVoyage {
   seed: number
   skin: number
   accent: string
+  lights?: number
+  rushMs?: number
 }
 
 // Draw in print coordinates. The preview and exported file share the same pixels.
@@ -92,8 +95,8 @@ export function drawVoyageCard(canvas: HTMLCanvasElement, v: CardVoyage, sprites
   c.textAlign = 'left'
   c.fillStyle = '#c4ddd77a'; c.fillRect(32,69,476,1)
   type(v.place,32,119,20,'#daeee3',650,320)
-  type('抵達波次',34,174,16,gold)
-  type(String(r.wave).padStart(2,'0'),25,282,118,'#fff2c9',800,274,true)
+  type(v.lights!==undefined ? '拾起漂燈' : v.rushMs!==undefined ? '完賽時間' : '抵達波次',34,174,16,gold)
+  type(v.rushMs!==undefined ? stopwatch(v.rushMs) : String(v.lights ?? r.wave).padStart(2,'0'),25,282,v.rushMs!==undefined ? 66 : 118,'#fff2c9',800,274,true)
   type(v.outcome,34,320,26,'#f3f2dc',750)
   c.fillStyle = ink; c.fillRect(0,368,540,307)
   c.fillStyle = paper; c.fillRect(0,378,540,243)
@@ -110,7 +113,7 @@ export function drawVoyageCard(canvas: HTMLCanvasElement, v: CardVoyage, sprites
   c.textAlign='left'
   c.fillStyle='#8a998e'; c.fillRect(32,434,476,1)
   const time = Math.floor(r.time/60)+'′ '+String(Math.floor(r.time)%60).padStart(2,'0')+'″'
-  const metrics = [
+  const metrics = v.lights!==undefined ? [['停留時間',time],['拾燈數',v.lights+' 盞'],['航行曲目','水面拾燈']] : [
     ['擊破暗潮',r.kills.toLocaleString('zh-TW')],['最高連擊','×'+r.combo],['本局星塵','+'+r.dust],
     ['守夜時間',time],['首領擊破',String(r.bosses)],['星潮爆發',String(r.bursts)],
   ]
@@ -126,7 +129,7 @@ export function drawVoyageCard(canvas: HTMLCanvasElement, v: CardVoyage, sprites
   type('航次  '+String(v.serial).padStart(4,'0'),508,652,15,gold,600,175,true)
   c.textAlign='left'
   c.strokeStyle='#e1e6cb68'; c.strokeRect(10.5,10.5,519,654)
-  canvas.setAttribute('aria-label', v.outcome+'，'+v.place+'，第 '+r.wave+' 波，'+metrics.map(m=>m.join(' ')).join('，'))
+  canvas.setAttribute('aria-label', v.outcome+'，'+v.place+'，'+metrics.map(m=>m.join(' ')).join('，'))
 }
 
 export function cardFile(canvas: HTMLCanvasElement, v: CardVoyage): Promise<File> {

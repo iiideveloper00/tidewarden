@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'vite'
+
+const server = await createServer({server:{middlewareMode:true,hmr:false,watch:null},appType:'custom'})
+try {
+  const load = name=>server.ssrLoadModule('/src/'+name+'.ts')
+  const { Game } = await load('game')
+  const { weeklyTrial, emptyRecords, enterRecord, readRecords } = await load('voyages')
+  const { VoyageRecorder } = await load('replay')
+  const { ROTATION } = await load('encounters')
+  const { daily } = await load('data')
+  const { Soundscape } = await load('audio')
+  const profile={skin:0,talents:{focus:5,armor:5},campaign:{keeper:3},effects:false,haptics:false}
+  const fresh = (mode,date='2026-12-01')=>new Game(profile,new Soundscape(),mode,undefined,daily(date))
+  const ts=1/60
+  function fly(mode,date) {
+    const g=fresh(mode,date), lineup=[],offers=[]
+    const tape=new VoyageRecorder()
+    tape.capture(g)
+    assert.deepEqual(g.talents,{})
+    while(g.time<900 && g.phase==='battle') {
+      if(g.boss && lineup.length<g.wave && lineup.at(-1)!==g.boss.boss) lineup.push(g.boss.boss)
+      const target=g.boss ?? g.enemies.items.find(e=>e.alive && !e.submerged)
+      if(target) g.move(target.x,target.y)
+      if(g.tide>=100 && (g.boss || g.enemies.items.length>=4)) g.burst()
+      g.step(ts)
+      tape.capture(g)
+      if(g.phase==='upgrade') {
+        if(g.trial?.beam) assert.ok(g.offers.every(c=>c.family==='beam'))
+        const pool=g.offers.map(c=>c.id)
+        offers.push(pool)
+        const pick=['core','split','drone','power','tempo','mass','repair','blast'].find(id=>pool.includes(id))
+        assert.ok(g.choose(pick ?? pool[0]))
+      }
+    }
+    assert.equal(g.phase,'victory',mode+' '+date+' 波次 '+g.wave+' 耐久 '+g.hp)
+    const clip=tape.finish(g)
+    assert.equal(clip.end-clip.start,10)
+    assert.ok(clip.frames.length>=150 && clip.frames.length<=153)
+    assert.ok(clip.frames[0].time<=clip.start && clip.frames[0].time>=clip.start-.067)
+    assert.equal(clip.frames.at(-1).time,g.time)
+    assert.equal(clip.frames.at(-1).kills,g.kills)
+    return {lineup,offers,splits:g.splits,kills:g.kills,ms:Math.round(g.time*1000)}
+  }
+  const rush=fly('rush')
+  assert.deepEqual(rush.lineup,ROTATION)
+  assert.equal(rush.splits.length,8)
+  assert.equal(rush.offers.length,7)
+  assert.ok(rush.splits.every((t,i)=>t>(rush.splits[i-1] ?? 0)))
+  assert.deepEqual(rush,fly('rush'))
+  console.log('✓ 固定配裝與輸入完成八席，七次補給，兩次分段成績相同，共 '+rush.splits.at(-1)+' 毫秒')
+  assert.equal(weeklyTrial(new Date(2027,0,3)).key,'2026-12-28')
+  assert.equal(weeklyTrial(new Date(2027,0,4)).key,'2027-01-04')
+  const combinations=new Set()
+  for(let monday=2;monday<=37;monday+=7) {
+    const d=new Date(2026,10,monday,12), day=d.toLocaleDateString('sv-SE')
+    const trial=weeklyTrial(d)
+    combinations.add(trial.name)
+    const result=fly('weekly',day)
+    assert.deepEqual(result.lineup,[trial.boss])
+    assert.equal(result.offers.length,4)
+    d.setDate(d.getDate()+6)
+    assert.deepEqual(result,fly('weekly',d.toLocaleDateString('sv-SE')))
+  }
+  assert.equal(combinations.size,6)
+  const rain=fresh('weekly','2026-12-07')
+  assert.ok(rain.trial.barrage)
+  rain.spawnTime=Infinity
+  for(let i=0;i<179;i++) rain.step(ts)
+  assert.equal(rain.bullets.items.length,0)
+  rain.step(ts);rain.step(ts)
+  assert.equal(rain.bullets.items.filter(p=>p.enemy).length,7)
+  const swift=fresh('weekly','2026-12-01'), ordinary=fresh('standard')
+  const faster=swift.spawn(0,-1,{x:120,y:200}), slower=ordinary.spawn(0,-1,{x:120,y:200})
+  swift.step(ts);ordinary.step(ts)
+  assert.ok(Math.abs(faster.age/slower.age-1.24)<1e-8)
+  console.log('✓ 六種週規則全部以實際戰鬥通關，同週週一、週日分數及選卡相同，跨年換發')
+  const zen=fresh('zen'), tape=new VoyageRecorder()
+  tape.capture(zen)
+  assert.equal(zen.audio.trackId,'stillwater')
+  zen.hurt(9999)
+  assert.equal(zen.hp,100)
+  assert.ok(zen.burst())
+  assert.ok(!zen.burst())
+  for(let i=0;i<300;i++) {
+    const l=zen.sea.lights[0]
+    if(l) zen.move(l.x,l.y)
+    zen.step(ts);tape.capture(zen)
+  }
+  assert.ok(zen.burst() && zen.sea.count>0)
+  const short=tape.finish(zen)
+  assert.equal(short.start,0)
+  assert.equal(short.frames.at(-1).kills,zen.sea.count)
+  const last=short.frames.at(-1)
+  assert.ok(Math.abs(last.aimX-(200+Math.cos(zen.targetAngle)*zen.targetRadius))<1e-8)
+  assert.ok(Math.abs(last.actors.at(-4)-zen.cores[0].x)<1)
+  assert.ok(Math.abs(last.actors.at(-3)-zen.cores[0].y)<1)
+  for(let i=0;i<60*600;i++) zen.step(ts)
+  assert.equal(zen.phase,'battle')
+  assert.ok(!zen.kills && !zen.enemies.items.length && zen.sea.lights.length<=10)
+  console.log('✓ 禪模式拾燈、呼喚冷卻、短局回放、放置十分鐘與獨立配樂')
+  const records=emptyRecords()
+  const row={ms:20000,kills:8,waves:8,cleared:true,day:'2026-12-01'}
+  assert.equal(enterRecord(records,'rush',{...row,cleared:false,waves:6}),undefined)
+  assert.equal(records.rushProgress,6)
+  for(let i=0;i<14;i++) enterRecord(records,'rush',{...row,ms:row.ms-i*20})
+  assert.equal(records.boards.rush.length,10)
+  assert.equal(records.boards.rush[0].ms,19740)
+  assert.equal(enterRecord(records,'rush',{...row,ms:19740}).best,false)
+  enterRecord(records,'weekly/2026-11-30',row)
+  enterRecord(records,'weekly/2026-12-07',{...row,kills:5})
+  assert.deepEqual(readRecords(structuredClone(records)),records)
+  assert.deepEqual(readRecords({boards:{rush:[{ms:'oops'}]}}),emptyRecords())
+  console.log('✓ 未完賽與個人進度、同分、前十上限、週別隔離、存讀相容')
+} finally { await server.close() }

@@ -6,6 +6,7 @@ import { Sprites } from './sprites'
 import { SECTORS } from './campaign'
 import { planet } from './atlas-art'
 import { FOG_REACH } from './weather'
+import { lantern } from './lanterns'
 
 function glowSprite(r: number, g: number, b: number) {
   const canvas = document.createElement('canvas')
@@ -56,7 +57,7 @@ function hostileMarker() {
   c.stroke()
   return tile
 }
-function makeSky(seed: number, sector?: number) {
+export function makeSky(seed: number, sector?: number) {
   const canvas = document.createElement('canvas')
   canvas.width = 220
   canvas.height = 336
@@ -407,6 +408,39 @@ export class Renderer {
     c.translate(this.panX, this.panY)
     c.scale(this.zoom, this.zoom)
     g.weather?.draw(c, g)
+    if (g.trial?.barrage && g.barrageIn <= 1.35) {
+      const x = CX+Math.cos(g.barrageAngle)*172, y = CY+Math.sin(g.barrageAngle)*172
+      c.save()
+      c.strokeStyle = '#ffcb70'; c.lineWidth = 1.5; c.setLineDash([5,6])
+      c.beginPath(); c.moveTo(x,y); c.lineTo(CX,CY); c.stroke()
+      c.setLineDash([])
+      this.circle(x,y,7+g.barrageIn*7,'#ffcb70',2)
+      c.restore()
+    }
+    if (g.sea) {
+      for (let band=0;band<4;band++) {
+        c.strokeStyle = ['#87dacc36','#80d7c328','#aeb9e42e','#a4ddc725'][band]
+        c.lineWidth = 1.6
+        c.beginPath()
+        for (let x=-20;x<=W+20;x+=8) {
+          const y = CY+108+band*12+Math.sin(x/64+g.time*.18+band*.39)*11+Math.cos(x/31-band)*2
+          if (x===-20) c.moveTo(x,y)
+          else c.lineTo(x,y)
+        }
+        c.stroke()
+      }
+      for (const light of g.sea.lights) lantern(c,light.x,light.y,light.hue,g.time+light.id)
+      if (g.sea.call>0) this.circle(g.cores[0].x,g.cores[0].y,20+68*(1-g.sea.call/2.4),'#a8e5cf88',1.5)
+      if (g.sea.glow>0) {
+        c.save()
+        c.globalAlpha=g.sea.glow/.8
+        this.circle(g.sea.glowX,g.sea.glowY,14+25*(1-c.globalAlpha),'#ecd6a7')
+        c.font='bold '+12*typeScale+'px system-ui'
+        c.textAlign='center';c.fillStyle='#ffdfa7'
+        c.fillText('拾燈',g.sea.glowX,g.sea.glowY-26)
+        c.restore()
+      }
+    }
     c.lineWidth = 0.65
     c.strokeStyle = '#76c2c016'
     for (let i = 0; i < 6; i++) {
@@ -464,6 +498,8 @@ export class Renderer {
       this.circle(CX, CY, 35, '#87e5f7aa', 1.5)
       this.circle(CX, CY, 38, '#69c5ff40')
     }
+    // The entire fleet uses the same pixel atlas. Switch its sampler once per batch.
+    c.imageSmoothingEnabled = false
     for (const e of g.enemies.items) {
       if (!e.alive) continue
       const boss = e.boss >= 0
@@ -535,6 +571,7 @@ export class Renderer {
     }
     c.globalAlpha = 1
     for (const drone of g.drones) this.sprites.draw(c, 'drone', drone.x, drone.y, 19, g.time * 1.6 + Math.PI / 2)
+    c.imageSmoothingEnabled = true
     c.globalCompositeOperation = g.save.quietLight ? 'source-over' : 'lighter'
     c.lineCap = 'round'
     // All rounds of the same faction share a radius for the duration of a wave.
@@ -700,7 +737,7 @@ export class Renderer {
       }
       c.globalAlpha = 1
     }
-    if (!this.practice && g.wave === 1 && g.waveTime < 5) {
+    if (!this.practice && !g.sea && g.wave === 1 && g.waveTime < 5) {
       c.globalAlpha = Math.min(1, 5 - g.waveTime)
       c.font = 13 * typeScale + 'px system-ui'
       c.fillStyle = '#c5dedb'

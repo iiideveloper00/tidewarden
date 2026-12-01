@@ -3,7 +3,7 @@ import { frequency, pitch, SCORES, SECTOR_TRACKS, type Drum, type TrackId } from
 import { CX, clamp } from './space'
 import { Mixer } from './synth'
 
-type Scene = 'deck' | 'battle' | 'crisis' | 'boss' | 'burst' | 'pause' | 'result'
+type Scene = 'deck' | 'battle' | 'crisis' | 'boss' | 'burst' | 'pause' | 'result' | 'zen'
 type Score = (typeof SCORES)[TrackId]
 const drumLevel: Record<Drum, number> = { kick:.36,snare:.26,rim:.21,tom:.25,hat:.092,open:.09,brush:.29 }
 const drumPan: Record<Drum, number> = { kick:0,snare:-.12,rim:-.30,tom:.31,hat:.40,open:.48,brush:-.21 }
@@ -39,7 +39,7 @@ export function performStep(mix: Mixer, score: Score, step: number, time: number
     const level = drumLevel[drum] * (b.chorus ? 1 : .86) * velocity
     mix.drum(drum,time,level,drumPan[drum],drum === 'tom' ? 1 + (i%3)*.09 : 1)
   }
-  if (bar % 4 === 3 && i >= score.cells-3 && (i === score.cells-1 || b.chorus))
+  if (score.kit.length && bar % 4 === 3 && i >= score.cells-3 && (i === score.cells-1 || b.chorus))
     mix.drum(bar%8===7 ? 'tom' : 'rim',time,.14+(i%3)*.028,-.22+i%3*.20,1+(score.cells-i)*.12)
   const bass = b.bass[i]
   if (bass !== '.') {
@@ -130,7 +130,7 @@ export class Soundscape {
   }
   setScene(scene: Scene, sector = 0, bossActive = false) {
     const track = scene === 'pause' ? this.track : scene === 'deck' ? 'harbor' : scene === 'result' ? 'homeward' :
-      scene === 'boss' || bossActive ? 'sentinel' : SECTOR_TRACKS[sector] ?? 'shoal'
+      scene === 'zen' ? 'stillwater' : scene === 'boss' || bossActive ? 'sentinel' : SECTOR_TRACKS[sector] ?? 'shoal'
     if (this.scene === scene && this.track === track) return
     if (track !== this.track) {
       this.freeze()
@@ -166,8 +166,8 @@ export class Soundscape {
     const active = !document.hidden && ctx.state === 'running'
     const playing = active && (this.scene !== 'pause' || !!this.preview)
     mix.gain(mix.master.gain,active && !this.muted ? .94 : 0)
-    mix.gain(mix.levels.music.gain,playing ? this.musicVolume : 0)
-    mix.gain(mix.levels.effects.gain,this.effectsVolume)
+    mix.gain(mix.levels.music.gain,playing ? this.musicVolume*(this.trackId==='stillwater' ? .66 : 1) : 0)
+    mix.gain(mix.levels.effects.gain,this.effectsVolume*(this.scene==='zen' ? .45 : 1))
     if (!playing) {
       this.freeze()
       if (!active) mix.cut('effects')

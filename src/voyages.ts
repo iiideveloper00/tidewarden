@@ -1,0 +1,82 @@
+import { dateKey, random } from './calendar'
+import { CAPTAINS, ROTATION } from './encounters'
+import { periodKey } from './journal'
+import { SECTORS, type Passage } from './campaign'
+
+export type Special = 'rush' | 'weekly' | 'zen'
+export type Voyage = 'standard' | 'daily' | Special | Passage
+export const names = { standard:'無盡守夜', daily:'每日挑戰', rush:'首領連戰', weekly:'潮汐試煉', zen:'禪模式' }
+export const voyageName = (m: Voyage) => typeof m === 'object' ? SECTORS[m.sector].name + ' · 深潮 ' + m.depth : names[m]
+export const TRIAL_WAVES = 5
+export const trials = [
+  { name:'碎光急流', swift:true, beam:true, barrage:false },
+  { name:'萬箭潮門', swift:false, beam:false, barrage:true },
+  { name:'追月海峽', swift:true, beam:false, barrage:true },
+  { name:'一線星河', swift:false, beam:true, barrage:false },
+  { name:'飛沫長夜', swift:true, beam:false, barrage:false },
+  { name:'琥珀雨帶', swift:false, beam:true, barrage:true },
+]
+export function weeklyTrial(date = new Date()) {
+  const key = periodKey('week',date)
+  const week = Math.floor((Date.parse(key+'T00:00:00Z') - Date.UTC(2020,0,6)) / 604800000)
+  const seed = Number(key.replaceAll('-','')) ^ 0x71da
+  const end = new Date(key+'T12:00:00')
+  end.setDate(end.getDate()+6)
+  return { ...trials[((week % trials.length) + trials.length) % trials.length], key, end:dateKey(end), seed,
+    boss:ROTATION[Math.floor(random(seed)()*CAPTAINS.length)] }
+}
+export type Trial = ReturnType<typeof weeklyTrial>
+export function boardKey(mode: Voyage, period = '') {
+  if (typeof mode === 'object') return 'map/'+mode.sector+'/'+mode.depth
+  if (mode === 'daily' || mode === 'weekly') return mode+'/'+period
+  return mode
+}
+export function boardName(key: string) {
+  const [type,arg,depth] = key.split('/')
+  if (type === 'map') return voyageName({sector:Number(arg),depth:Number(depth)})
+  return names[type as keyof typeof names] + (arg ? ' · '+arg : '')
+}
+export function stopwatch(ms: number) {
+  const centis = Math.floor(ms / 10)
+  return Math.floor(centis/6000) + ':' + String(Math.floor(centis/100)%60).padStart(2,'0') + '.' + String(centis%100).padStart(2,'0')
+}
+export interface Entry { ms:number; waves:number; kills:number; day:string; cleared:boolean; splits?:number[] }
+export interface Records { boards:Record<string,Entry[]>; rushProgress:number; zenVisits:number }
+export const emptyRecords = (): Records => ({ boards:{}, rushProgress:0, zenVisits:0 })
+const validKey = /^(rush|zen|standard|(daily|weekly)\/\d{4}-\d{2}-\d{2}|map\/[0-4]\/(10|[0-9]))$/
+const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+function compare(key: string, a: Entry, b: Entry) {
+  if (key === 'rush') return a.ms - b.ms
+  if (key === 'zen') return b.ms - a.ms || b.kills - a.kills
+  return Number(b.cleared)-Number(a.cleared) || b.waves-a.waves || b.kills-a.kills || a.ms-b.ms
+}
+export function readRecords(raw?: Partial<Records> | null) {
+  const r = emptyRecords()
+  if (whole(raw?.zenVisits)) r.zenVisits = raw.zenVisits
+  if (whole(raw?.rushProgress)) r.rushProgress = Math.min(ROTATION.length,raw.rushProgress)
+  for (const [key,rows] of Object.entries(raw?.boards ?? {})) {
+    if (!validKey.test(key) || !Array.isArray(rows)) continue
+    const valid = rows.filter(e => e && whole(e.ms) && whole(e.waves) && whole(e.kills) && typeof e.cleared==='boolean'
+      && (key!=='rush' || e.cleared) && typeof e.day==='string' && /^\d{4}-\d{2}-\d{2}$/.test(e.day))
+    if (valid.length) r.boards[key] = valid.sort((a,b)=>compare(key,a,b)).slice(0,10).map(e=>{
+      const entry:Entry = {ms:e.ms,waves:e.waves,kills:e.kills,day:e.day,cleared:e.cleared}
+      if (key==='rush' && Array.isArray(e.splits) && e.splits.length===ROTATION.length
+        && e.splits.every((t,i,a)=>whole(t) && t>(a[i-1] ?? 0)) && e.splits.at(-1)===e.ms) entry.splits=e.splits
+      return entry
+    })
+  }
+  return r
+}
+export function enterRecord(r: Records, key: string, entry: Entry) {
+  if (key === 'rush') {
+    r.rushProgress = Math.max(r.rushProgress,entry.waves)
+    if (!entry.cleared) return
+  } else if (key === 'zen' ? !entry.ms : !entry.kills && !entry.waves) return
+  const rows = r.boards[key] ??= []
+  const best = !rows.length || compare(key,entry,rows[0]) < 0
+  rows.push(entry)
+  rows.sort((a,b)=>compare(key,a,b))
+  const place = rows.indexOf(entry)+1
+  rows.splice(10)
+  return { best,place }
+}

@@ -2,6 +2,10 @@ import './style.css'
 import './atlas.css'
 import './journal.css'
 import './harbor.css'
+import './voyages.css'
+import { boardKey, enterRecord, names, stopwatch, TRIAL_WAVES, voyageName, weeklyTrial, type Special } from './voyages'
+import { boardMarkup, dockArt, rules, specialDock, specialModes } from './voyage-dock'
+import { VoyageRecorder, playClip, storeClip, loadClip, type Clip } from './replay'
 import { bindConstellation, constellationMarkup } from './constellation'
 import { ARCHIVE_SIZE, archiveMarkup, bookEntry, bookMarkup, damageChart, drawEngraving, type ArchiveTab, type BookTab } from './logbook'
 import { claim, renew, MEDALS, settleJournal, unlockMedals, type Medal, type Period } from './journal'
@@ -9,7 +13,7 @@ import { KEEPERS, SECTORS, FINAL_WAVE, depthLimit, keeperOpen, nextSector, secto
 import { crewMarkup, depthsMarkup, keeperArt, mapMarkup, routeActions, routeDetails } from './atlas'
 import { paintArt, paintChart } from './atlas-art'
 import { CARDS, CORES, EVOLUTIONS, cardName, dateKey, daily, FAMILIES, persist, RARITIES, readSave, SAVE_KEY, TALENTS } from './data'
-import { bossAt, CAPTAINS } from './encounters'
+import { bossAt, CAPTAINS, ROTATION } from './encounters'
 import { Soundscape } from './audio'
 import { SCORES, type TrackId } from './score'
 import type { Cue } from './cues'
@@ -63,6 +67,9 @@ let lesson: ReturnType<typeof train> | undefined
 let voyageCard: CardVoyage | undefined, preparedCard: File | undefined
 let reportView: { eyebrow: string; title: string; html: string; scroll: number } | undefined
 let opener: HTMLButtonElement | undefined
+let special: Special = 'rush', shownBoard = 'rush'
+let recorder:VoyageRecorder | undefined, lastClip:Clip | undefined, stopReplay:(()=>void) | undefined
+let clipFromBoard = false, boardFromReport = false
 const root = $('#app')
 root.innerHTML = `<header class="topbar"><div class="top-inner"><div class="identity">${logo}<strong>TIDEWARDEN</strong><span class="identity-divider"></span><span class="terminal-title">守夜終端</span></div>
 <div class="tools"><div class="wallet">${icon('gem', 17)}<b data-dust></b><span>星塵</span></div><i></i><button class="iconbtn" data-action="mute" aria-label="靜音"></button><button class="iconbtn" data-action="settings" aria-label="設定">${icon('settings', 19)}</button></div></div></header>
@@ -134,12 +141,13 @@ function home() {
       </div>
     </section>
     <section class="record" aria-label="守夜紀錄">${stat('wave','最高波次',deckNumber(save.best),format(save.best))}${stat('aim','累計擊破',deckNumber(save.kills),format(save.kills))}${stat('flag','守夜次數',deckNumber(save.runs),format(save.runs))}</section>
+    <button class="voyage-entry" data-action="special"><i>${icon('orbit',27)}</i><span><strong>特別航線</strong><small>首領連戰　潮汐試煉　禪模式</small></span>${icon('chevron',18)}</button>
     ${bookEntry(save)}<section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><div class="rule"></div></div>
       <button class="deck-crew" data-action="keepers">${keeperArt(save.campaign.keeper)}<span>守夜人名冊</span><small>現任 · ${KEEPERS[save.campaign.keeper].name}</small>${icon('chevron',16)}</button>
       <div class="module-grid">${moduleCard('daily', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
     </section><button class="archive-entry" data-action="archive"><i class="entry-folio">${icon('archive',30)}</i><span><strong>暗潮圖鑑</strong><em>已登錄 ${save.journal.seen.length}／${ARCHIVE_SIZE} · 觀測與裝配筆記</em></span>${icon('chevron',18)}</button>
     <div class="deck-links"><button class="deck-guide" data-action="guide">${icon('book',16)}操作指南</button><button class="deck-guide" data-action="settings">${icon('settings',16)}終端設定</button></div>
-    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.7</span></footer>
+    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.8</span></footer>
   </div>`
   refreshTools()
   drawTiles(deck)
@@ -156,6 +164,23 @@ function mapPanel(center = false) {
     const node = $<HTMLButtonElement>('.star-node[aria-pressed=true]')
     scroller.scrollTop = node.offsetTop - scroller.clientHeight / 2
   } else scroller.scrollTop = mapScroll
+}
+function specialPanel(id = special) {
+  special = id
+  modal('special','漂流燈塔 · 特別航線',names[id],specialDock(id,save))
+  dockArt($<HTMLCanvasElement>('.voyage-hero canvas'),id,sprites)
+}
+function boards(key=shownBoard) {
+  shownBoard=key
+  modal('boards','本機航海誌','航線排行榜',boardMarkup(key,save))
+}
+function replay(clip:Clip) {
+  modal('replay','航跡記錄 · '+(clip.end-clip.start).toFixed(1)+' 秒','精彩回放',
+    `<div class="clip-stage"><canvas width="600" height="930" aria-label="光核、彈道與拖曳目標的航跡回放"></canvas></div>
+    <div class="clip-dock"><p class="clip-stats"></p><label>回放進度 <output></output><input type="range" min="0" step="0.0167" aria-label="回放進度"></label>
+    <div><button class="secondary" data-action="back">返回${clipFromBoard?'紀錄':'戰報'}</button><button class="secondary" data-rate>原速 ×1</button><button class="primary" data-playback>暫停回放</button></div></div>`)
+  stopReplay=playClip(body,clip,sprites,save.colorAssist)
+  body.querySelector('.modal-head .micro')!.textContent=clip.title+' · 最後 '+(clip.end-clip.start).toFixed(1)+' 秒'
 }
 function crewPanel(id: number) {
   previewKeeper = id
@@ -183,7 +208,7 @@ function archive(tab: ArchiveTab = 'tides') {
 function recipesPanel() {
   const g = game
   if (!g) return
-  const recipes = EVOLUTIONS.filter(e => g.lv(e.base) || g.lv(e.partner))
+  const recipes = g.recipes.filter(e => g.lv(e.base) || g.lv(e.partner))
   modal('recipes','本局裝配','進化線索', '<p class="folio-intro">主武器五級、搭配一級即可在清場後選取進化。</p><div class="folio">'+(recipes.map(e => {
     const known = save.journal.seen.includes('evo/'+e.id)
     return `<article class="archive-recipe"><div class="recipe-head">${icon(e.icon)}<h3>${known ? e.name : '待辨識進化'}</h3><small>${g.lv(e.id) ? '已進化' : '配方'}</small></div><div class="ingredients"><span>${cardName(e.base)} <b>${Math.min(5,g.lv(e.base))}/5</b></span><span>${cardName(e.partner)} <b>${Math.min(1,g.lv(e.partner))}/1</b></span></div></article>`
@@ -197,16 +222,18 @@ function book(tab = bookTab) {
 }
 function modal(name: string, eyebrow: string, title: string, content: string, close = true) {
   const wasOpen = dialog.open, previous = page
+  stopReplay?.()
+  stopReplay=undefined
   if (previous === 'settings' && name !== 'settings') sound.audition()
   const focused = document.activeElement instanceof HTMLButtonElement ? document.activeElement : undefined
   if (!wasOpen) opener = focused
   const scrollBefore = dialog.scrollTop
   page = name
   starChart = undefined
-  dialog.className = name === 'map' ? 'atlas-screen' : name === 'depths' ? 'depth-screen' : ['book','talents','archive'].includes(name) ? 'log-screen ' + name + '-screen' : name === 'result' ? 'report-screen sheet' : name === 'training' ? 'training-screen' : name === 'share' ? 'share-screen' : 'sheet'
+  dialog.className = name === 'map' ? 'atlas-screen' : name === 'depths' ? 'depth-screen' : ['book','talents','archive'].includes(name) ? 'log-screen ' + name + '-screen' : name === 'result' ? 'report-screen sheet' : name === 'training' ? 'training-screen' : name === 'share' || name === 'replay' ? 'share-screen' : 'sheet'
   dialog.dataset.page = name
-  const bottomBack = close && !['map','depths','share'].includes(name) && !(name === 'guide' && game)
-  const backLabel = name === 'keepers' && crewFromMap ? '返回星圖' : game?.phase === 'upgrade' ? '返回選卡' : game ? '返回暫停選單' : '返回甲板'
+  const bottomBack = close && !['map','depths','share','replay'].includes(name) && !(name === 'guide' && game)
+  const backLabel = name==='boards' ? (boardFromReport?'返回戰報':'返回特別航線') : name === 'keepers' && crewFromMap ? '返回星圖' : game?.phase === 'upgrade' ? '返回選卡' : game ? '返回暫停選單' : '返回甲板'
   body.innerHTML = `<div class="modal-head"><div><span class="micro">${eyebrow}</span><h2 id="dialog-title" tabindex="-1">${title}</h2></div>${close ? `<button class="iconbtn" data-action="back" aria-label="返回">${icon('close', 18)}</button>` : ''}</div>${content}${bottomBack ? `<div class="sheet-return"><button data-action="back">${icon('chevron',15)}${backLabel}</button></div>` : ''}`
   if (!dialog.open) dialog.showModal()
   if ($('#medal-toast').parentElement !== dialog) dialog.append($('#medal-toast'), $('#toast'))
@@ -218,7 +245,9 @@ function modal(name: string, eyebrow: string, title: string, content: string, cl
   dialog.scrollTop = previous === name ? scrollBefore : 0
   if (!save.quietLight && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const entering = previous !== name ? body : body.querySelector('.book-scroll,.folio,.crew-art,.core-preview')
-    entering?.animate([{ opacity:.65, transform:'translateY(8px)' },{ opacity:1, transform:'none' }], { duration:180, easing:'ease-out' })
+    const transition = name==='replay' ? [{opacity:.65},{opacity:1}] :
+      [{opacity:.65,transform:'translateY(8px)'},{opacity:1,transform:'none'}]
+    entering?.animate(transition, { duration:180, easing:'ease-out' })
   }
   if (name === 'result') reportView = { eyebrow,title,html:content,scroll:0 }
 }
@@ -270,7 +299,9 @@ function guide() {
     [
       'layers',
       '每波選擇升級',
-      '每波結束可從三張卡中選一張。同類可疊加，不同系統可組合。每五波將遭遇一隻首領。',
+      game?.mode==='rush' ? '每席擊破後可選一次升級。挑卡期間停錶，下一席將沿用目前耐久與裝配。' :
+        game?.trial ? '本週共五波。清場後可選一次升級，第五波迎戰'+CAPTAINS[game.trial.boss].name+'。' :
+        '每波結束可從三張卡中選一張。同類可疊加，不同系統可組合。每五波將遭遇一隻首領。',
     ],
   ]
   modal(
@@ -371,9 +402,10 @@ function pause() {
     'pause',
     game.keeper ? game.keeper.role + ' · ' + game.keeper.name : '標準配裝',
     '守夜暫停',
-    `<div class="panel-line"><span>${game.weather ? game.weather.sector.name + ' · 深潮 ' + game.depth : mode === 'daily' ? '每日挑戰' : '無盡守夜'}</span><b>第 ${pad(game.wave)} 波 · ${clock(game.time)}</b></div>
+    `<div class="panel-line"><span>${voyageName(mode)}</span><b>${game.sea ? '拾燈 '+game.sea.count+' 盞' : '第 '+pad(game.wave)+' 波'} · ${clock(game.time)}</b></div>
+    ${game.trial ? '<p class="muted">'+game.trial.name+'　'+rules(game.trial).map(([name])=>name).join('、')+'</p>' : ''}
     ${game.weather ? '<p class="muted">' + game.weather.sector.weather + '　' + game.weather.sector.tip + '</p>' : ''}
-    <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button><button class="secondary" data-action="archive">${icon('archive', 16)}暗潮圖鑑</button><button class="secondary" data-action="guide">${icon('book', 16)}操作指南</button><button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="retire">結算並返航</button></div>`,
+    <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button>${game.sea?'':'<button class="secondary" data-action="archive">'+icon('archive',16)+'暗潮圖鑑</button><button class="secondary" data-action="guide">'+icon('book',16)+'操作指南</button>'}<button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="retire">結算並返航</button></div>`,
     false,
   )
 }
@@ -382,12 +414,15 @@ function upgrades() {
   paused = true
   resetTouch()
   const g = game
+  const time=g.splits.at(-1), best=save.records.boards.rush?.[0]?.splits?.[g.wave-1]
+  const split=time===undefined ? '' : '<div class="personal-line"><span>'+CAPTAINS[ROTATION[g.wave-1]].name+' 已擊破</span><b>'+stopwatch(time)+'</b></div>'+
+    (best===undefined ? '' : '<p class="mode-note">'+(time===best?'與個人最佳航次同速。':'比個人最佳航次'+(time<best?'快 ':'慢 ')+stopwatch(Math.abs(time-best))+'。')+'</p>')
   modal(
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `<div class="draft-controls"><div class="draft-heading"><p class="muted">為下一波裝配一項強化。</p><button data-action="recipes">${icon('book',15)}配方</button></div><div class="upgrade-list ${save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
-      const recipe = EVOLUTIONS.find(e => e.base === c.id || e.id === c.id)
+    `${split}<div class="draft-controls"><div class="draft-heading"><p class="muted">${g.mode==='rush'?'下一席 · '+CAPTAINS[ROTATION[g.wave]].name : g.trial?.beam?'本週僅提供光束升級。':'為下一波裝配一項強化。'}</p><button data-action="recipes">${icon('book',15)}配方</button></div><div class="upgrade-list ${save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+      const recipe = g.recipes.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
         '進化搭配 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : '')) : ''
       return `<button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" style="--delay:${i * 75}ms"><span class="card-turn">
@@ -401,6 +436,11 @@ function upgrades() {
 }
 async function finish(retired = false) {
   if (!game || evaluated) return
+  // If the last split has landed, let its chest and clear count settle with the finale.
+  if (retired && game.mode==='rush' && game.phase==='battle' && game.splits.length===ROTATION.length) {
+    resume()
+    return
+  }
   evaluated = true
   resetTouch()
   paused = true
@@ -410,9 +450,20 @@ async function finish(retired = false) {
   const r = result
   const won = game.phase === 'victory' && !retired
   const voyage = game
+  const place = voyageName(mode)
+  const recordKey = boardKey(mode,voyage.trial?.key ?? voyage.dailyKey)
+  const ms = mode==='rush' && won ? voyage.splits.at(-1)! : Math.round(r.time*1000)
+  const entry = {day:dateKey(),ms,cleared:won,waves:mode==='rush'?r.bosses:r.waves,kills:voyage.sea?.count ?? r.kills,
+    ...(mode==='rush' && won ? {splits:[...voyage.splits]} : {})}
+  const clip = recorder?.finish(voyage)
+  recorder = undefined
+  lastClip = clip
+  if (clip) void storeClip(clip).then(ok=>{if(!ok && clip===lastClip) toast('此裝置目前僅可在本次開啟期間回放')})
   const notices: string[] = []
   await catalog(voyage)
-  await editProfile(() => {
+  const ranked = await editProfile(() => {
+    const rank = enterRecord(save.records,recordKey,entry)
+    if (voyage.sea) {save.records.zenVisits++; return rank}
     const log = save.campaign
     const previousDepth = depthLimit(log)
     const crewBefore = KEEPERS.map((_, i) => keeperOpen(log, save.kills, i))
@@ -435,23 +486,36 @@ async function finish(retired = false) {
       save.dailyKey = r.dailyKey
       save.dailyBest = Math.max(save.dailyBest, r.wave)
     }
-    settleJournal(save.journal,r,voyage.weather?.sector.name ?? (r.dailyKey ? '每日挑戰' : '無盡守夜'))
+    settleJournal(save.journal,r,voyage.weather?.sector.name ?? place)
+    return rank
   })
-  const outcome = won ? '星域通航' : retired ? '守夜返航' : '守夜結算'
-  voyageCard = { report:r, outcome, serial:save.runs, seed:voyage.seed, skin:voyage.save.skin,
+  const outcome = voyage.sea ? '靜海返航' : won ? mode==='rush' ? '八席全破' : mode==='weekly' ? '試煉通關' : '星域通航' : retired ? '守夜返航' : '守夜結算'
+  voyageCard = { report:r, outcome, serial:voyage.sea ? save.records.zenVisits : save.runs, seed:voyage.seed, skin:voyage.save.skin,
     date:r.dailyKey || dateKey(), keeper:voyage.keeper?.name ?? '標準配裝',
-    place:voyage.weather ? voyage.weather.sector.name + ' · 深潮 ' + voyage.depth : r.dailyKey ? '每日挑戰' : '無盡守夜',
+    place:place+(voyage.trial?' · '+voyage.trial.name:''), lights:voyage.sea?.count, rushMs:mode==='rush' && won ? ms : undefined,
     accent:voyage.weather?.sector.color ?? (r.dailyKey ? '#91b8d5' : '#80cbb8') }
+  const scoreLine = voyage.sea ? '拾燈 '+entry.kills+' 盞 · 停留 '+clock(r.time) : mode==='rush' ? r.bosses+'／8 席　'+stopwatch(ms) :
+    (won?'通關':'清場 '+r.waves+' 波')+' · '+r.kills+' 擊破'
+  const recordLine = ranked?.best ? '個人新紀錄' : ranked && ranked.place<=10 ? '本機第 '+ranked.place+' 名' : mode==='rush' && !won ? '連戰進度' : '本次航行'
+  const ribbons = `<section class="voyage-result"><small>${recordLine}</small><strong>${scoreLine}</strong><div>
+    ${clip ? '<button class="secondary" data-action="report-clip">'+icon('play',16)+'精彩回放</button>' : ''}
+    <button class="secondary" data-action="boards" data-key="${recordKey}">${icon('flag',16)}本機紀錄</button></div></section>`
+  const splits = voyage.splits.length ? '<details class="route-list"><summary>各席累計時間</summary><ol class="split-list">'+voyage.splits.map((t,i)=>'<li>'+CAPTAINS[ROTATION[i]].name+'<b>'+stopwatch(t)+'</b></li>').join('')+'</ol></details>' : ''
+  const actions = `<div class="result-actions"><button class="share-entry" data-action="share-card">${icon('share',18)}製作戰績分享圖</button><button class="secondary" data-action="home">返回甲板</button>${game.passage ? '<button class="primary" data-action="result-map">' + icon('branch',16) + '返回星圖</button>' : '<button class="primary" data-action="again">' + icon('play',15) + (voyage.sea?'再聽一程':'再次守夜')+'</button>'}</div>`
+  if (voyage.sea) {
+    modal('result','禪模式 · 水面拾燈',outcome,ribbons+'<p class="voyage-lead">燈火已靠岸。這是你第 '+save.records.zenVisits+' 次靜海航行。</p>'+actions,false)
+    return
+  }
   modal(
     'result',
-    game.passage ? game.weather!.sector.name + '　／　深潮 ' + game.depth : '守夜航行紀錄',
+    place+(voyage.trial?'　／　'+voyage.trial.key:''),
     outcome,
-    `${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
+    `${ribbons}${splits}${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
     <div class="reward">${icon('gem', 32)}<div><small>本局航行星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
     <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
     <div class="report-chips"><span>最高連擊 <b>×${r.combo}</b></span><span>爆發 <b>${r.bursts}</b></span><span>攔彈 <b>${r.blocks}</b></span></div>${damageChart(r.weapons,'本局武器傷害')}
     ${voyageMedals.length ? '<details class="awards-report"><summary>'+icon('star',17)+' 本航次獲得 '+voyageMedals.length+' 枚勳章<span>＋'+voyageMedals.reduce((sum,m)=>sum+m.dust,0)+' 星塵</span></summary>'+voyageMedals.map(m=>'<p>'+icon(m.icon,16)+m.title+'<b>'+(m.skin ? CORES[m.skin].name+'光核 · ' : '')+'＋'+m.dust+'</b></p>').join('')+'</details>' : ''}
-    <div class="result-actions"><button class="share-entry" data-action="share-card">${icon('share',18)}製作戰績分享圖</button><button class="secondary" data-action="home">返回甲板</button>${game.passage ? '<button class="primary" data-action="result-map">' + icon('branch',16) + '返回星圖</button>' : '<button class="primary" data-action="again">' + icon('play',15) + '再次守夜</button>'}</div>`,
+    ${actions}`,
     false,
   )
 }
@@ -489,11 +553,14 @@ async function previewCard() {
 }
 function back() {
   if (page === 'training') { lesson?.exit(); return }
-  if (page === 'share' && reportView) {
+  if (page==='replay' && clipFromBoard) { boards(); return }
+  if (page==='boards' && !boardFromReport) { specialPanel(); return }
+  if (['share','boards','replay'].includes(page) && reportView) {
+    const trigger=page==='share' ? 'share-card' : page==='boards' ? 'boards' : 'report-clip'
     const view = reportView
     modal('result',view.eyebrow,view.title,view.html,false)
     dialog.scrollTop = view.scroll
-    $('[data-action="share-card"]').focus({ preventScroll:true })
+    body.querySelector<HTMLElement>('[data-action="'+trigger+'"]')?.focus({ preventScroll:true })
     return
   }
   if (page === 'keepers') { closeCrew(); return }
@@ -535,6 +602,7 @@ function leave() {
   game?.haptics.cancel()
   paint?.destroy()
   game = undefined
+  recorder = undefined
   paint = undefined
   preparedCard = voyageCard = reportView = undefined
   paused = false
@@ -560,32 +628,36 @@ function hud(force = false) {
     g.budget,
     g.musicScene,
     g.weather?.stage,
+    g.mode==='rush' ? Math.floor(g.time*10) : '',
+    g.sea?.count,
   ].join('/')
   if (!force && key === lastHud) return
   lastHud = key
-  $('#hud-wave').textContent = pad(g.wave) + (g.passage ? '／' + FINAL_WAVE : '')
+  $('#hud-wave').textContent = g.sea ? String(g.sea.count) : pad(g.wave) + (g.passage ? '／'+FINAL_WAVE : g.mode==='rush' ? '／8' : g.trial ? '／'+TRIAL_WAVES : '')
+  if (g.mode==='rush') $('#mode-signal').textContent=stopwatch(g.splits.length===8 ? g.splits[7] : Math.round(g.time*1000))
+  else if (g.sea) $('#mode-signal').textContent=clock(g.time)
   if (g.weather) {
     const w = g.weather
     $('#weather-signal').textContent = w.stage === 'calm' ? w.sector.weather + ' · 平靜' : w.stage === 'warning' ? w.sector.weather + '將至' : w.sector.alarm
   }
-  $('#hud-hp').textContent = Math.ceil(g.hp) + ' / ' + g.maxHp
+  $('#hud-hp').textContent = g.sea ? '長明' : Math.ceil(g.hp) + ' / ' + g.maxHp
   $('#hull-fill').style.width = (100 * g.hp) / g.maxHp + '%'
   $('#hud-kills').textContent = format(g.kills)
   $('#hud-time').textContent = clock(g.time)
   $('#hud-combo').textContent = g.combo > 1 ? '× ' + g.combo : '—'
   const signal = $('#battle-signal')
   signal.dataset.scene = g.musicScene
-  signal.textContent = { battle: '巡航', crisis: '危機', boss: '首領', burst: '爆發' }[g.musicScene]
+  signal.textContent = { battle: '巡航', crisis: '危機', boss: '首領', burst: '爆發', zen:'靜海' }[g.musicScene]
   $('#field-chain').textContent = g.combo > 1 ? g.combo + ' 連擊' : ''
   $('#hud-shield').textContent = String(g.shield)
-  $('#hud-tide').textContent = Math.floor(g.tide) + '%'
+  $('#hud-tide').textContent = g.sea ? g.sea.cooldown>0 ? Math.ceil(g.sea.cooldown)+' 秒' : '就緒' : Math.floor(g.tide)+'%'
   const burst = $<HTMLButtonElement>('#burst')
   burst.disabled = g.tide < 100
   burst.classList.toggle('ready', g.tide >= 100)
   $('#tide-fill').style.width = g.tide + '%'
-  $('#burst-tip').textContent = g.tide >= 100 ? '雙擊戰場或按此釋放' : '連續擊破蓄能'
+  $('#burst-tip').textContent = g.sea ? g.tide>=100 ? '輕點引來附近燈火' : '水波正在散開' : g.tide >= 100 ? '雙擊戰場或按此釋放' : '連續擊破蓄能'
   const next = 5 * Math.ceil(g.wave / 5)
-  $('#next-boss').textContent = '第 ' + pad(next) + ' 波 · ' + CAPTAINS[g.weather?.sector.boss ?? bossAt(next)].name
+  $('#next-boss').textContent = g.sea ? '水面拾燈' : CAPTAINS[g.mode==='rush' ? ROTATION[g.wave-1] : g.trial?.boss ?? g.weather?.sector.boss ?? bossAt(next)].name
 }
 function loop(t: number) {
   if (!game || !paint || evaluated) return
@@ -598,6 +670,7 @@ function loop(t: number) {
     accumulator += elapsed
     while (accumulator >= 1 / 60 && game.phase === 'battle') {
       game.step(1 / 60)
+      recorder?.capture(game)
       accumulator -= 1 / 60
     }
     sound.endFrame()
@@ -682,7 +755,7 @@ function practice(next?: Voyage) {
     })
 }
 function start(m: Voyage) {
-  if (save.training === 'new') practice(m)
+  if (save.training === 'new' && m!=='zen') practice(m)
   else launch(m)
 }
 function launch(m: Voyage) {
@@ -699,17 +772,25 @@ function launch(m: Voyage) {
   voyageMedals = []
   preparedCard = voyageCard = reportView = undefined
   game = new Game(save, sound, m)
+  recorder = new VoyageRecorder()
+  recorder.capture(game)
   deck.hidden = true
   battle.hidden = false
   battle.dataset.hand = save.hand
   document.body.classList.add('playing')
   battle.innerHTML = `<div class="combat-layout"><aside class="combat-side"><small class="micro">ORBITAL DEFENSE</small><h2>${m === 'daily' ? '每日挑戰' : '守夜航行'}</h2><p>${m === 'daily' ? daily(game.dailyKey).name : '漂流燈塔防衛線'}</p><div class="radar"><i></i>${logo}</div><span class="side-title">守夜數據</span><div class="readout">擊破暗潮<b id="hud-kills"></b></div><div class="readout">連擊<b id="hud-combo"></b></div><div class="readout">守夜時間<b id="hud-time"></b></div><div class="readout">護盾格數<b id="hud-shield"></b></div></aside>
-   <div class="arena-shell"><div class="arena-head"><div class="wave-id"><small>波次</small><strong id="hud-wave"></strong></div><div class="hull"><div><span>${icon('shield', 13)}燈塔耐久</span><b id="hud-hp"></b></div><div class="track"><i id="hull-fill"></i></div></div><b id="battle-signal"></b></div>
+   <div class="arena-shell"><div class="arena-head"><div class="wave-id"><small>${game.sea?'拾燈':m==='rush'?'席次':'波次'}</small><strong id="hud-wave"></strong></div><div class="hull"><div><span>${icon(game.sea?'sun':'shield', 13)}${game.sea?'塔燈':'燈塔耐久'}</span><b id="hud-hp"></b></div><div class="track"><i id="hull-fill"></i></div></div><b id="battle-signal"></b></div>
+    ${typeof m==='string' && specialModes.includes(m as Special) ? '<div class="sailing-strip mode-strip"><span>'+names[m]+'</span><strong id="mode-signal">'+(game.trial ? rules(game.trial).map(([name])=>name).join(' · ') : '')+'</strong></div>' : ''}
     ${game.weather ? `<div class="sailing-strip" style="--accent:${game.weather.sector.color}"><span>${game.weather.sector.name} · 深潮 ${game.depth}</span><strong id="weather-signal"></strong></div>` : ''}
     <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，雙擊施放星潮爆發。"></canvas><span id="field-chain"></span></div>
     <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button></div><div class="wavefront" aria-hidden="true" hidden></div>
    </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
   paint = new Renderer($<HTMLCanvasElement>('#arena'), sprites, game, $('.wavefront'))
+  if(game.sea) {
+    $('.burst-text strong').textContent='呼喚漂燈'
+    $('.burst-icon').innerHTML=icon('sun',22)
+    $('#arena').setAttribute('aria-label','靜海。拖曳光核拾燈，雙擊呼喚附近漂燈。')
+  }
   wireArena()
   refreshLoadout()
   hud(true)
@@ -736,6 +817,32 @@ document.addEventListener('click', async (e) => {
     sound.play(navigationSounds[a] ?? 'tap', (box.left + box.width / 2) / innerWidth * 400)
   }
   switch (a) {
+    case 'special':
+      specialPanel(specialModes.includes(id as Special) ? id as Special : special)
+      break
+    case 'special-start':
+      if (specialModes.includes(id as Special)) start(id as Special)
+      break
+    case 'boards':
+      boardFromReport=page==='result'
+      if (boardFromReport && reportView) reportView.scroll=dialog.scrollTop
+      boards(btn.dataset.key)
+      break
+    case 'report-clip':
+      if (lastClip && reportView) {
+        reportView.scroll=dialog.scrollTop
+        clipFromBoard=false
+        replay(lastClip)
+      }
+      break
+    case 'latest-clip': {
+      const clip=await loadClip()
+      if(page!=='boards') break
+      const latest=lastClip && (!clip || lastClip.savedAt>=clip.savedAt) ? lastClip : clip
+      if (latest) {clipFromBoard=true;replay(latest)}
+      else toast('完成航行並返航後，這裡會保存最近一段航跡')
+      break
+    }
     case 'audition':
     case 'audition-effects': {
       if (a === 'audition' && sound.auditioning) sound.audition()
@@ -1007,6 +1114,7 @@ document.addEventListener('input', async (e) => {
 })
 document.addEventListener('change', async (e) => {
   const input = e.target as HTMLInputElement
+  if(input.id==='board-select') {boards(input.value); $('#board-select').focus({preventScroll:true});return}
   const key = input.dataset.setting
   if (key !== 'musicVolume' && key !== 'effectsVolume') return
   // Preview every thumb movement and persist the final stop under the profile lock.
@@ -1045,6 +1153,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && !game && activeDay !== dateKey()) {
     home()
     if (page === 'daily') dailyPanel()
+    if (page === 'special') specialPanel()
     if (page === 'book') book()
   }
 })
@@ -1052,6 +1161,7 @@ window.setInterval(() => {
   if (!game && activeDay !== dateKey()) {
     home()
     if (page === 'daily') dailyPanel()
+    if (page === 'special') specialPanel()
     if (page === 'book') book()
   }
 }, 30000)
@@ -1073,6 +1183,8 @@ window.addEventListener('storage',e=>{
   if (!game) home()
   if (page==='book') book()
   if (page==='cores') corePanel()
+  if (page==='boards') boards()
+  if (page==='special') specialPanel()
   starChart?.refresh()
 })
 home()

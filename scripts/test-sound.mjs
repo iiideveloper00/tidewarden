@@ -25,13 +25,15 @@ try {
       },
     }
     for (let i=0;i<score.cells*16;i++) performStep(mixer,score,i,i*score.tick,'battle')
-    assert.ok(voices.size >= 4 && drums.size >= 3,id)
+    assert.ok(voices.size >= 4,id)
+    if (id==='stillwater') assert.equal(drums.size,0)
+    else assert.ok(drums.size >= 3,id)
     for (const bar of score.bars) {
       assert.ok(bar.melody.some(Boolean))
       assert.equal(bar.bass.length,score.cells)
     }
   }
-  console.log('✓ 八首完整曲譜逐格演奏，主副歌、和聲、低音與鼓組有效')
+  console.log('✓ 九首完整曲譜逐格演奏，禪模式保留無鼓編制')
 
   function signature(cue, detail=0, stage=1) {
     const voices = []

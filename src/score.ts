@@ -2,7 +2,7 @@
 // the ninth. A dash sustains the previous note and a dot leaves breathing room.
 export type Instrument = 'felt' | 'glass' | 'reed' | 'bow' | 'brass' | 'wire' | 'marimba' | 'bass' | 'veil'
 export type Drum = 'kick' | 'snare' | 'hat' | 'open' | 'tom' | 'rim' | 'brush'
-export type TrackId = 'harbor' | 'shoal' | 'wells' | 'mist' | 'reef' | 'eye' | 'sentinel' | 'homeward'
+export type TrackId = 'harbor' | 'shoal' | 'wells' | 'mist' | 'reef' | 'eye' | 'sentinel' | 'homeward' | 'stillwater'
 interface Chart {
   title: string
   place: string
@@ -33,6 +33,14 @@ const lydian = [0, 2, 4, 6, 7, 9, 11]
 const mixolydian = [0, 2, 4, 5, 7, 9, 10]
 
 export const CHARTS: Record<TrackId, Chart> = {
+  stillwater: {
+    title:'水面拾燈', place:'禪模式', style:'無鼓的毛氈琴與氣聲長音', bpm:62, meter:'3/4', beat:4, beats:3, swing:0,
+    tonic:60, scale:major, lead:'felt', backing:'veil', answer:'reed',
+    chords:[1,4,6,3, 2,4,5,1, 6,3,4,1, 2,5,4,1],
+    verse:['.... 3--- 5---','6--- ---- ....','..5- 3--- ....','2--- ---- ....'],
+    chorus:['8--- ---- 6---','5--- ..3- ....','6--- ---- 9---','8--- 5--- ....'],
+    cadence:'3--- 1--- ----', bass:'r... .... ....', comp:[0], picking:[], kit:[],
+  },
   harbor: {
     title: '留一盞給海', place: '整備甲板', style: '刷奏與毛氈琴', bpm: 80, meter: '4/4', beat: 4, beats: 4, swing: .13,
     tonic: 60, scale: major, lead: 'felt', backing: 'veil', answer: 'reed',

@@ -1,6 +1,6 @@
 import type { Battery, Report, Weapon } from './journal'
 import { CARDS, EVOLUTIONS, daily, random, TAU, type Card, type Save } from './data'
-import { AFFIXES, AFFIX_IDS, bossAt, CAPTAINS, frontAt, Kind, SPECIES, type Affix } from './encounters'
+import { AFFIXES, AFFIX_IDS, bossAt, CAPTAINS, ROTATION, frontAt, Kind, SPECIES, type Affix } from './encounters'
 import { deepBossStep } from './deep-bosses'
 import { center, clamp, CX, CY, d2, Grid, H, Pool, W, type Point } from './space'
 import type { Soundscape } from './audio'
@@ -8,9 +8,11 @@ import { Haptics } from './haptics'
 import { FINAL_WAVE, KEEPERS, SECTORS, type Passage } from './campaign'
 import { FOG_REACH, SAFE_ORBIT, Weather } from './weather'
 import { FrameQuality } from './frame-quality'
+import { weeklyTrial, TRIAL_WAVES, type Trial, type Voyage } from './voyages'
+import { LanternSea } from './lanterns'
+export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
-export type Voyage = 'standard' | 'daily' | Passage
 export type Enemy = ReturnType<typeof enemy>
 function enemy() {
   return {
@@ -85,6 +87,8 @@ const CYAN = '#61ffdb',
   PINK = '#ff879f',
   PURPLE = '#c290ff'
 const variantBase = { speed: 1, fire: 1, hull: 1, tide: 1, count: 1 }
+const beamDeck = CARDS.filter(card => card.family === 'beam')
+const beamRecipes = EVOLUTIONS.filter(recipe => recipe.family === 'beam' && beamDeck.some(card => card.id === recipe.partner))
 
 export class Game {
   readonly quality = new FrameQuality()
@@ -110,6 +114,11 @@ export class Game {
   readonly variant: typeof variantBase
   readonly seed: number
   readonly dailyKey: string
+  readonly trial?: Trial
+  readonly sea?: LanternSea
+  readonly splits: number[] = []
+  barrageIn = 4
+  barrageAngle = 0
   readonly passage?: Passage
   readonly weather?: Weather
   readonly keeper?: (typeof KEEPERS)[number]
@@ -189,12 +198,13 @@ export class Game {
   constructor(
     readonly save: Save,
     readonly audio: Soundscape,
-    mode: Voyage,
+    readonly mode: Voyage,
     seed?: number,
     day = daily(),
   ) {
     this.dailyKey = mode === 'daily' ? day.key : ''
-    this.seed = seed ?? (this.dailyKey ? day.seed : crypto.getRandomValues(new Uint32Array(1))[0])
+    if (mode === 'weekly') this.trial = weeklyTrial(new Date(day.key+'T12:00:00'))
+    this.seed = seed ?? (this.trial?.seed ?? (mode === 'rush' ? 0x8b055 : this.dailyKey ? day.seed : crypto.getRandomValues(new Uint32Array(1))[0]))
     this.rand = random(this.seed)
     this.draftRandom = random(this.seed ^ 0xc531)
     this.fxRandom = random(this.seed ^ 0xe2f01)
@@ -203,8 +213,9 @@ export class Game {
     this.passage = typeof mode === 'object' ? { ...mode } : undefined
     this.depth = this.passage?.depth ?? 0
     if (this.passage) this.weather = new Weather(SECTORS[this.passage.sector], this.seed, this.depth >= 10 ? 2 : 5)
-    this.keeper = !this.dailyKey && save.campaign ? KEEPERS[save.campaign.keeper] : undefined
-    this.talents = this.dailyKey ? {} : { ...save.talents }
+    const equipped = mode === 'standard' || !!this.passage
+    this.keeper = equipped && save.campaign ? KEEPERS[save.campaign.keeper] : undefined
+    this.talents = equipped ? { ...save.talents } : {}
     this.variant = this.dailyKey ? day : this.passage ? {
       fire: 1, speed: this.depth >= 1 ? 1.12 : 1, hull: this.depth >= 6 ? 0.82 : 1,
       tide: this.depth >= 4 ? 0.8 : 1, count: (1 + this.passage.sector * 0.07) * (this.depth >= 3 ? 1.18 : 1),
@@ -214,10 +225,24 @@ export class Game {
     this.shield = this.perm('guard')
     this.tide = this.perm('reserve') * 5
     if (this.keeper) this.equip(this.keeper.weapon)
+    if (mode === 'rush') {
+      for (const id of ['power','tempo','pierce']) this.equip(id)
+      this.tide = 70
+    }
+    if (mode === 'zen') {
+      this.sea = new LanternSea(this.rand)
+      this.wave = 1
+      this.tide = 100
+      this.scoreBattle()
+      return
+    }
     this.startWave()
   }
   lv(id: string) {
     return this.levels[id] || 0
+  }
+  get recipes() {
+    return this.trial?.beam ? beamRecipes : EVOLUTIONS
   }
   perm(id: string) {
     return this.talents[id] || 0
@@ -246,7 +271,12 @@ export class Game {
     this.total = Math.min(142, Math.round((8 + this.wave * 2.4) * this.variant.count))
     if (this.wave % 5 === 0) this.total = Math.ceil(this.total * 0.4)
     this.nextElite = this.depth >= 7 ? 0 : this.wave >= 4 ? Math.floor(this.total * 0.38) : -1
+    if (this.mode === 'rush') this.total = 0
     this.budget = this.total
+    if (this.trial?.barrage) {
+      this.barrageIn = 3
+      this.barrageAngle = this.encounters()*TAU
+    }
     this.spawnTime = 0.4
     this.fireTime = 0.1
     this.banner = 2.1
@@ -254,14 +284,17 @@ export class Game {
     this.pulses.clear()
     this.echoTime = -1
     this.grid.rebuild(this.enemies.items)
-    this.audio.play(this.wave % 5 === 0 ? 'boss' : 'wave')
-    if (this.wave % 5 === 0) {
-      this.boss = this.spawn(0, this.weather?.sector.boss ?? bossAt(this.wave))
+    const captain = this.mode === 'rush' ? ROTATION[this.wave-1] :
+      this.wave % 5 === 0 ? this.trial?.boss ?? this.weather?.sector.boss ?? bossAt(this.wave) : undefined
+    this.audio.play(captain !== undefined ? 'boss' : 'wave')
+    if (captain !== undefined) {
+      this.boss = this.spawn(0, captain)
       if (this.boss?.boss === 5) this.spawnTime = 1.6
     }
     this.updateScore(0)
   }
   get musicScene() {
+    if (this.sea) return 'zen'
     if (this.burstMusic > 0) return 'burst'
     if (this.bossScoring) return 'boss'
     return this.crisis ? 'crisis' : 'battle'
@@ -350,6 +383,7 @@ export class Game {
       boss >= 0
         ? 95 + this.wave * 18 + 0.96 * this.wave ** 2
         : (6.8 + this.wave * 1.15 + 0.065 * this.wave ** 2) * species.hull
+    if (boss >= 0 && this.mode === 'rush') e.hp = e.max = 170 + 34*this.wave + 7*this.wave**2
     e.r = boss >= 0 ? 22 : species.radius
     if (this.passage) {
       const armor = 1 + this.passage.sector * 0.09
@@ -716,6 +750,11 @@ export class Game {
     }
     if (e.boss >= 0) {
       this.bosses++
+      if (this.mode === 'rush') {
+        this.splits.push(Math.round(this.time*1000))
+        for (const guard of this.enemies.items) guard.alive = false
+        for (const shot of this.bullets.items) if (shot.enemy) shot.alive = false
+      }
       this.defeatedBoss = e.boss
       this.boss = undefined
       this.ripple(e.x, e.y, 142, GOLD, 0.8)
@@ -725,6 +764,7 @@ export class Game {
     }
   }
   hurt(n: number) {
+    if (this.sea) return
     if (this.shieldGrace > 0) return
     if (this.shield > 0) {
       if (this.shield === this.lv('shield')) this.shieldTime = 10
@@ -751,6 +791,12 @@ export class Game {
     }
   }
   burst() {
+    if (this.sea) {
+      if (this.phase !== 'battle' || !this.sea.summon()) return false
+      this.audio.play('select',this.cores[0].x)
+      this.tide = 0
+      return true
+    }
     if (this.phase !== 'battle' || this.tide < 100) return false
     this.tide = 0
     this.bursts++
@@ -1109,7 +1155,7 @@ export class Game {
       if (d2(p, center) < 19 ** 2) {
         p.alive = false
         // Stray rounds may reach the tower during the final shatter animation.
-        if (this.passage && this.defeatedBoss >= 0 && this.budget === 0 && !this.enemies.items.some(e => e.alive)) return
+        if ((this.passage || this.trial) && this.defeatedBoss >= 0 && this.budget === 0 && !this.enemies.items.some(e => e.alive)) return
         this.hurt(p.damage)
       }
       return
@@ -1158,7 +1204,8 @@ export class Game {
     this.waves = this.wave
     for (const item of this.drops.items) this.collect(item)
     this.drops.sweep()
-    if (this.passage && this.wave === FINAL_WAVE && this.defeatedBoss === this.weather?.sector.boss) {
+    if ((this.passage && this.wave === FINAL_WAVE && this.defeatedBoss === this.weather?.sector.boss)
+      || (this.trial && this.wave === TRIAL_WAVES) || (this.mode === 'rush' && this.bosses === ROTATION.length)) {
       this.phase = 'victory'
       this.audio.setScene('pause')
       this.audio.play('evolve')
@@ -1168,14 +1215,16 @@ export class Game {
     const respite = Math.round(4 - 3 * this.latePressure)
     const repair = respite + this.lv('repair') * 7 + this.perm('regen') * 3 + (this.keeper?.trait === 'relief' ? 4 : 0)
     this.hp = Math.min(this.maxHp, this.hp + Math.floor(repair * (this.depth >= 2 ? 0.5 : 1)))
-    const choices = CARDS.filter(c => this.lv(c.id) < 5)
+    const deck = this.trial?.beam ? beamDeck : CARDS
+    const choices = deck.filter(c => this.lv(c.id) < 5)
     // Once every system is fully upgraded the three basic systems remain draftable.
     if (choices.length < 3)
-      for (const c of CARDS.filter(c => ['power', 'hull', 'repair'].includes(c.id)))
+      for (const c of deck.filter(c => (this.trial?.beam ? ['power','tempo','mass'] : ['power','hull','repair']).includes(c.id)))
         if (!choices.includes(c)) choices.push(c)
-    this.offers = EVOLUTIONS.filter(e => this.lv(e.base) >= 5 && this.lv(e.partner) && !this.lv(e.id)).slice(0, 3)
+    const recipes = this.recipes
+    this.offers = recipes.filter(e => this.lv(e.base) >= 5 && this.lv(e.partner) && !this.lv(e.id)).slice(0, 3)
     // One slot follows the player's most developed recipe. The other slots still explore the full deck.
-    const paths = EVOLUTIONS.filter(e => !this.lv(e.id) && !this.offers.includes(e))
+    const paths = recipes.filter(e => !this.lv(e.id) && !this.offers.includes(e))
     const priority = Math.max(0, ...paths.map(e => Math.min(5, this.lv(e.base))))
     const focus = paths.filter(e => this.lv(e.base) === priority)
     if (focus.length && this.offers.length < 3) {
@@ -1237,6 +1286,13 @@ export class Game {
   step(dt: number) {
     if (this.phase !== 'battle') return
     this.time += dt
+    if (this.sea) {
+      this.waveTime += dt
+      this.orbitStep(dt)
+      if (this.sea.step(dt,this.cores[0])) this.audio.play('loot',this.cores[0].x)
+      this.tide = this.sea.cooldown===0 ? 100 : 100-25*this.sea.cooldown
+      return
+    }
     this.flash = Math.max(0, this.flash - dt)
     this.shake = Math.max(0, this.shake - dt)
     this.burstFlash = Math.max(0, this.burstFlash - dt)
@@ -1251,6 +1307,13 @@ export class Game {
     if (this.cinema > 0) dt *= 0.24 + 0.76 * (1 - this.cinema / this.cinemaDuration) ** 2
     this.waveTime += dt
     this.weather?.step(this, dt)
+    if (this.trial?.barrage && (this.barrageIn-=dt)<=0) {
+      const x = CX+Math.cos(this.barrageAngle)*172, y = CY+Math.sin(this.barrageAngle)*172
+      for (let i=-3;i<=3;i++) this.fire(x,y,this.barrageAngle+Math.PI+i*.13,69+i%2*4,4,true)
+      this.audio.play('enemy',x,Kind.Lance)
+      this.barrageAngle += 2.40
+      this.barrageIn = 4.8
+    }
     this.comboTime -= dt
     if (this.comboTime <= 0) this.combo = 0
     this.banner -= dt
@@ -1278,9 +1341,10 @@ export class Game {
     }
     if (this.budget > 0 && (this.spawnTime -= dt) <= 0) this.spawnGroup()
     let closeEnemies = 0
+    const enemyDt = dt * (this.slow > 0 ? 0.49 : 1) * (this.trial?.swift ? 1.24 : 1)
     for (const e of this.enemies.items) {
       if (!e.alive || this.phase !== 'battle') continue
-      this.enemyStep(e, dt * (this.slow > 0 ? 0.49 : 1))
+      this.enemyStep(e, enemyDt)
       if (e.alive && d2(e, center) < 90 ** 2) closeEnemies++
     }
     if (this.phase !== 'battle') return
