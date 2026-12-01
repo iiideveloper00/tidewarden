@@ -15,15 +15,21 @@ def drag(session, x, y, dx, dy):
     touch("touchEnd", [])
 
 
-def complete_lesson(page, session):
+def complete_lesson(page, session, pick='split', double_tap=False):
     field = page.locator(".lesson-field canvas[tabindex]").bounding_box()
     x = field["x"] + field["width"] * .64
     y = field["y"] + field["height"] * .72
     drag(session, x, y, -58, 0)
     page.locator('[data-lesson="1"] .lesson-field').wait_for()
     drag(session, x, y, 0, -min(110, field["height"] * .36))
-    page.locator('[data-pick="split"]').tap()
-    page.locator('[data-lesson="burst"]').tap()
+    page.locator(f'[data-pick="{pick}"]').tap()
+    if double_tap:
+        canvas = page.locator('.lesson-field canvas[tabindex]').bounding_box()
+        point = (round(canvas['x'] + canvas['width'] / 2), round(canvas['y'] + canvas['height'] / 2))
+        page.touchscreen.tap(*point)
+        page.touchscreen.tap(*point)
+    else:
+        page.locator('[data-lesson="burst"]').tap()
     page.locator('[data-lesson="4"] [data-lesson="exit"]').tap()
 
 
@@ -55,8 +61,10 @@ def verify(browser, url):
     page.locator('[data-setting="quietLight"]').check()
     page.locator('[data-setting="colorAssist"]').check()
     tap("practice")
-    complete_lesson(page, session)
+    complete_lesson(page, session, 'power', double_tap=True)
     assert profile(page)["journal"] == before["journal"]
+    tap("practice")
+    complete_lesson(page, session, 'shield')
     page.locator(".sheet-return button").tap()
     tap("resume")
     tap("pause")

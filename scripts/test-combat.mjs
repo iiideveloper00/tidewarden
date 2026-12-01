@@ -5,6 +5,7 @@ import { createServer } from 'vite'
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
   const { Game } = await server.ssrLoadModule('/src/game.ts')
+  const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
   const { daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
   const { Kind, SPECIES, ROTATION, bossAt } = await server.ssrLoadModule('/src/encounters.ts')
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
@@ -70,7 +71,7 @@ try {
     assert.equal(g.enemies.items.filter(e => e.alive && e.kind === Kind.Mote).length, 2)
     const veil = dummy(g, CX + 94, CY, Kind.Veil)
     veil.age = 2.4
-    g.enemyStep(veil, dt)
+    stepEnemy(g, veil, dt)
     assert.ok(veil.hidden)
     g.damage(veil, 2, false, 'contact')
     assert.ok(!veil.hidden && veil.revealed > 0)
@@ -79,33 +80,33 @@ try {
     g.damage(ward, barrier + 1, false, 'shot')
     assert.equal(ward.hp, ward.max - 1)
     ward.attack = 0
-    g.enemyStep(ward, dt)
+    stepEnemy(g, ward, dt)
     assert.ok(ward.barrier > 0)
     const fuse = dummy(g, CX + 56, CY, Kind.Fuse)
-    g.enemyStep(fuse, dt)
+    stepEnemy(g, fuse, dt)
     const hull = g.hp
     g.damage(fuse, fuse.hp)
     assert.ok(veil.hp < 998 && g.hp === hull)
     const liveFuse = dummy(g, CX + 56, CY, Kind.Fuse)
-    for (let f = 0; f < 100 && liveFuse.alive; f++) g.enemyStep(liveFuse, dt)
+    for (let f = 0; f < 100 && liveFuse.alive; f++) stepEnemy(g, liveFuse, dt)
     assert.ok(g.hp < hull && !liveFuse.alive)
     const sniper = dummy(g, CX, CY - 140, Kind.Lance)
     sniper.attack = 0
-    for (let f = 0; f < 80; f++) g.enemyStep(sniper, dt)
+    for (let f = 0; f < 80; f++) stepEnemy(g, sniper, dt)
     assert.equal(sniper.y, CY - 140)
     assert.ok(g.bullets.items.some(p => p.enemy && p.vy > 190))
     const nurse = dummy(g, CX, CY - 119, Kind.Nurse)
     sniper.hp = 400
     nurse.attack = 0
-    g.enemyStep(nurse, dt)
+    stepEnemy(g, nurse, dt)
     assert.ok(sniper.hp > 400 && g.bolts.items.length)
     const borer = dummy(g, CX, CY - 130, Kind.Borer)
     borer.age = 2
-    g.enemyStep(borer, dt)
+    stepEnemy(g, borer, dt)
     g.damage(borer, 20)
     assert.ok(borer.submerged && borer.hp === borer.max)
     borer.age = 3.3
-    g.enemyStep(borer, dt)
+    stepEnemy(g, borer, dt)
     assert.ok(!borer.submerged)
     g.wave = 10
     g.startWave()
@@ -114,7 +115,7 @@ try {
     assert.ok(wing)
     const lead = g.enemies.items.find(e => e.id === wing.leaderId)
     g.damage(lead, lead.hp)
-    g.enemyStep(wing, dt)
+    stepEnemy(g, wing, dt)
     assert.ok(!wing.leaderId && wing.revealed > 0)
   })
 
@@ -145,7 +146,7 @@ try {
     plated.traitTime = 0
     plated.x = CX + 70
     const hp = plated.hp
-    g.enemyStep(plated, dt)
+    stepEnemy(g, plated, dt)
     assert.ok(plated.hp > hp && g.hp < g.maxHp)
     g.damage(plated, plated.hp)
     assert.equal(g.elites, 1)
@@ -157,9 +158,11 @@ try {
     g.drop(origin, 'chest', 16)
     g.waveEnd()
     assert.equal(g.lootDust, value + 16)
-    assert.equal(g.result().dust, Math.floor(g.kills * 0.7) + value + 16)
+    const expectedDust = Math.floor(g.kills * 0.7 + 4) + value + 16
+    assert.equal(g.result().dust, expectedDust)
     g.waveEnd()
     assert.equal(g.lootDust, value + 16)
+    assert.equal(g.result().dust, expectedDust)
   })
 
   check('金卡僅在配方齊全後出現，可延後選取，同一進化只裝配一次', () => {
@@ -250,7 +253,7 @@ try {
         boss.windup = boss.repeat = boss.attack = 0
         boss.age = 3
         g.bullets.clear()
-        for (let f = 0; f < 180; f++) g.enemyStep(boss, dt)
+        for (let f = 0; f < 180; f++) stepEnemy(g, boss, dt)
         counts.push(g.bullets.items.length)
         assert.equal(boss.stage, counts.length)
         assert.ok(Number.isFinite(boss.x) && counts.at(-1) > 0)

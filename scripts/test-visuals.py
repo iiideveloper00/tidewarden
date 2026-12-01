@@ -18,7 +18,8 @@ await build({logLevel:'error',build:{outDir:process.argv[1],emptyOutDir:false},p
     return source + `\nimport {Watchtower,towerKit} from './watchtower'
       import {Seascape} from './seascape'
       import {creatureIndex} from './creature-art'
-      window.artTest={Watchtower,towerKit,Seascape,sprites,creatureIndex,VoyageRecorder,playClip,get game(){return game},get paint(){return paint}}`
+      import {CARDS, EVOLUTIONS} from './data'
+      window.artTest={cards:[...CARDS,...EVOLUTIONS],Watchtower,towerKit,Seascape,sprites,creatureIndex,VoyageRecorder,playClip,get game(){return game},get paint(){return paint}}`
   }
 }]})
 """
@@ -173,6 +174,28 @@ def play(browser, url, deny_gl):
     tap('settings')
     assert page.locator('[data-setting="quality"][value="low"]').is_checked()
     assert page.evaluate("JSON.parse(localStorage.getItem('tidewarden.harbor.v1')).dust>=71")
+    if not deny_gl:
+        tap('back')
+        tap('start')
+        # A test-only supply stop presents every card. Selection still goes through the touch UI and Game.choose.
+        ids = page.evaluate("artTest.cards.map(c => c.id)")
+        for index, card_id in enumerate(ids):
+            level = page.evaluate("""([id,slot]) => {
+              const {game,cards} = artTest, card = cards.find(c=>c.id===id);
+              if (card.base) {
+                game.levels[card.base] = 5;
+                game.levels[card.partner] = Math.max(1,game.lv(card.partner));
+              }
+              game.waveEnd();
+              game.offers = game.offers.filter(c=>c.id!==id).slice(0,2);
+              game.offers.splice(slot,0,card);
+              return game.lv(id);
+            }""", [card_id, index % 3])
+            button = page.locator(f'[data-action="choose"][data-id="{card_id}"]')
+            button.tap()
+            page.wait_for_function("([id,lv]) => artTest.game.lv(id) === lv+1 && artTest.game.phase === 'battle'",
+                                   arg=[card_id, level])
+        print('24 張基礎卡與 8 張進化卡逐張觸控裝配通過', flush=True)
     assert not errors,errors
     ctx.close()
 

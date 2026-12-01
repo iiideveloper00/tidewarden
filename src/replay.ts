@@ -53,7 +53,7 @@ function sample(g:Game, previous?:Frame): Frame {
   for (const p of g.drops.items) if (p.alive) actor(0,drone+({chest:1,repair:2,tide:3}[p.kind]),p.x,p.y,0,p.kind==='chest' ? 31 : 22)
   g.drones.forEach((p,i)=>actor(-101-i,drone,p.x,p.y,g.time*1.6,19))
   for (const p of g.sea?.lights ?? []) actor(p.id,kinds.length+p.hue,p.x,p.y,g.time+p.id,16)
-  g.cores.forEach((p,i)=>actor(-1-i,coreOffset+g.save.skin,p.x,p.y,g.time*.6,24))
+  g.cores.forEach((p,i)=>actor(-1-i,coreOffset+g.skin,p.x,p.y,g.time*.6,24))
   const shots = packed(g.bullets.items.length*5,previous?.shots)
   let s=0
   for (const p of g.bullets.items) if (p.alive) {

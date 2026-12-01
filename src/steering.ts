@@ -88,3 +88,33 @@ export function steerKey(e: KeyboardEvent, game: Game) {
     if (e.key === 'ArrowDown') game.targetRadius = Math.max(46, game.targetRadius - 8)
   }
 }
+
+export function bindBattleButtons(controls: HTMLElement) {
+  // Chromium may suppress the next compatibility click after steering. Accept an
+  // actual tap that began on this button, including while the cards are flipping.
+  let pressed: HTMLButtonElement | null = null
+  let id = -1, x = 0, y = 0
+  controls.addEventListener('touchstart', e => {
+    pressed = e.touches.length === 1 ? (e.target as Element).closest('button') : null
+    if (!pressed) return
+    const touch = e.touches[0]
+    id = touch.identifier
+    x = touch.clientX
+    y = touch.clientY
+  }, { passive: true })
+  controls.addEventListener('touchmove', e => {
+    const touch = e.touches[0]
+    if (e.touches.length !== 1 || Math.hypot(touch.clientX - x, touch.clientY - y) > 10) pressed = null
+  }, { passive: true })
+  controls.addEventListener('touchcancel', () => { pressed = null })
+  controls.addEventListener('touchend', e => {
+    const button = pressed
+    pressed = null
+    if (!button || button.disabled || e.touches.length || e.changedTouches.length !== 1) return
+    const touch = e.changedTouches[0]
+    if (touch.identifier !== id || Math.hypot(touch.clientX - x, touch.clientY - y) > 10 ||
+        !button.contains(document.elementFromPoint(touch.clientX, touch.clientY))) return
+    e.preventDefault()
+    button.click()
+  }, { passive: false })
+}

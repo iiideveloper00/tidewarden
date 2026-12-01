@@ -1,4 +1,4 @@
-import { dateKey, random } from './calendar'
+import { dateKey, isDateKey, random } from './calendar'
 import type { Save } from './data'
 
 export const WEAPONS = {
@@ -85,7 +85,6 @@ function readBattery(value: Battery | undefined) {
 }
 const distinct = (value: unknown, valid: Set<string>): string[] =>
   Array.isArray(value) ? [...new Set(value.filter((s): s is string => typeof s === 'string' && valid.has(s)))] : []
-const isDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s)
 export function readJournal(value: Partial<Journal> | undefined, validEntries: Set<string>): Journal {
   const j = blankJournal()
   if (!value || typeof value !== 'object') return j
@@ -95,7 +94,7 @@ export function readJournal(value: Partial<Journal> | undefined, validEntries: S
   for (const k of ['claims', 'combo', 'bestKills', 'dailyRuns'] as const) j[k] = Math.floor(amount(value[k]))
   j.weapons = readBattery(value.weapons)
   const last = value.last
-  if (last && isDay(last.day) && typeof last.place === 'string') {
+  if (last && isDateKey(last.day) && typeof last.place === 'string') {
     const totals = { ...j.totals }
     for (const k of counters) totals[k] = amount(last[k])
     j.last = {
@@ -105,20 +104,22 @@ export function readJournal(value: Partial<Journal> | undefined, validEntries: S
       combo: amount(last.combo),
       lootDust: amount(last.lootDust),
       weapons: readBattery(last.weapons),
-      dailyKey: isDay(last.dailyKey) ? last.dailyKey : '',
+      dailyKey: isDateKey(last.dailyKey) ? last.dailyKey : '',
       day: last.day,
       place: last.place.slice(0, 36),
     }
   }
   for (const p of ['day', 'week'] as const) {
     const old = value[p]
-    if (!old || !isDay(old.key)) continue
+    if (!old || !isDateKey(old.key)) continue
     j[p].key = old.key
     const contracts = drawContracts(p, old.key)
     for (const c of contracts) {
       const n = Math.min(c.goal, Math.floor(amount(old.progress?.[c.id])))
-      if (n > 0) j[p].progress[c.id] = n
-      if (n === c.goal && Array.isArray(old.claimed) && old.claimed.includes(c.id)) j[p].claimed.push(c.id)
+      if (Array.isArray(old.claimed) && old.claimed.includes(c.id)) {
+        j[p].claimed.push(c.id)
+        j[p].progress[c.id] = c.goal
+      } else if (n > 0) j[p].progress[c.id] = n
     }
   }
   return j

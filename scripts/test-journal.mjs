@@ -56,6 +56,27 @@ try {
     window.matchMedia = () => ({ matches: false })
   })
 
+  check('局部缺損的已領委託、成就外型與配裝可重讀，既有獎金不重發', () => {
+    const key = '2026-12-01', now = new Date(key + 'T12:00:00')
+    const task = drawContracts('day', key)[0]
+    storage = JSON.stringify({ dust: 44, skin: 4, dailyKey: '9999-02-30',
+      talents: { armor: '2', focus: {}, cadence: 'Infinity' },
+      journal: { awards: ['combo-12'], day: { key, claimed: [task.id] } } })
+    const s = readSave()
+    assert.equal(s.skin, 4)
+    assert.equal(s.talents.armor, 2)
+    assert.equal(s.talents.focus + s.talents.cadence, 0)
+    assert.equal(s.dailyKey, '')
+    assert.equal(s.journal.day.progress[task.id], task.goal)
+    assert.equal(claim(s, 'day', key, task.id, now), 0)
+    assert.equal(s.dust, 44)
+    persist(s)
+    assert.deepEqual(readSave(), s)
+    const g = sail(s)
+    s.skin = 0
+    assert.equal(g.skin, 4)
+  })
+
   check('58 枚成就與兩款外型可達成，舊檔戰績補授，存讀後不重發', () => {
     const old = {
       dust: 71,

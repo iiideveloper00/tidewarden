@@ -6,7 +6,8 @@ const PHONE_W = 430
 const PHONE_H = 932
 const params = new URLSearchParams(location.search)
 const embedded = window.self !== window.top
-const standalone = matchMedia('(display-mode: standalone)').matches
+const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui)').matches
+  || (navigator as Navigator & { standalone?: boolean }).standalone === true
 const handset = matchMedia('(pointer: coarse)').matches && Math.min(screen.width,screen.height) < 600
 const wide = !handset && innerWidth >= 600 && innerWidth > innerHeight * 0.75
 
@@ -28,7 +29,7 @@ async function ignite() {
     await import('./main')
     if (!quiet && splash.animate) {
       splash.style.pointerEvents = 'none'
-      await splash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' }).finished
+      await splash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' }).finished.catch(() => {})
     }
     splash.remove()
   } catch {

@@ -4,6 +4,7 @@ import { createServer } from 'vite'
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
   const { Game } = await server.ssrLoadModule('/src/game.ts')
+  const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
   const { emptyLog, readLog, sectorOpen, depthLimit, keeperOpen, KEEPERS, SECTORS } = await server.ssrLoadModule('/src/campaign.ts')
   const { readSave, persist, daily } = await server.ssrLoadModule('/src/data.ts')
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
@@ -122,7 +123,7 @@ try {
     storm.step(dt)
     near(storm.fireTime, 0.37)
     const rival = tide.spawn(0, -1, { x: CX + 120, y: CY })
-    tide.enemyStep(rival, dt)
+    stepEnemy(tide, rival, dt)
     near(CX + 120 - rival.x, rival.speed * 1.65 * dt)
     tide.weather.reset()
     assert.equal(tide.weather.stage, 'calm')

@@ -308,7 +308,7 @@ export class Renderer {
     const c = this.ctx,
       g = this.game,
       k = this.scale * this.ratio,
-      col = CORES[g.save.skin].color
+      col = CORES[g.skin].color
     const strength = g.save.quietLight ? 0 : g.save.intensity
     const typeScale = g.save.typeSize === 'larger' ? 1.3 : g.save.typeSize === 'large' ? 1.15 : 1
     const waveVisible = g.burstFlash > 0 && strength > 0
@@ -611,8 +611,8 @@ export class Renderer {
       c.arc(CX, CY, g.radius, a - 0.5, a)
       c.stroke()
       this.circle(q.x, q.y, 12 + Math.sin(g.time * 4) * 1.5, col + '46')
-      c.drawImage(this.aura[g.save.skin], q.x - 22, q.y - 22, 44, 44)
-      this.sprites.draw(c, 'core' + g.save.skin, q.x, q.y, 24, g.time * 0.6, -1, fringe)
+      c.drawImage(this.aura[g.skin], q.x - 22, q.y - 22, 44, 44)
+      this.sprites.draw(c, 'core' + g.skin, q.x, q.y, 24, g.time * 0.6, -1, fringe)
     }
     for (const b of g.bolts.items) {
       c.strokeStyle = b.color

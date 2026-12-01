@@ -12,7 +12,8 @@ body { background:#080f18; }
 .tools { gap:3px; }
 .tools .iconbtn { background:transparent; border:0; }
 .wallet { min-width:0; max-width:8rem; overflow-wrap:anywhere; color:#efdbaf; border:1px solid #574f3c; border-radius:99px; background:#2b2b27; }
-.wallet b { font-size:.84rem; }
+.wallet b { font-size:.84rem; white-space:nowrap; }
+.tools { flex-shrink:0; }
 .hero { min-height:0; height:clamp(332px,48dvh,420px); align-items:flex-end; border-color:#546060; border-radius:14px 14px 0 0; }
 .hero-art { inset:0 0 auto; height:82%; background-size:auto 100%; background-position:77% top; background-repeat:no-repeat; }
 .hero-art::after { content:''; position:absolute; left:76%; top:23%; width:130%; height:50%; translate:0 -50%; transform-origin:0 50%; transform:rotate(181deg); clip-path:polygon(0 50%,100% 33%,100% 66%); background:linear-gradient(90deg,#ffe3a25e,#ffeab316 58%,transparent); }
@@ -34,7 +35,12 @@ body { background:#080f18; }
 .hero .secondary { background:#162b36df; }
 .record { padding:13px 0; background:#15242b; border-color:#424d4e; }
 .record .stat span { color:#bed0cb; font-size:.72rem; letter-spacing:.01em; }
-.record .stat strong { color:#f3eedf; font-size:1.27rem; }
+.record .stat strong { color:#f3eedf; font-size:1.27rem; white-space:nowrap; }
+.record .stat strong.long-number { font-size:clamp(1rem,5.3vw,1.27rem); }
+[data-type-size=larger] .identity strong { font-size:min(.9rem,4vw); }
+@media (max-width:355px) {
+  [data-type-size=larger] .identity .brand-mark { display:none; }
+}
 .record .stat-icon { color:#bab293; }
 .book-entry { border-radius:9px; }
 .section-title .stripes { transform:none; }.stripes i { width:3px; border-radius:2px; background:var(--brass); }.stripes i+i { display:none; }
@@ -85,6 +91,11 @@ dialog.sheet { scroll-padding-block:12px calc(52px + env(safe-area-inset-bottom)
 .score-player button[aria-pressed=true] { color:#ffe3ab; background:#3e382b; border-color:#9d865c; }
 .practice-entry,.share-entry { display:flex; width:100%; min-height:48px; align-items:center; justify-content:center; gap:9px; border:1px solid #6d6550; border-radius:6px; color:#f4dba7; background:linear-gradient(110deg,#35372f,#263138); font-size:.96rem; font-weight:650; }
 .practice-entry { margin-bottom:16px; }
+.pause-gear { margin:10px 0 16px; border-block:1px solid #384e57; }
+.pause-gear summary { padding:12px 0; min-height:44px; color:#b7e0d4; cursor:pointer; }
+.pause-gear p { margin:2px 0 9px; font-size:.85rem; color:#c5d3cf; }
+.pause-gear > div { display:flex; gap:6px; flex-wrap:wrap; padding-bottom:12px; }
+.pause-gear > div > span { display:inline-flex; gap:5px; align-items:center; padding:4px 7px; border:1px solid #405761; border-radius:4px; font-size:.83rem; }
 .practice-entry .ico:last-child { margin-left:auto; }
 .practice-entry .ico:first-child { margin-left:9px; }
 .report-screen .result-actions { display:grid; grid-template-columns:1fr 1fr; gap:7px; bottom:0; padding-bottom:max(10px,env(safe-area-inset-bottom)); }
@@ -109,6 +120,15 @@ dialog.sheet { scroll-padding-block:12px calc(52px + env(safe-area-inset-bottom)
 .arena-bloom { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; mix-blend-mode:screen; }
 .arena-bloom[hidden] { display:none; }
 .mode-picker input[data-setting="quality"] + span { min-height:44px; }
+#app { height:100dvh; }
+#deck, #route-detail, .lesson-dock, .log-screen #dialog-body { overscroll-behavior-y:contain; }
+@media (orientation:landscape) and (max-height:510px) {
+  .atlas-screen #route-detail { max-height:30dvh; }
+  .atlas-screen .modal-head, .training-screen .modal-head { padding-block:5px; }
+  .training-screen .lesson-dock { max-height:48dvh; overflow-y:auto; }
+  .training-screen [data-lesson="2"] .lesson-dock { max-height:none; }
+  .thumb-bar #burst { min-height:44px; }
+}
 .swipe-cue { display:none; position:absolute; bottom:12%; left:50%; translate:-50% 0; width:90px; height:30px; pointer-events:none; color:#c2e8dc; }
 [data-lesson="0"] .swipe-cue { display:block; }
 .swipe-cue::before { content:''; position:absolute; left:4px; right:0; top:45%; height:1px; background:linear-gradient(90deg,#c4efdf,transparent); }

@@ -88,6 +88,7 @@ export class Soundscape {
 
   get trackId() { return this.preview ?? this.track }
   get auditioning() { return !!this.preview }
+  get audioRunning() { return this.context?.state === 'running' }
   private get score() { return SCORES[this.trackId] }
 
   beginFrame(quality: number) {
@@ -147,6 +148,18 @@ export class Soundscape {
     this.preview = track
     this.position = track ? this.score.cells*8 : this.savedPosition
     this.sync()
+  }
+  // A training voyage runs its own battle cues while the original voyage stays paused.
+  holdScore() {
+    this.freeze()
+    const { scene, track, position } = this
+    return () => {
+      this.freeze()
+      this.scene = scene
+      this.track = track
+      this.position = position
+      this.sync()
+    }
   }
   private freeze() {
     if (this.running && this.context) this.position = Math.max(0,(this.context.currentTime-this.origin)/this.score.tick)

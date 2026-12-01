@@ -19,7 +19,7 @@ const built = await build({ build: { emptyOutDir: false } })
 const bundles = (Array.isArray(built) ? built : [built]).flatMap((result) => result.output)
 const current = new Set(bundles.map((file) => file.fileName))
 for (const name of await readdir('dist/assets')) {
-  if (/^index-[\w-]+\.(js|css)$/.test(name) && !current.has('assets/' + name)) {
+  if (/^(?:index|main)-[\w-]+\.(js|css)$/.test(name) && !current.has('assets/' + name)) {
     await unlink(join('dist', 'assets', name))
   }
 }
@@ -35,7 +35,9 @@ const source = `
 const cacheName = ${JSON.stringify(cacheName)}
 const assets = ${JSON.stringify(urls)}
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()))
+  // Keep an open voyage on its matching HTML, boot loader and lazy game bundle.
+  // The browser activates this release when clients of the previous one close.
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets.map(url => new Request(url, {cache:'reload'})))))
 })
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys

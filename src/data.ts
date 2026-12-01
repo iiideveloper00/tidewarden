@@ -1,7 +1,7 @@
-import { blankJournal, readJournal, type Journal } from './journal'
+import { blankJournal, MEDALS, readJournal, type Journal } from './journal'
 import { SPECIES, CAPTAINS } from './encounters'
 import { emptyLog, readLog, SECTORS, type CampaignLog } from './campaign'
-import { random, dateKey } from './calendar'
+import { random, dateKey, isDateKey } from './calendar'
 import { emptyRecords, readRecords, type Records } from './voyages'
 
 export { random, dateKey } from './calendar'
@@ -238,7 +238,8 @@ export function readSave(): Save {
   try {
     const raw = localStorage.getItem(SAVE_KEY)
     const v = JSON.parse(raw || '{}')
-    if (raw && v && typeof v === 'object') base.control = 'direct'
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return base
+    if (raw) base.control = 'direct'
     for (const key of ['dust', 'best', 'kills', 'runs', 'dailyBest'] as const)
       if (Number.isSafeInteger(v[key]) && v[key] >= 0) base[key] = v[key]
     for (const key of ['muted', 'shake', 'effects', 'haptics', 'colorAssist', 'quietLight'] as const)
@@ -254,10 +255,12 @@ export function readSave(): Save {
     for (const key of ['musicVolume', 'effectsVolume'] as const)
       base[key] = Number.isFinite(v[key]) ? Math.min(1, Math.max(0, v[key])) : base.volume
     if (Array.isArray(v.skins)) base.skins = [0, ...CORES.map((_,i) => i).slice(1).filter((i) => v.skins.includes(i))]
-    if (base.skins.includes(v.skin)) base.skin = v.skin
-    for (const t of TALENTS)
-      base.talents[t.id] = Math.min(5, Math.max(0, Math.floor(Number(v.talents?.[t.id]) || 0)))
-    if (typeof v.dailyKey === 'string') base.dailyKey = v.dailyKey
+    for (const t of TALENTS) {
+      const raw = v.talents?.[t.id]
+      const level = typeof raw === 'string' ? Number(raw) : raw
+      base.talents[t.id] = Number.isFinite(level) ? Math.min(5, Math.max(0, Math.floor(level))) : 0
+    }
+    if (isDateKey(v.dailyKey)) base.dailyKey = v.dailyKey
     base.campaign = readLog(v.campaign, base.kills)
     base.records = readRecords(v.records)
     base.journal = readJournal(v.journal, new Set([
@@ -269,6 +272,11 @@ export function readSave(): Save {
         if (depth >= 0) base.journal.seen.push('boss/' + SECTORS[i].boss)
       })
     }
+    for (const medal of MEDALS) {
+      if (medal.skin !== undefined && base.journal.awards.includes(medal.id) && !base.skins.includes(medal.skin))
+        base.skins.push(medal.skin)
+    }
+    if (base.skins.includes(v.skin)) base.skin = v.skin
   } catch {
     /* Fresh profile if browser storage is unavailable. */
   }

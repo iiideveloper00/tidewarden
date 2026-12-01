@@ -1,7 +1,7 @@
 import type { Battery, Report, Weapon } from './journal'
 import { CARDS, EVOLUTIONS, daily, random, TAU, type Card, type Save } from './data'
-import { AFFIXES, AFFIX_IDS, bossAt, CAPTAINS, ROTATION, frontAt, Kind, SPECIES, type Affix } from './encounters'
-import { deepBossStep } from './deep-bosses'
+import { AFFIXES, AFFIX_IDS, bossAt, ROTATION, frontAt, Kind, SPECIES } from './encounters'
+import { enemy, stepEnemy, type Enemy } from './enemy-behavior'
 import { center, clamp, CX, CY, d2, Grid, H, Pool, W, type Point } from './space'
 import type { Soundscape } from './audio'
 import { Haptics } from './haptics'
@@ -14,37 +14,7 @@ import { creaturePose } from './creature-art'
 export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
-export type Enemy = ReturnType<typeof enemy>
-function enemy() {
-  return {
-    alive: false,
-    id: 0,
-    kind: 0,
-    boss: -1,
-    x: 0,
-    y: 0,
-    hp: 0,
-    max: 0,
-    r: 0,
-    speed: 0,
-    age: 0,
-    angle: 0,
-    contact: 0,
-    flash: 0,
-    attack: 0,
-    phase: 0,
-    windup: 0,
-    dash: 0,
-    dx: 0,
-    dy: 0,
-    spawnX: 0,
-    spawnY: 0,
-    splitAt: 0,
-    stage: 1, barrier: 0, hidden: false, submerged: false, revealed: 0, frozen: 0,
-    affix: '' as Affix | '', traitTime: 0, repeat: 0,
-    anchorX: 0, anchorY: 0, otherX: 0, leaderId: 0, wingSide: 0,
-  }
-}
+export type { Enemy } from './enemy-behavior'
 function shot() {
   return {
     alive: false,
@@ -139,6 +109,7 @@ export class Game {
   private frontRank = 0
   private id = 0
   readonly talents: Record<string, number>
+  readonly skin: number
   phase: Phase = 'battle'
   wave = 0
   kills = 0
@@ -222,6 +193,7 @@ export class Game {
     const equipped = mode === 'standard' || !!this.passage
     this.keeper = equipped && save.campaign ? KEEPERS[save.campaign.keeper] : undefined
     this.talents = equipped ? { ...save.talents } : {}
+    this.skin = save.skin
     this.variant = this.dailyKey ? day : this.passage ? {
       fire: 1, speed: this.depth >= 1 ? 1.12 : 1, hull: this.depth >= 6 ? 0.82 : 1,
       tide: this.depth >= 4 ? 0.8 : 1, count: (1 + this.passage.sector * 0.07) * (this.depth >= 3 ? 1.18 : 1),
@@ -600,7 +572,7 @@ export class Game {
     r.life = r.max = duration
     r.color = color
   }
-  private link(a: Point, b: Point, color: string) {
+  link(a: Point, b: Point, color: string) {
     const bolt = this.bolts.take()
     if (bolt) Object.assign(bolt, { x: a.x, y: a.y, tx: b.x, ty: b.y, color, life: 0.24 })
   }
@@ -844,231 +816,6 @@ export class Game {
     if (this.lv('slow')) this.slow = 2 + this.lv('slow') * 0.4
     return true
   }
-  private bossStep(e: Enemy, dt: number) {
-    const tier = e.hp / e.max <= 0.33 ? 3 : e.hp / e.max <= 0.66 ? 2 : 1
-    if (tier > e.stage) {
-      e.stage = tier
-      this.audio.play('bossShift', e.x, e.boss, tier)
-      this.notify(e.x, e.y - 26, CAPTAINS[e.boss].stages[tier - 1], CAPTAINS[e.boss].color)
-      this.ripple(e.x, e.y, 55, CAPTAINS[e.boss].color)
-    }
-    if (e.boss >= 4) {
-      deepBossStep(this, e, dt)
-      return
-    }
-    e.attack -= dt
-    const toward = Math.atan2(CY - e.y, CX - e.x)
-    if (e.boss === 2) {
-      if (e.windup > 0) {
-        e.windup -= dt
-        if (e.windup <= 0) {
-          this.audio.play('bossCast', e.x, e.boss, tier)
-          e.dash = 0.95
-          e.contact = 0
-        }
-        return
-      }
-      if (e.dash > 0) {
-        e.dash -= dt
-        e.x += e.dx * dt * 235
-        e.y += e.dy * dt * 235
-        if (d2(e, center) < 30 ** 2 && e.contact <= 0) {
-          this.hurt(13)
-          e.contact = 1.2
-        }
-        return
-      }
-    }
-    const radius = e.boss === 2 ? 149 : 123
-    const a = e.age * (e.boss === 0 ? 0.25 : 0.34) - Math.PI / 2
-    const tx = CX + Math.cos(a) * radius,
-      ty = CY + Math.sin(a) * radius
-    const dist = Math.hypot(tx - e.x, ty - e.y) || 1
-    e.x += ((tx - e.x) / dist) * Math.min(dist, e.speed * dt * 1.8)
-    e.y += ((ty - e.y) / dist) * Math.min(dist, e.speed * dt * 1.8)
-    if (e.boss === 1 && e.hp / e.max < 0.8 - 0.24 * e.splitAt && e.splitAt < 3) {
-      e.splitAt++
-      this.audio.play('bossSplit', e.x, e.boss, tier)
-      for (let i = 0; i < 3; i++)
-        this.spawn(1, -1, { x: e.x + Math.cos((i * TAU) / 3) * 20, y: e.y + Math.sin((i * TAU) / 3) * 20 })
-      this.ripple(e.x, e.y, 46, PURPLE)
-    }
-    if (e.attack > 0) return
-    e.phase++
-    this.audio.play(e.boss === 2 ? 'bossWarn' : 'bossCast', e.x, e.boss, tier)
-    if (e.boss === 0) {
-      const count = 8 + e.stage * 2
-      for (let i = 0; i < count; i++)
-        this.fire(e.x, e.y, e.phase * (e.stage === 3 ? -0.33 : 0.23) + (i * TAU) / count, 66, 5, true)
-      this.fire(e.x, e.y, toward, 90, 6, true)
-      e.attack = 1.85
-    } else if (e.boss === 1) {
-      for (let i = -e.stage; i <= e.stage; i++) this.fire(e.x, e.y, toward + i * 0.19, 90, 6, true)
-      e.attack = 2.15
-    } else if (e.boss === 2) {
-      e.windup = 1.05 - e.stage * 0.09
-      if (e.stage >= 2) {
-        this.audio.play('bossEcho', e.x, e.boss, tier)
-        for (const side of [-1, 1]) this.fire(e.x, e.y, toward + side * 0.23, 86, 5, true)
-      }
-      e.dx = Math.cos(toward)
-      e.dy = Math.sin(toward)
-      e.angle = toward
-      e.attack = 4.35 - e.stage * 0.35
-    } else {
-      for (let i = 0; i < 3; i++)
-        this.spawn(i === 2 && e.stage > 1 ? (e.stage === 2 ? Kind.Ward : Kind.Nurse) : i % 2, -1, {
-          x: e.x + Math.cos((i * TAU) / 3) * 22,
-          y: e.y + Math.sin((i * TAU) / 3) * 22,
-        })
-      this.ripple(e.x, e.y, 46, PINK)
-      this.fire(e.x, e.y, toward, 90, 8, true)
-      e.attack = 4.3
-    }
-  }
-  private enemyStep(e: Enemy, dt: number) {
-    e.age += dt
-    e.contact -= dt
-    e.flash = Math.max(0, e.flash - dt)
-    if (e.boss >= 0) {
-      this.bossStep(e, dt)
-      return
-    }
-    if (e.frozen > 0) {
-      e.frozen -= dt
-      return
-    }
-    const a = Math.atan2(CY - e.y, CX - e.x)
-    const swerve = e.kind === 3 ? Math.sin(e.age * 3 + e.id) * 0.58 : e.kind === 1 ? Math.sin(e.age * 4) * 0.18 : 0
-    e.angle = a + swerve
-    let speed = e.speed
-    const range = Math.sqrt(d2(e, center))
-    if (this.weather?.active('undertow') && range > 91) speed *= 1.65
-    if (this.weather?.active('gravity')) this.weather.pull(e, dt)
-    e.attack -= dt
-    e.revealed -= dt
-    e.traitTime -= dt
-    if (e.affix === 'leech' && e.traitTime <= 0 && range < 90 && !e.submerged) {
-      this.audio.play('drain', e.x)
-      const before = this.hp
-      this.link(e, center, AFFIXES.leech.color)
-      this.hurt(2)
-      e.hp = Math.min(e.max, e.hp + 3 * (before - this.hp))
-      e.traitTime = 2.5
-      if (this.phase !== 'battle') return
-    }
-    switch (e.kind) {
-      case Kind.Veil:
-        if (!e.hidden && e.revealed <= 0 && range > 58 && e.age % 3.9 > 2.25) this.audio.play('enemy', e.x, e.kind)
-        e.hidden = e.revealed <= 0 && range > 58 && e.age % 3.9 > 2.25
-        e.angle += 0.28 * Math.sin(e.age * 3.3)
-        break
-      case Kind.Ward:
-        if (e.attack <= 0 && e.barrier === 0) {
-          e.barrier = Math.ceil(e.max * 0.48)
-          this.audio.play('enemy', e.x, e.kind)
-          this.ripple(e.x, e.y, 19, CYAN)
-        }
-        break
-      case Kind.Fuse:
-        if (range < 66 || e.windup > 0) {
-          if (e.windup === 0) {
-            this.audio.play('enemy', e.x, e.kind)
-            e.windup = 1.45
-            this.ripple(e.x, e.y, 30, PINK)
-          }
-          speed = 0
-          e.windup -= dt
-          if (e.windup <= 0) {
-            e.alive = false
-            this.audio.play('fuse', e.x)
-            this.ripple(e.x, e.y, 77, PINK)
-            if (range <= 77) this.hurt(10)
-            return
-          }
-        }
-        break
-      case Kind.Lance:
-        if (range <= 151 || e.windup > 0) {
-          speed = 0
-          if (e.windup > 0) {
-            if ((e.windup -= dt) <= 0) {
-              this.audio.play('enemy', e.x, e.kind)
-              this.fire(e.x, e.y, a, 196, 6, true)
-              e.windup = 0
-              e.attack = 3.2
-            }
-          } else if (e.attack <= 0) {
-            e.windup = 1.22
-            e.dx = Math.cos(a)
-            e.dy = Math.sin(a)
-          }
-        }
-        break
-      case Kind.Nurse:
-        if (e.attack <= 0) {
-          let patient: Enemy | undefined
-          for (const other of this.grid.near(e.x, e.y, 91, this.secondary)) {
-            if (other === e || other.submerged || other.hp >= other.max || d2(e, other) > 91 ** 2) continue
-            if (!patient || other.hp / other.max < patient.hp / patient.max) patient = other
-          }
-          if (patient) {
-            this.audio.play('enemy', e.x, e.kind)
-            patient.hp = Math.min(patient.max, patient.hp + e.max * 0.32)
-            this.link(e, patient, '#94e5a5')
-            this.ripple(patient.x, patient.y, 18, '#94e5a5')
-          }
-          e.attack = patient ? 2.6 : 0.55
-        }
-        break
-      case Kind.Borer: {
-        const cycle = e.age % 4.2
-        if (e.submerged && (cycle >= 3.15 || range <= 64)) this.audio.play('enemy', e.x, e.kind)
-        e.submerged = range > 64 && cycle >= 1.8 && cycle < 3.15
-        speed *= e.submerged ? 1.5 : cycle >= 3.15 && cycle < 3.75 ? 0 : 0.82
-        break
-      }
-      case Kind.Wing:
-        if (e.leaderId) {
-          const lead = this.enemies.items.find(other => other.id === e.leaderId && other.alive)
-          if (lead) {
-            const tx = lead.x - Math.cos(lead.angle) * 14 - Math.sin(lead.angle) * e.wingSide * 20
-            const ty = lead.y - Math.sin(lead.angle) * 14 + Math.cos(lead.angle) * e.wingSide * 20
-            e.x += (tx - e.x) * Math.min(1, dt * 7)
-            e.y += (ty - e.y) * Math.min(1, dt * 7)
-            speed = 0
-          } else {
-            e.leaderId = 0
-            this.audio.play('enemy', e.x, e.kind)
-            e.revealed = 0.85
-          }
-        } else if (e.revealed > 0) e.angle += e.wingSide * 1.05
-        break
-    }
-    if (this.wellLife > 0) {
-      const dx = this.wellX - e.x,
-        dy = this.wellY - e.y,
-        dist = Math.hypot(dx, dy)
-      if (dist < 60 + this.lv('well') * 7) {
-        speed *= 0.45
-        e.x += dx * dt * 0.7
-        e.y += dy * dt * 0.7
-      }
-    }
-    e.x += Math.cos(e.angle) * speed * dt
-    e.y += Math.sin(e.angle) * speed * dt
-    if (e.kind === Kind.Ray && e.attack <= 0) {
-      this.audio.play('enemy', e.x, e.kind)
-      this.fire(e.x, e.y, a, 88, 4, true)
-      e.attack = 3.8
-    }
-    if (d2(e, center) < (18 + e.r) ** 2) {
-      e.alive = false
-      this.audio.play('enemy', e.x, e.kind)
-      this.hurt(e.kind === 2 ? 10 : 6)
-      return
-    }
-  }
   private onHit(e: Enemy, p: ReturnType<typeof shot>) {
     const crit = this.rand() < 0.04 + this.lv('crit') * 0.1 + this.perm('lens') * 0.02
     const weapon = p.returning ? 'return' : p.hits.length > 1 ? 'pierce' : p.weapon
@@ -1303,7 +1050,7 @@ export class Game {
       elites: this.elites,
       dust:
         Math.floor(
-          (this.kills * 0.7 + (this.wave - 1) * 4 + this.bosses * 12) * (1 + 0.12 * this.perm('salvage')),
+          (this.kills * 0.7 + this.waves * 4 + this.bosses * 12) * (1 + 0.12 * this.perm('salvage')),
         ) + this.lootDust,
     }
   }
@@ -1368,7 +1115,7 @@ export class Game {
     const enemyDt = dt * (this.slow > 0 ? 0.49 : 1) * (this.trial?.swift ? 1.24 : 1)
     for (const e of this.enemies.items) {
       if (!e.alive || this.phase !== 'battle') continue
-      this.enemyStep(e, enemyDt)
+      stepEnemy(this, e, enemyDt)
       if (e.alive && d2(e, center) < 90 ** 2) closeEnemies++
     }
     if (this.phase !== 'battle') return

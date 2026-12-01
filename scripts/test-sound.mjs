@@ -83,10 +83,11 @@ try {
   loom.x=190
   loom.anchorX=95
   loom.otherX=313
-  g.bossStep(loom,.02)
+  const { stepBoss } = await server.ssrLoadModule('/src/bosses.ts')
+  stepBoss(g,loom,.02)
   assert.ok(strikes.some(([cue,x,b])=>cue==='bossCast' && x===95 && b===5))
   assert.ok(!strikes.some(([cue])=>cue==='bossEcho'))
-  for (let i=0;i<30;i++) g.bossStep(loom,1/60)
+  for (let i=0;i<30;i++) stepBoss(g,loom,1/60)
   assert.ok(strikes.some(([cue,x,b])=>cue==='bossEcho' && x===313 && b===5))
   console.log('✓ 織母兩錨依各自的發射時間與實際橫座標發聲')
 
