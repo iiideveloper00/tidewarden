@@ -120,6 +120,101 @@ try {
     }
   })
 
+  check('留燈只能移一次，移動保留容量、剩餘時間與蓄潮', () => {
+    const g = run()
+    const core = g.cores[0]
+    core.x = CX + 115
+    core.y = CY
+    g.tide = 65
+    assert.ok(g.useRelay())
+    assert.equal(g.useRelay(), false)
+    g.relay.capacity = 2
+    g.relay.remaining = 2.4
+    const recorder = new VoyageRecorder()
+    recorder.capture(g)
+    core.x = CX - 90
+    assert.ok(g.canShiftRelay)
+    assert.ok(g.useRelay())
+    assert.deepEqual(g.relay, { x: core.x, y: core.y, capacity: 2, remaining: 2.4 })
+    assert.equal(g.tide, 35)
+    g.time += 0.25
+    assert.deepEqual(recorder.finish(g).frames.map(frame => frame.relay.x), [CX + 115, CX - 90])
+    core.x = CX + 115
+    assert.equal(g.useRelay(), false)
+    g.waveEnd()
+    assert.equal(g.useRelay(), false)
+    g.choose(g.offers[0].id)
+    assert.equal(g.relayShifted, false)
+    assert.ok(g.useRelay())
+  })
+
+  check('增援預警指向第一隻敵人，重複讀取不改變種子或刷怪結果', () => {
+    for (const seed of [1, 17, 2099]) {
+      for (const mode of ['standard', { sector: 0, depth: 0 }]) {
+        const observed = new Game(run().save, sound, mode, seed)
+        const control = new Game(run().save, sound, mode, seed)
+        for (let wave = 1; wave <= 12; wave++) {
+          for (const game of [observed, control]) {
+            game.enemies.clear()
+            if (wave > 1) game.startWave()
+          }
+          while (observed.budget) {
+            observed.spawnTime = 2
+            assert.equal(observed.reinforcementAngle, undefined)
+            observed.spawnTime = 0.8
+            const angle = observed.reinforcementAngle
+            assert.equal(typeof angle, 'number')
+            assert.equal(observed.reinforcementAngle, angle)
+            const index = observed.enemies.items.length
+            const directed = observed.incomingAngle !== undefined
+            observed.spawnGroup()
+            control.spawnGroup()
+            const first = observed.enemies.items[index]
+            const actual = Math.atan2(first.y - CY, first.x - CX)
+            assert.ok(Math.cos(actual - angle) >= Math.cos(directed ? 0.156 : 0.000001))
+            assert.deepEqual(observed.enemies.items, control.enemies.items)
+          }
+        }
+      }
+    }
+  })
+
+  check('掃尾準星尊重可見性，最多三隻，共用有上限的連擊寬限', () => {
+    const g = run()
+    g.budget = 0
+    g.fireTime = 100
+    const core = g.cores[0]
+    const near = dummy(g, CX - 155, CY + 165)
+    const far = dummy(g, CX - 175, CY + 190)
+    for (const enemy of [near, far]) { enemy.speed = 0; enemy.attack = 120 }
+    const killed = dummy(g)
+    g.damage(killed, 1000)
+    assert.equal(g.sweepTarget(), near)
+    near.hidden = true
+    assert.equal(g.sweepTarget(), far)
+    near.hidden = false
+    g.stop = 0
+    const startingTime = g.comboTime
+    g.step(dt)
+    assert.equal(g.carryingCombo, true)
+    assert.equal(g.comboTime, startingTime)
+    core.x = near.x
+    core.y = near.y
+    g.step(dt)
+    assert.equal(g.carryingCombo, false)
+    assert.ok(g.comboTime < startingTime)
+    for (let i = 0; i < Math.ceil(COMBO_RELAY_TIME / dt) + 1; i++) {
+      core.x = CX + 140
+      core.y = CY
+      g.step(dt)
+    }
+    assert.equal(g.carryingCombo, false)
+    assert.ok(g.comboTime < startingTime)
+    dummy(g)
+    dummy(g)
+    assert.equal(g.sweepTarget(), undefined)
+  })
+
   check('接力只補足增援空檔，每次擊破最多 1.25 秒，固定挑戰沿用原節奏', () => {
     const g = run()
     g.spawnTime = 10

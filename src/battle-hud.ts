@@ -85,16 +85,17 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
         last = enemy
       }
     }
+    if (g.canCounterCurrent && remaining > 1) last = g.sweepTarget()
     let bearing = ''
-    if (remaining === 1 && last && g.canMarkStraggler(last)) {
+    if (last && (remaining === 1 || g.canCounterCurrent && remaining <= 3) && g.canMarkStraggler(last)) {
       bearing = ' · '+bearingAt(Math.atan2(last.y - CY, last.x - CX))+'方'
       if (g.canCounterCurrent) bearing += g.inMainRange(last) ? ' · 射程內' : ' · 往該側靠近'
     }
     const tail = $('#field-remaining')
-    const incoming = g.incomingAngle
+    const incoming = g.reinforcementAngle
     const label = remaining > 0 ? '殘敵 ' + remaining + bearing
       : g.canCounterCurrent && g.budget > 0
-        ? '增援 ' + g.budget + (incoming === undefined ? '' : ' · ' + bearingAt(incoming) + '方')
+        ? '增援 ' + g.budget + (incoming === undefined ? '' : ' · ' + bearingAt(incoming) + '方 · ' + (Math.max(1, Math.ceil(g.spawnTime * 10)) / 10).toFixed(1) + ' 秒')
         : ''
     if (tail.textContent !== label) {
       tail.textContent = label
@@ -112,7 +113,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const combo = $('#field-chain')
     const value = combo.querySelector('b')!
     const progress = combo.querySelector('progress')!
-    const streak = chain ? '×' + g.combo + (g.carryingCombo ? ' · 接力' : g.canCounterCurrent ? '／' + (Math.floor(g.combo / OVERDRIVE_STEP) + 1) * OVERDRIVE_STEP + ' 超頻' : ' 連擊') : ''
+    const streak = chain ? '×' + g.combo + (g.carryingCombo ? g.budget > 0 ? ' · 接力' : ' · 掃尾'
+      : g.canCounterCurrent ? '／' + (Math.floor(g.combo / OVERDRIVE_STEP) + 1) * OVERDRIVE_STEP + ' 超頻' : ' 連擊') : ''
     if (value.textContent !== streak) {
       value.textContent = streak
     }
@@ -137,9 +139,14 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const light = g.relay
     const tip = light ? light.capacity + ' 發 · ' + Math.ceil(light.remaining) + ' 秒'
       : g.relayPlaced ? '本波攔 ' + g.relayCatches + ' 發' : '耗 ' + RELAY_COST + '%'
-    const disabled = rejoining || !g.canPlaceRelay
+    const shift = g.canShiftRelay
+    const disabled = rejoining || !(light ? shift : g.canPlaceRelay)
+    const title = relay.querySelector('strong')!
+    const action = !light ? '留燈擋彈' : g.relayShifted ? '留燈已移' : shift ? '移燈至此' : '出圈可移'
+    if (title.textContent !== action) title.textContent = action
     if (relay.disabled !== disabled) relay.disabled = disabled
     relay.classList.toggle('deployed', !!light)
+    relay.classList.toggle('shift-ready', shift)
     const status = $('#relay-tip')
     if (status.textContent !== tip) status.textContent = tip
   }

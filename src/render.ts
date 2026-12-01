@@ -733,12 +733,13 @@ export class Renderer {
     if (g.relay) drawRelay(c, g.relay)
     if (g.pilot) drawPilotLights(c, g.pilot, g.time, g.save.quietLight, g.weather!.sector.color)
     if (g.salvage) drawSalvage(c, g.salvage)
-    const incoming = this.practice ? undefined : g.incomingAngle
+    const incoming = this.practice ? undefined : g.reinforcementAngle
     if (incoming !== undefined) {
       const a = incoming
       const dx = Math.cos(a), dy = Math.sin(a)
       const distance = Math.min((CX - 22) / Math.abs(dx), ((dy < 0 ? CY : H - CY) - 22) / Math.abs(dy))
       c.save()
+      c.globalCompositeOperation = 'source-over'
       c.translate(CX + dx * distance, CY + dy * distance)
       c.rotate(a)
       c.fillStyle = g.crossfire ? '#1d152be8' : '#112534ed'
@@ -746,6 +747,8 @@ export class Renderer {
       c.lineWidth = 2
       c.fillRect(-17, -14, 34, 28)
       c.strokeRect(-17, -14, 34, 28)
+      c.fillStyle = c.strokeStyle
+      c.fillRect(-17, 11, 34 * (1 - clamp(g.spawnTime / 0.8, 0, 1)), 3)
       for (const x of g.crossfire ? [-7, 3] : [0]) {
         c.beginPath()
         c.moveTo(x + 3, -6)
@@ -755,7 +758,7 @@ export class Renderer {
       }
       c.restore()
     }
-    const last = !this.practice && g.lastStraggler
+    const last = !this.practice && (g.canCounterCurrent ? g.sweepTarget() : g.lastStraggler)
     if (last && g.canMarkStraggler(last)) this.markStraggler(last, g.canCounterCurrent ? g.inMainRange(last) : undefined)
     if (g.aiming || rejoining) {
       const x = CX + Math.cos(g.targetAngle) * g.targetRadius,

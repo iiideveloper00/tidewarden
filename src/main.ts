@@ -332,9 +332,10 @@ function guide() {
   if (!game || game.canCounterCurrent) rows.splice(1, 0, ['aim', '精準攔截與餘潮', '星域與無盡中，在外圈金箭頭處攔下直奔塔身的敵彈可多蓄 3% 潮汐，並備妥折潮箭。四秒內主炮鎖敵開火時會追加一發追蹤箭。溢出的精準獎勵全額存為餘潮，補給和無損獎勵則存一半，上限 18%。爆發與回護會補回餘潮，開場戰術會優先花用餘潮。'])
   if (!game || game.canCounterCurrent) rows.splice(2, 0, ['bolt', '滿潮與首領斬殺線', '星域與無盡中，爆發會等到可傷敵、清彈或修復時才開放。滿潮時，首領血條的小三角標出爆發能擊破的耐久線。按鈕轉成金色並寫著「可擊破首領」時，即可用一次爆發收尾。'])
   if (!game || game.canCounterCurrent) rows.push(
-    ['flag', '留燈擋彈', '先把光核移到來彈路徑，點「留燈」花 30% 蓄潮，把燈留在光核當下的位置。每波可用一次，持續 5 秒或擋滿 3 發。燈攔下的敵彈不會蓄潮，也不計入誓約。'],
+    ['flag', '留燈與移燈', '花 30% 蓄潮把燈放在光核位置。每波可放一盞，持續 5 秒或擋滿 3 發。光核移到燈圈外後，可點「移燈至此」免費搬動一次，沿用剩餘時間和攔彈容量。燈攔下的敵彈不會蓄潮，也不計入誓約。'],
     ['bolt', '接力與超頻', '清空當前敵群且還有增援時，連擊最多暫停 1.25 秒，可先換邊迎敵。每累積 8 連擊，主光核射速提升 30%，持續 3 秒。精準攔彈可延長仍在計時的連擊 0.7 秒。'],
-    ['wave', '看增援換邊', '左下顯示還有多少增援。看到藍色單箭頭，可先往該側迎擊陣形。紫色雙箭頭標示裂潮。'],
+    ['wave', '看增援換邊', '戰場邊緣的箭頭和讀秒會預告下一批第一隻敵人的來向。藍色單箭頭是一般增援，紫色雙箭頭是裂潮。'],
+    ['aim', '掃尾接連擊', '剩 1–3 隻時，準星會指向距光核最近的可見敵人。虛線代表要靠近，實線代表已在主炮射程內。掃尾與增援空檔共用每次擊破最多 1.25 秒的連擊寬限。'],
   )
   if (!game || game.mode === 'standard') rows.push(['archive', '無盡打撈', '每五波的第二、四波有打撈訊號。在上一波補給點「接單」，再選卡出發。接住信筒、切開繩網或伴游採光，每件藏品給一張換補券和八星塵。換補時可挑光束、星域或守備。'])
   if (!game || game.mode === 'standard') rows.push(['wave', '急潮與裂潮', '補給有接戰機會時，從「出航指令」擇一接戰。急潮加快增援，裂潮從兩側輪攻，可循紫色雙箭頭換邊。清場時，無損或精準攔截達標都能領取額外星塵。急潮需攔 1 發，裂潮需攔 2 發。再點一次可取消接戰。'])
@@ -405,7 +406,7 @@ function pause() {
     ${game.dailyKey ? '<details class="tide-brief"><summary>今日值勤進度</summary>'+orderCards(game.dailyKey, save.records.dailyOrders[game.dailyKey] ?? 0, orderStats(game))+'</details>' : ''}
     ${game.weather ? '<p class="muted">' + game.weather.sector.weather + '　' + game.weather.sector.tip + '</p>' : ''}
     ${game.oath ? '<p class="pause-order">'+oathBattleStatus(game)+'</p>' : ''}
-    ${game.relay ? '<p class="pause-order">留燈 · 還可擋 '+game.relay.capacity+' 發 · '+Math.ceil(game.relay.remaining)+' 秒</p>' : ''}
+    ${game.relay ? '<p class="pause-order">留燈 · 還可擋 '+game.relay.capacity+' 發 · '+Math.ceil(game.relay.remaining)+' 秒 · '+(game.relayShifted ? '已移燈' : '可移一次')+'</p>' : ''}
     ${game.salvage?.stage === 'working' ? '<p class="pause-order">'+FINDS[game.salvage.kind].name+' · '+FINDS[game.salvage.kind].hint+'</p>' : ''}
     ${game.sea ? '' : `<details class="pause-gear"><summary>本局裝配與戰況</summary><p>擊破 ${format(game.kills)}　·　護盾 ${game.shield} 格　·　最高連擊 ×${game.bestCombo}</p>${game.mode === 'standard' ? '<p>本局最長無損 '+game.bestClean+' 波 · 打撈 '+game.findsTotal+' 件 · 換補券 '+game.vouchers+' 張</p>' : ''}${game.passage ? '<p>燈船入港 '+game.escorted+'／2　·　待用燈芯 '+game.wicks+'</p>' : ''}<div>${loadoutMarkup(game)}</div></details>`}
     <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button>${game.sea?'':'<button class="secondary" data-action="archive">'+icon('archive',16)+'暗潮圖鑑</button><button class="secondary" data-action="guide">'+icon('book',16)+'操作指南</button>'}<button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="retire">結算並返航</button></div>`,
@@ -1141,7 +1142,7 @@ document.addEventListener('click', async (e) => {
       if (!paused && rejoinTime === 0 && game?.repairTide()) hud(true)
       break
     case 'relay':
-      if (!paused && rejoinTime === 0 && game?.placeRelay()) hud(true)
+      if (!paused && rejoinTime === 0 && game?.useRelay()) hud(true)
       break
     case 'draft-orders':
     case 'draft-cards': {
@@ -1276,7 +1277,7 @@ document.addEventListener('keydown', (e) => {
     if (!paused && rejoinTime === 0 && game.burst()) hud(true)
   }
   if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey &&
-      !paused && rejoinTime === 0 && game.placeRelay()) {
+      !paused && rejoinTime === 0 && game.useRelay()) {
     e.preventDefault()
     hud(true)
   }

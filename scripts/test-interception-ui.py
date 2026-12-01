@@ -30,6 +30,8 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.hurt(60)
         },
         shoot() { game.fire(CX + 210, CY, Math.PI, 122, 4, true) },
+        shootWest() { game.fire(CX - 154, CY, 0, 180, 4, true) },
+        forecast() { game.spawnTime = 0.8 },
         firePrimary() { game.fireTime = 0 },
         riposteHits() { return game.riposteHits },
         charge() { game.tide = 100 },
@@ -61,7 +63,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.fireTime = 120
           game.enemies.clear()
           game.combo = game.comboTime = 0
-          for (let i = 0; i < 3; i++) {
+          for (let i = 0; i < 4; i++) {
             const enemy = game.spawn(0, -1, {x: CX - 160 + i * 10, y: CY + 198})
             enemy.speed = 0
             enemy.attack = 120
@@ -258,9 +260,10 @@ def play_draft(browser, url, screens, chromium):
     assert page.locator('.arena-head').evaluate('e=>e.scrollWidth <= e.clientWidth')
     assert page.locator('#hud-hp').evaluate('e=>{const r=new Range(); r.selectNodeContents(e); return r.getClientRects().length === 1}')
     page.evaluate('interceptionFixture.stragglers()')
-    expect(page.locator('#field-remaining')).to_have_text('殘敵 1 · 西南方 · 往該側靠近')
+    expect(page.locator('#field-remaining')).to_have_text('殘敵 2 · 西南方 · 往該側靠近')
+    expect(page.locator('#field-chain')).to_contain_text('掃尾')
     make_helm(page, chromium)(-69, 98)
-    expect(page.locator('#field-remaining')).to_have_text('殘敵 1 · 西南方 · 射程內')
+    expect(page.locator('#field-remaining')).to_have_text('殘敵 2 · 西南方 · 射程內')
     if screens and chromium:
         page.screenshot(path=str(screens / 'shield-and-straggler.png'))
     chain = page.locator('#field-chain')
@@ -293,7 +296,8 @@ def play_draft(browser, url, screens, chromium):
     draft.scroll_into_view_if_needed()
     expect(draft).to_be_in_viewport(ratio=1)
     box = draft.bounding_box()
-    assert box['height'] >= 44 and box['y'] > 422 and box['y'] + box['height'] <= (810 if chromium else 844), box
+    # Scroll offsets at DPR 2 can place the button on a fractional CSS pixel.
+    assert box['height'] >= 44 and box['y'] > 422 and box['y'] + box['height'] <= (810 if chromium else 844) + 1, box
     assert page.locator('dialog').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
     draft.tap()
     page.get_by_role('button', name='繼續選卡').tap()
@@ -331,14 +335,18 @@ def play_tempo(browser, url, chromium):
     context.close()
 
 
-def play_relay(browser, url, relative):
+def play_relay(browser, url, relative, screens):
     context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
                                   has_touch=True, is_mobile=True)
     page = context.new_page()
-    profile = {'runs': 1, 'typeSize': 'larger', 'control': 'relative' if relative else 'direct'}
+    profile = {'runs': 1, 'typeSize': 'larger', 'hand': 'right' if relative else 'left',
+               'control': 'relative' if relative else 'direct'}
     page.add_init_script(f'localStorage.setItem({json.dumps(KEY)}, {json.dumps(json.dumps(profile))})')
     page.goto(url)
     page.locator('[data-action=start]').first.tap()
+    page.evaluate('interceptionFixture.forecast()')
+    expect(page.locator('#field-remaining')).to_contain_text('秒')
+    assert page.locator('.field-readouts').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
     page.evaluate('interceptionFixture.relaySetup()')
     expect(page.locator('#field-chain')).to_contain_text('接力')
     move = make_helm(page, relative)
@@ -346,6 +354,7 @@ def play_relay(browser, url, relative):
     page.wait_for_function('interceptionFixture.coreX() > 118')
     relay = page.locator('#relay')
     relay.tap()
+    expect(relay).to_be_disabled()
     expect(page.locator('#hud-tide')).to_have_text('35%')
     move(-100, 0)
     page.wait_for_function('interceptionFixture.coreX() < -70')
@@ -353,11 +362,24 @@ def play_relay(browser, url, relative):
     expect(page.locator('#relay-tip')).to_contain_text('2 發')
     expect(page.locator('#intercept-count')).to_have_text('0／3')
     expect(page.locator('#hud-tide')).to_have_text('35%')
+    expect(relay).to_contain_text('移燈至此')
+    assert relay.bounding_box()['height'] >= 44
+    relay.tap()
+    expect(relay).to_contain_text('留燈已移')
+    expect(page.locator('#relay-tip')).to_contain_text('2 發')
+    expect(relay).to_be_disabled()
+    move(110, 0)
+    page.wait_for_function('interceptionFixture.coreX() > 70')
+    page.evaluate('interceptionFixture.shootWest()')
+    expect(page.locator('#relay-tip')).to_contain_text('1 發')
+    expect(page.locator('#hud-tide')).to_have_text('35%')
+    if screens and relative:
+        page.screenshot(path=str(screens / 'relay-shift.png'))
     page.evaluate('interceptionFixture.finishWave()')
     summary = page.locator('.draft-debrief')
     expect(page.locator('.card-slot').first).to_be_in_viewport(ratio=1)
     summary.locator('summary').tap()
-    expect(summary).to_contain_text('留燈攔 1 發')
+    expect(summary).to_contain_text('留燈攔 2 發')
     page.locator('[data-action=recipes]').tap()
     page.locator('.sheet-return button').tap()
     expect(summary).to_have_attribute('open', '')
@@ -365,7 +387,7 @@ def play_relay(browser, url, relative):
     page.locator('[data-action=retire]').tap()
     report = page.locator('.watch-log')
     report.locator('summary').tap()
-    expect(report.locator('li').first).to_contain_text('留燈攔 1 發')
+    expect(report.locator('li').first).to_contain_text('留燈攔 2 發')
     context.close()
 
 
@@ -433,8 +455,8 @@ if __name__ == '__main__':
                         play_draft(browser, f'http://127.0.0.1:{server.server_port}/', args.screens, engine == 'chromium')
                         play_tempo(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium')
                         print(engine, '390x844 ready volley, overdrive HUD and burst refund passed', flush=True)
-                        play_relay(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium')
-                        print(engine, '390×844 relay placement and catch, combo relay, clean tide and draft return passed', flush=True)
+                        play_relay(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
+                        print(engine, '390×844 forecast, relay shift and catches, combo relay and draft return passed', flush=True)
                         play_reserve(browser, f'http://127.0.0.1:{server.server_port}/')
                         print(engine, '390×844 departure readout, reserve selection, return and equip passed', flush=True)
                     finally:

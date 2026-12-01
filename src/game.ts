@@ -158,6 +158,7 @@ export class Game {
   private surgeOrder?: SurgeOrder
   private activeSurge?: SurgeOrder
   private crossfireSide = 0
+  private roamingEntryAngle?: number
   get surge() { return !!this.activeSurge }
   get crossfire() { return this.activeSurge === 'crossfire' }
   get crossfireAngle() { return this.frontAngle + this.crossfireSide * Math.PI }
@@ -171,6 +172,16 @@ export class Game {
   get incomingAngle() {
     if (!this.canCounterCurrent || this.phase !== 'battle' || !this.budget) return
     if (this.crossfire || this.spawnTime <= 0.8) return this.entryAngle(this.spawned)
+  }
+  get reinforcementAngle() {
+    if (!this.canCounterCurrent || this.phase !== 'battle' || !this.budget) return
+    const directed = this.incomingAngle
+    if (directed !== undefined || this.spawnTime > 0.8) return directed
+    if (this.roamingEntryAngle !== undefined) return this.roamingEntryAngle
+    const rng = this.encounters.fork()
+    this.rollGroup(rng)
+    const { x, y } = this.spawnPoint(rng)
+    return this.roamingEntryAngle = Math.atan2(y - CY, x - CX)
   }
   surgeClears = 0
   surgeDust = 0
@@ -213,6 +224,7 @@ export class Game {
   relay?: RelayLight
   relayCatches = 0
   relayPlaced = false
+  relayShifted = false
   private comboRelay = 0
   carryingCombo = false
   get canPlaceRelay() {
@@ -226,6 +238,23 @@ export class Game {
     this.relayPlaced = true
     this.relay = { x, y, remaining: RELAY_DURATION, capacity: RELAY_CAPACITY }
     this.audio.play('relay', x)
+    this.ripple(x, y, RELAY_RADIUS, RELAY_COLOR)
+    return true
+  }
+  get canShiftRelay() {
+    return this.phase === 'battle' && !!this.relay && !this.relayShifted &&
+      d2(this.relay, this.cores[0]) >= RELAY_RADIUS ** 2 && !this.finishingPassage
+  }
+  useRelay() {
+    const light = this.relay
+    if (!light) return this.placeRelay()
+    if (!this.canShiftRelay) return false
+    this.ripple(light.x, light.y, RELAY_RADIUS, RELAY_COLOR, 0.25)
+    const { x, y } = this.cores[0]
+    light.x = x
+    light.y = y
+    this.relayShifted = true
+    this.audio.play('relayShift', x)
     this.ripple(x, y, RELAY_RADIUS, RELAY_COLOR)
     return true
   }
@@ -250,6 +279,24 @@ export class Game {
       last = e
     }
     return last
+  }
+  // Only highlight a small cleanup group. Select the nearest visible target,
+  // using a stable tie-breaker when the pool compacts after a kill.
+  sweepTarget() {
+    if (!this.canCounterCurrent || !this.trackingStragglers) return
+    let count = 0
+    let target: Enemy | undefined
+    let distance = Infinity
+    for (const enemy of this.enemies.items) {
+      if (!enemy.alive) continue
+      if (++count > 3) return
+      if (!this.canMarkStraggler(enemy)) continue
+      const next = d2(this.cores[0], enemy)
+      if (next > distance || next === distance && target && enemy.id > target.id) continue
+      target = enemy
+      distance = next
+    }
+    return target
   }
   canMarkStraggler(e: Enemy) {
     return !e.hidden && !e.submerged && (!this.weather?.active('mist') || d2(this.cores[0], e) <= FOG_REACH ** 2)
@@ -308,7 +355,7 @@ export class Game {
   readonly depth: number
   readonly rand: () => number
   private draftRandom: () => number
-  private encounters: () => number
+  private encounters: ReturnType<typeof random>
   private fxRandom: () => number
   private lootRandom: () => number
   private nextElite = -1
@@ -512,7 +559,7 @@ export class Game {
     this.waveStartBlocks = this.blocks
     this.waveStartOverdrives = this.overdrives
     this.relay = undefined
-    this.relayPlaced = this.carryingCombo = false
+    this.relayPlaced = this.relayShifted = this.carryingCombo = false
     this.relayCatches = this.comboRelay = 0
     this.overdriveUntil = 0
     this.interceptCount = this.interceptTime = 0
@@ -531,6 +578,7 @@ export class Game {
     this.waveTime = 0
     this.phase = 'battle'
     this.spawned = 0
+    this.roamingEntryAngle = undefined
     this.weather?.reset()
     this.boss = undefined
     this.encounters = this.waveRandom(this.wave)
@@ -663,12 +711,16 @@ export class Game {
       s.max = s.life = (boss ? 0.9 : 0.44) + this.fxRandom() * 0.26
     }
   }
-  spawn(kind: number, boss = -1, where?: Point, rng = where ? this.rand : this.encounters) {
-    const e = this.enemies.take()
-    if (!e) return
+  private spawnPoint(rng: () => number) {
     const edge = Math.floor(rng() * 4)
     const x = edge === 0 ? -12 : edge === 1 ? W + 12 : 15 + rng() * (W - 30)
     const y = edge === 2 ? -10 : edge === 3 ? H + 10 : 30 + rng() * (H - 60)
+    return { x, y }
+  }
+  spawn(kind: number, boss = -1, where?: Point, rng = where ? this.rand : this.encounters) {
+    const e = this.enemies.take()
+    if (!e) return
+    const { x, y } = this.spawnPoint(rng)
     e.x = where?.x ?? (boss >= 0 ? CX : x)
     e.y = where?.y ?? (boss >= 0 ? 38 : y)
     e.id = ++this.id
@@ -710,20 +762,21 @@ export class Game {
     e.attack = boss >= 0 ? 2.3 : 2.8 + rng() * 2
     return e
   }
-  private spawnGroup() {
-    const first = this.spawned === 0
-    const { pool: unlocked, debut: newKind } = this.rosterAt(this.wave)
-    const size = unlocked.length
-    const debut = this.weather ? unlocked.at(-1) ?? -1 : newKind
-    const front = frontAt(this.wave)
+  private rollGroup(rng: () => number) {
+    const { pool, debut } = this.rosterAt(this.wave)
     const packSize = Math.min(4 + 3 * this.latePressure, 1 + this.wave / 4)
-    const group = Math.min(this.budget, 1 + Math.floor(this.encounters() * packSize))
+    const group = Math.min(this.budget, 1 + Math.floor(rng() * packSize))
+    const opener = this.spawned !== 0 ? -1 : this.weather ? pool.at(-1) ?? -1 : debut
+    const lead = opener >= 0 ? opener : pool[Math.floor(rng() * pool.length)]
+    return { group, lead, pool }
+  }
+  private spawnGroup() {
+    this.roamingEntryAngle = undefined
+    const { group, lead, pool } = this.rollGroup(this.encounters)
+    const front = frontAt(this.wave)
     let count = 0
     while (count < group) {
-      let kind =
-        first && !count && debut >= 0
-          ? debut
-          : unlocked[Math.floor(this.encounters() * size)]
+      let kind = count === 0 ? lead : pool[Math.floor(this.encounters() * pool.length)]
       let entry: Point | undefined
       const frontBand = (this.spawned + count) % 9 < 6 ? front : undefined
       const entryAngle = this.entryAngle(this.spawned + count)
@@ -1737,9 +1790,13 @@ export class Game {
       this.barrageAngle += 2.40
       this.barrageIn = 4.8
     }
-    // Give the player time to rotate to a new front once the previous pack is gone.
-    const grace = this.canCounterCurrent && this.combo > 0 && this.comboRelay > 0 &&
-      this.budget > 0 && this.spawnTime > dt && !this.enemies.items.some(e => e.alive) ? Math.min(dt, this.comboRelay) : 0
+    // Share one grace budget between rotating to the next pack and aiming at the last few enemies.
+    let grace = 0
+    if (this.canCounterCurrent && this.combo > 0 && this.comboRelay > 0) {
+      const betweenPacks = this.budget > 0 && this.spawnTime > dt && !this.enemies.items.some(e => e.alive)
+      const sweep = this.sweepTarget()
+      if (betweenPacks || sweep && !this.inMainRange(sweep)) grace = Math.min(dt, this.comboRelay)
+    }
     this.carryingCombo = grace > 0
     this.comboRelay -= grace
     this.comboTime -= dt - grace

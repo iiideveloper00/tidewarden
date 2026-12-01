@@ -1360,6 +1360,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 #relay small { color: inherit; white-space: nowrap; font-size: .69rem; font-variant-numeric: tabular-nums; }
 #relay:disabled { color: #b9cbdc; border-color: #385063; background: #182731; opacity: 1; }
 #relay.deployed { border-color: #a5c9ff; color: #d4e3ff; background: #212e4c; }
+#relay.shift-ready:enabled { border-color: #9cf6e5; color: #dcfff5; background: #204c55; }
 .intercept-strip b { color: #f6d696; font-variant-numeric: tabular-nums; }
 .intercept-strip small { font-size: inherit; }
 .intercept-strip.active { color: #ffe1a6; background: #202821; }
