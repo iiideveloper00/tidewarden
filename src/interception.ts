@@ -10,6 +10,7 @@ export const PRECISION_FLASH = 0.7
 export const REPAIR_AMOUNT = 22
 export const REPAIR_RADIUS = 94
 export const REPAIR_WARD_DURATION = 2.5
+export const HOSTILE_SLOW_RATE = 0.48
 
 export function drawRepairWard(c: CanvasRenderingContext2D, remaining: number) {
   if (remaining <= 0) return
@@ -66,10 +67,65 @@ export function flankIntercept(rounds: readonly LiveRound[], x: number, y: numbe
       time = t
     }
   }
-  return next && { x: next.x + next.vx * time, y: next.y + next.vy * time }
+  return next && { x: next.x + next.vx * time, y: next.y + next.vy * time, round: next, time }
 }
 export const COUNTER_REACH = 176
 export const COUNTER_HALF_ANGLE = Math.PI / 6
 export const COUNTER_FLASH = 0.38
 export const BREACH_WINDOW = 3
 export const BREACH_MULTIPLIER = 1.25
+export const BREACH_RIPOSTE_EXTENSION = 0.45
+
+export type CounterArc = { x: number; y: number; angle: number; reach: number; until: number }
+
+export function inCounterArc(arc: Omit<CounterArc, 'until'>, target: { x: number; y: number }) {
+  const dx = target.x - arc.x, dy = target.y - arc.y
+  const distance = Math.hypot(dx, dy)
+  return distance <= arc.reach &&
+    dx * Math.cos(arc.angle) + dy * Math.sin(arc.angle) >= distance * Math.cos(COUNTER_HALF_ANGLE)
+}
+
+export function drawCounterArc(c: CanvasRenderingContext2D, arc: CounterArc, time: number, quiet: boolean) {
+  const left = (arc.until - time) / COUNTER_FLASH
+  if (left <= 0) return
+  const radius = arc.reach * (quiet ? 1 : 1 - 0.65 * left ** 2)
+  const start = arc.angle - COUNTER_HALF_ANGLE, end = arc.angle + COUNTER_HALF_ANGLE
+  c.save()
+  c.globalCompositeOperation = 'source-over'
+  c.globalAlpha = left * 0.16
+  c.fillStyle = '#ffd78f'
+  c.beginPath()
+  c.moveTo(arc.x, arc.y)
+  c.arc(arc.x, arc.y, radius, start, end)
+  c.closePath()
+  c.fill()
+  c.globalAlpha = left * 0.9
+  c.strokeStyle = '#ffe2a6'
+  c.lineWidth = 2
+  c.beginPath()
+  c.arc(arc.x, arc.y, radius, start, end)
+  c.stroke()
+  c.restore()
+}
+
+export function roundTravelTime(duration: number, slow: number) {
+  return duration + Math.min(duration / HOSTILE_SLOW_RATE, slow) * (1 - HOSTILE_SLOW_RATE)
+}
+
+// Test whether a straight course reaches the lamp before the hull, expiry or
+// projectile timeout. The lamp advances in real time while bullets can slow.
+export function relayArrival(p: LiveRound, relay: { x: number; y: number; remaining: number },
+  radius: number, slow: number) {
+  const x = p.x - relay.x, y = p.y - relay.y
+  const speed = p.vx ** 2 + p.vy ** 2
+  const approach = -(x * p.vx + y * p.vy)
+  const outside = x * x + y * y - radius ** 2
+  const cross = x * p.vy - y * p.vx
+  if (outside > 0 && (approach <= 0 || cross ** 2 > radius ** 2 * speed)) return Infinity
+  const entry = outside <= 0 ? 0 : outside / (approach + Math.sqrt(radius ** 2 * speed - cross ** 2))
+  const hx = p.x - CX, hy = p.y - CY
+  const hullCross = hx * p.vy - hy * p.vx
+  const hullEntry = (-(hx * p.vx + hy * p.vy) - Math.sqrt(19 ** 2 * speed - hullCross ** 2)) / speed
+  const elapsed = roundTravelTime(entry, slow)
+  return entry < hullEntry && entry < p.life && elapsed < relay.remaining ? elapsed : Infinity
+}

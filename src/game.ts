@@ -13,8 +13,8 @@ import { LanternSea } from './lanterns'
 import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
-import { BREACH_MULTIPLIER, BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS } from './interception'
-import { PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, TIDE_RESERVE_MAX, isPrecisionIntercept } from './interception'
+import { BREACH_MULTIPLIER, BREACH_RIPOSTE_EXTENSION, BREACH_WINDOW, COUNTER_FLASH, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS, inCounterArc, type CounterArc } from './interception'
+import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, TIDE_RESERVE_MAX, isPrecisionIntercept } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
 import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, RELAY_REFUND, RELAY_SHIFT_EXTENSION, type RelayLight } from './relay'
@@ -273,7 +273,8 @@ export class Game {
   get overdriveTime() { return Math.max(0, this.overdriveUntil - this.time) }
   private breachUntil = 0
   get bossBreach() { return this.boss?.alive ? Math.max(0, this.breachUntil - this.time) : 0 }
-  counterCurrent?: { x: number; y: number; angle: number; reach: number; until: number }
+  counterCurrent?: CounterArc
+  get counterReach() { return this.weather?.active('mist') ? FOG_REACH : COUNTER_REACH }
 
   get trackingStragglers() {
     return !this.sea && this.budget === 0 && !this.boss?.alive && this.phase === 'battle'
@@ -1362,16 +1363,12 @@ export class Game {
   }
   private releaseCounterCurrent(p: Point & { vx: number; vy: number }) {
     const angle = Math.atan2(-p.vy, -p.vx)
-    const reach = this.weather?.active('mist') ? FOG_REACH : COUNTER_REACH
-    this.counterCurrent = { x: p.x, y: p.y, angle, reach, until: this.time + COUNTER_FLASH }
-    const forwardX = Math.cos(angle), forwardY = Math.sin(angle)
-    const edge = Math.cos(COUNTER_HALF_ANGLE), power = 20 + this.wave * 2
+    const arc = this.counterCurrent = { x: p.x, y: p.y, angle, reach: this.counterReach, until: this.time + COUNTER_FLASH }
+    const power = 20 + this.wave * 2
     const enemies = this.enemies.items
     for (let i = 0, count = enemies.length; i < count; i++) {
       const e = enemies[i]
-      if (!e.alive || e.hidden || e.submerged) continue
-      const dx = e.x - p.x, dy = e.y - p.y, distance = Math.hypot(dx, dy)
-      if (distance > reach || dx * forwardX + dy * forwardY < distance * edge) continue
+      if (!e.alive || e.hidden || e.submerged || !inCounterArc(arc, e)) continue
       this.damage(e, e.boss >= 0 ? Math.min(power, e.max * 0.04) : power, false, 'area', 'counter')
       if (e === this.boss && e.alive) {
         this.breachUntil = this.time + BREACH_WINDOW
@@ -1382,7 +1379,13 @@ export class Game {
   private onHit(e: Enemy, p: ReturnType<typeof shot>) {
     if (p.weapon === 'riposte') {
       this.riposteHits++
+      const followUp = e === this.boss && this.bossBreach > 0
+      const before = e.hp
       this.damage(e, p.damage, false, 'shot', p.weapon)
+      if (followUp && e.alive && e.hp < before) {
+        this.breachUntil = Math.min(this.time + BREACH_WINDOW, this.breachUntil + BREACH_RIPOSTE_EXTENSION)
+        this.ripple(e.x, e.y, 34, RIPOSTE_COLOR, 0.3)
+      }
       this.emit(p.x, p.y, 5, RIPOSTE_COLOR, 48)
       return
     }
@@ -1440,7 +1443,7 @@ export class Game {
     }
   }
   private shotStep(p: ReturnType<typeof shot>, dt: number, blockRadiusSq = (13 + this.lv('blade') * 2) ** 2, gravity = !!this.weather?.active('gravity')) {
-    if (p.enemy && this.slow > 0) dt *= 0.48
+    if (p.enemy && this.slow > 0) dt *= HOSTILE_SLOW_RATE
     if (gravity) this.weather?.pull(p, dt)
     if (p.canReturn && !p.returning && (p.life < 1.14 || p.x < 5 || p.y < 5 || p.x > W - 5 || p.y > H - 5)) {
       p.returning = true

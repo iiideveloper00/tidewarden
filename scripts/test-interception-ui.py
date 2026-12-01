@@ -46,6 +46,10 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         aim() { return game.targetAngle },
         reflected() { return game.weapons.counter?.damage },
         breach() { return game.bossBreach },
+        counterReplayOffset() {
+          const frame = lastClip?.frames.find(f => f.counter && f.breach)
+          return frame ? frame.time - lastClip.start + 0.04 : null
+        },
         breakShield() {
           game.levels.shield = game.shield = 1
           game.hurt(10)
@@ -174,7 +178,20 @@ def play(browser, url, relative, screens):
     expect(count).to_have_text('0／3', timeout=6000)
     expect(clock).not_to_contain_text('折潮箭')
     for progress in ['1／3', '2／3', '0／3']:
+        if progress == '0／3':
+            expect(page.locator('.intercept-strip > span')).to_have_text('下發反潮')
+            page.evaluate("""() => {
+                const arc = CanvasRenderingContext2D.prototype.arc
+                CanvasRenderingContext2D.prototype.arc = function(x,y,r,start,end) {
+                    if (r === 176 && this.getLineDash().length === 2) window.sawCounterForecast = true
+                    return arc.call(this,x,y,r,start,end)
+                }
+            }""")
         page.evaluate('interceptionFixture.shoot()')
+        if progress == '0／3':
+            page.wait_for_function('window.sawCounterForecast === true')
+            if screens and relative:
+                page.screenshot(path=str(screens / 'counter-forecast.png'))
         expect(count).to_have_text(progress)
         if progress == '2／3':
             expect(clock).to_contain_text('折潮箭 ×2 · 先')
@@ -239,6 +256,24 @@ def play(browser, url, relative, screens):
     expect(page.locator('.report-chips')).to_contain_text('回護 1')
     page.locator('.watch-log summary').tap()
     expect(page.locator('.watch-log')).to_contain_text('回護擋彈 1 發')
+    offset = page.evaluate('interceptionFixture.counterReplayOffset()')
+    assert offset is not None and offset > 0
+    page.locator('[data-action=report-clip]').tap()
+    page.evaluate("""() => {
+        const ctx = document.querySelector('.clip-dock').parentElement.querySelector('canvas').getContext('2d')
+        const fillText = ctx.fillText
+        const stroke = ctx.stroke
+        ctx.fillText = function(label, ...args) {
+            if (label.includes('破綻')) window.sawReplayClock = true
+            return fillText.call(this, label, ...args)
+        }
+        ctx.stroke = function(...args) {
+            if (this.strokeStyle === '#ffe2a6') window.sawReplayCounter = true
+            return stroke.apply(this, args)
+        }
+    }""")
+    page.locator('.clip-dock input').fill(str(offset))
+    page.wait_for_function('window.sawReplayClock && window.sawReplayCounter')
     page.reload()
     page.locator('[data-action=book][data-id=career]').tap()
     page.locator('.last-report summary').tap()
@@ -385,7 +420,15 @@ def play_relay(browser, url, relative, screens):
     expect(page.locator('#hud-tide')).to_have_text('35%')
     move(-100, 0)
     page.wait_for_function('interceptionFixture.coreX() < -70')
+    page.evaluate("""() => {
+        const arc = CanvasRenderingContext2D.prototype.arc
+        CanvasRenderingContext2D.prototype.arc = function(x,y,r,start,end) {
+            if (x === 0 && y === 0 && r === 12 && this.strokeStyle === '#a5c9ff') window.sawRelayCoverage = true
+            return arc.call(this,x,y,r,start,end)
+        }
+    }""")
     page.evaluate('interceptionFixture.shoot()')
+    page.wait_for_function('window.sawRelayCoverage === true')
     expect(page.locator('#relay-tip')).to_contain_text('2 發')
     expect(page.locator('#intercept-count')).to_have_text('0／3')
     expect(page.locator('#hud-tide')).to_have_text('35%')

@@ -253,6 +253,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   if (!g.sea) {
     const count = $('#intercept-count')
     count.textContent = g.interceptCount + '／' + INTERCEPT_TARGET
+    const primed = g.canCounterCurrent && g.interceptCount === INTERCEPT_TARGET - 1
+    count.previousElementSibling!.textContent = primed ? '下發反潮' : g.canCounterCurrent ? '攔彈反潮' : '連續攔彈'
     count.parentElement!.classList.toggle('active', g.interceptCount > 0)
     const counter = g.canCounterCurrent && g.counterCurrent && g.time < g.counterCurrent.until
     count.parentElement!.classList.toggle('countering', !!counter)

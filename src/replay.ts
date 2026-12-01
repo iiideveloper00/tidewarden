@@ -12,7 +12,7 @@ import { drawPilotLights, type PilotView } from './pilot-lights'
 import { drawSalvage, type SalvageView } from './salvage'
 import { creaturePose, hitExposure } from './creature-art'
 import { drawRelay, type RelayLight } from './relay'
-import { drawRepairWard } from './interception'
+import { BREACH_WINDOW, drawCounterArc, drawRepairWard, type CounterArc } from './interception'
 
 // Fifteen state samples per second, plus room for both ends of a partial interval.
 const interval = 1/15, capacity = 153
@@ -30,6 +30,8 @@ interface Frame {
   salvage?: SalvageView
   relay?: RelayLight
   ward?: number
+  counter?: CounterArc
+  breach?: number
 }
 export interface Clip { version:1; title:string; savedAt:number; seed:number; sector?:number; kit?:TowerKit; zen:boolean; start:number; end:number; frames:Frame[] }
 function packed(size:number, previous?:Int16Array) {
@@ -80,6 +82,8 @@ function sample(g:Game, previous?:Frame): Frame {
     sector:g.visualSector, evolutionMask:g.evolutionMask, looks:looks.subarray(0,n/5),
     relay:g.relay && { ...g.relay },
     ward:g.repairWardTime || undefined,
+    counter:g.counterCurrent && g.counterCurrent.until > g.time ? g.counterCurrent : undefined,
+    breach:g.bossBreach || undefined,
     pilot:g.pilot && g.pilot.stage !== 'waiting' && g.pilot.farewell < 1 ? {
       first:g.pilot.first, second:g.pilot.second, stage:g.pilot.stage, hold:g.pilot.hold,
       crossing:g.pilot.crossing, farewell:g.pilot.farewell,
@@ -227,6 +231,7 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
     c.strokeStyle='#cfbaff'; c.lineWidth=1.6; c.beginPath()
     for(let i=0;i<f.lines.length;i+=4) {c.moveTo(f.lines[i],f.lines[i+1]);c.lineTo(f.lines[i+2],f.lines[i+3])}
     c.stroke()
+    if (f.counter) drawCounterArc(c, f.counter, t, quiet)
     for(let i=0;i<f.rings.length;i+=3) circle(f.rings[i],f.rings[i+1],f.rings[i+2],'#f3cd8daa')
     if (f.aiming) {c.setLineDash([4,3]);circle(f.aimX,f.aimY,15,'#c0efdd');c.setLineDash([])}
     if (clip.zen && f.burst>0) circle(a[a.length-4],a[a.length-3],20+68*(1-f.burst/2.4),'#b5e5d1')
@@ -236,8 +241,14 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
       c.fillText(f.finish>=0 ? CAPTAINS[f.finish].name+' · 擊破' : '星潮爆發',CX,CY+87)
     }
     if (f.boss>=0) {
-      c.fillStyle='#e7c99c'; c.textAlign='center'; c.font='bold 15px system-ui'; c.fillText(CAPTAINS[f.boss].name,CX,28)
+      const breach = Math.max(0, (f.breach ?? 0) - age)
+      const label = CAPTAINS[f.boss].name + (breach ? ' · 破綻 ' + Math.ceil(breach) + ' 秒' : '')
+      c.fillStyle='#e7c99c'; c.textAlign='center'; c.font='bold 15px system-ui'; c.fillText(label,CX,28,246)
       c.fillRect(90,36,220*clamp(f.bossHp,0,1),3)
+      if (breach) {
+        c.fillStyle='#ffdc8a'
+        c.fillRect(90,41,220*breach/BREACH_WINDOW,2)
+      }
     }
     if (f.combo>1) {
       c.textAlign='right';c.font='bold 14px system-ui';c.fillStyle='#f3ddac'

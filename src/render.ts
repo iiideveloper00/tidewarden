@@ -3,7 +3,7 @@ import { drawPilotLights } from './pilot-lights'
 import { drawSalvage } from './salvage'
 import { AFFIXES, CAPTAINS, frontAt, Kind, SPECIES } from './encounters'
 import { Game, RIPOSTE_COLOR, type Enemy } from './game'
-import { drawRelay } from './relay'
+import { drawRelay, RELAY_COLOR, RELAY_RADIUS } from './relay'
 import { CX, CY, H, W, clamp } from './space'
 import { Sprites } from './sprites'
 import { KEEPERS } from './campaign'
@@ -13,7 +13,7 @@ import { Bloom } from './bloom'
 import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
-import { BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, drawRepairWard, flankIntercept, interceptTime } from './interception'
+import { BREACH_WINDOW, COUNTER_HALF_ANGLE, INTERCEPT_TARGET, drawCounterArc, drawRepairWard, flankIntercept, inCounterArc, interceptTime, relayArrival, roundTravelTime } from './interception'
 
 const BREACH_GOLD = '#ffdc8a'
 
@@ -197,6 +197,14 @@ export class Renderer {
     c.lineWidth = width
     c.beginPath()
     c.arc(x, y, r, 0, TAU)
+    c.stroke()
+  }
+  private drawCoveredLane(c: CanvasRenderingContext2D) {
+    c.lineWidth = 1.5
+    c.strokeStyle = RELAY_COLOR
+    c.setLineDash([3, 3])
+    c.beginPath()
+    c.arc(0, 0, 12, 0, TAU)
     c.stroke()
   }
   private wake(color: string) {
@@ -669,6 +677,42 @@ export class Renderer {
       const x = crossing.x + crossing.vx * crossingTime
       const y = crossing.y + crossing.vy * crossingTime
       const flank = g.canCounterCurrent ? flankIntercept(g.bullets.items, x, y, crossingTime) : undefined
+      const lamp = g.weather?.active('gravity') ? undefined : g.relay
+      const lampTime = lamp ? relayArrival(crossing, lamp, RELAY_RADIUS, g.slow) : Infinity
+      const flankLampTime = lamp && flank ? relayArrival(flank.round, lamp, RELAY_RADIUS, g.slow) : Infinity
+      const covered = lampTime < Infinity && (lamp?.capacity !== 1 || lampTime <= flankLampTime)
+      const flankCovered = flankLampTime < Infinity && (lamp?.capacity !== 1 || flankLampTime < lampTime)
+      if (g.canCounterCurrent && g.interceptCount === INTERCEPT_TARGET - 1) {
+        const boss = g.boss
+        const visibleBoss = boss?.alive && !boss.hidden && !boss.submerged ? boss : undefined
+        const reach = g.counterReach
+        const primary = !covered && roundTravelTime(crossingTime, g.slow) < g.interceptTime
+          ? { x, y, angle: Math.atan2(-crossing.vy, -crossing.vx), reach } : undefined
+        const secondary = flank && !flankCovered && roundTravelTime(flank.time, g.slow) < g.interceptTime
+          ? { x: flank.x, y: flank.y, angle: Math.atan2(-flank.round.vy, -flank.round.vx), reach } : undefined
+        const primaryBreach = !!(visibleBoss && primary && inCounterArc(primary, visibleBoss))
+        const secondaryBreach = !!(visibleBoss && secondary && inCounterArc(secondary, visibleBoss))
+        const arc = secondaryBreach && !primaryBreach ? secondary : primary ?? secondary
+        if (arc) {
+          const opensBreach = primaryBreach || secondaryBreach
+          c.save()
+          c.globalCompositeOperation = 'source-over'
+          c.setLineDash([4, 6])
+          c.strokeStyle = opensBreach ? '#ffda8e' : '#dbc8a78c'
+          c.lineWidth = opensBreach ? 2 : 1.5
+          c.beginPath()
+          c.moveTo(arc.x, arc.y)
+          c.arc(arc.x, arc.y, arc.reach, arc.angle - COUNTER_HALF_ANGLE, arc.angle + COUNTER_HALF_ANGLE)
+          c.closePath()
+          c.stroke()
+          if (opensBreach && visibleBoss) {
+            c.beginPath()
+            c.arc(visibleBoss.x, visibleBoss.y, visibleBoss.r + 12, 0, TAU)
+            c.stroke()
+          }
+          c.restore()
+        }
+      }
       if (flank) {
         c.save()
         c.globalCompositeOperation = 'source-over'
@@ -683,9 +727,10 @@ export class Renderer {
         c.strokeStyle = '#0b1722'
         c.lineWidth = 5
         c.stroke()
-        c.strokeStyle = '#ffdca3'
+        c.strokeStyle = flankCovered ? RELAY_COLOR : '#ffdca3'
         c.lineWidth = 2
         c.stroke()
+        if (flankCovered) this.drawCoveredLane(c)
         c.restore()
       }
       const blockRadius = 13 + g.lv('blade') * 2
@@ -710,33 +755,13 @@ export class Renderer {
       c.strokeStyle = '#0b1722'
       c.lineWidth = 6
       c.stroke()
-      c.strokeStyle = linedUp ? '#8dffdc' : g.save.colorAssist ? '#ffc267' : '#ffdca3'
+      c.strokeStyle = linedUp ? '#8dffdc' : covered ? RELAY_COLOR : g.save.colorAssist ? '#ffc267' : '#ffdca3'
       c.lineWidth = 2
       c.stroke()
+      if (covered) this.drawCoveredLane(c)
       c.restore()
     }
-    const counter = g.counterCurrent
-    if (counter && g.time < counter.until) {
-      const left = (counter.until - g.time) / COUNTER_FLASH
-      const radius = counter.reach * (g.save.quietLight ? 1 : 1 - 0.65 * left ** 2)
-      const start = counter.angle - COUNTER_HALF_ANGLE, end = counter.angle + COUNTER_HALF_ANGLE
-      c.save()
-      c.globalCompositeOperation = 'source-over'
-      c.globalAlpha = left * 0.16
-      c.fillStyle = '#ffd78f'
-      c.beginPath()
-      c.moveTo(counter.x, counter.y)
-      c.arc(counter.x, counter.y, radius, start, end)
-      c.closePath()
-      c.fill()
-      c.globalAlpha = left * 0.9
-      c.strokeStyle = '#ffe2a6'
-      c.lineWidth = 2
-      c.beginPath()
-      c.arc(counter.x, counter.y, radius, start, end)
-      c.stroke()
-      c.restore()
-    }
+    if (g.counterCurrent) drawCounterArc(c, g.counterCurrent, g.time, g.save.quietLight)
     for (const p of g.sparks.items) {
       c.globalAlpha = clamp(p.life / p.max, 0, 1) * (g.save.quietLight ? 0.45 : 1)
       c.fillStyle = p.color
@@ -902,7 +927,7 @@ export class Renderer {
       const info = CAPTAINS[b.boss]
       c.fillStyle = info.color
       c.font = 'bold ' + 13 * typeScale + 'px system-ui'
-      c.fillText(info.name + '　·　' + (breach ? '破綻 ＋25%' : info.stages[b.stage - 1]), CX, 29)
+      c.fillText(info.name + '　·　' + (breach ? '破綻 ＋25% · ' + Math.ceil(breach) + ' 秒' : info.stages[b.stage - 1]), CX, 29, 246)
       c.fillStyle = '#513449'
       c.fillRect(83, 34, 234, 3)
       c.fillStyle = info.color

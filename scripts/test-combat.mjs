@@ -12,7 +12,7 @@ try {
   const { CARDS, daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
   const { Kind, SPECIES, ROTATION, bossAt, frontAt } = await server.ssrLoadModule('/src/encounters.ts')
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
-  const { flankIntercept, interceptTime, INTERCEPT_RADIUS, REPAIR_WARD_DURATION } = await server.ssrLoadModule('/src/interception.ts')
+  const { flankIntercept, interceptTime, relayArrival, INTERCEPT_RADIUS, REPAIR_WARD_DURATION } = await server.ssrLoadModule('/src/interception.ts')
   const { draftPreview } = await server.ssrLoadModule('/src/draft-preview.ts')
   const { readWatchScore, recordWatch, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
   const { splitRecap } = await server.ssrLoadModule('/src/watch-report.ts')
@@ -820,9 +820,47 @@ try {
     const north = { ...primary, x: CX, y: CY - 246, vx: 0, vy: 100 }
     const x = CX + INTERCEPT_RADIUS
     const first = interceptTime(primary)
-    assert.deepEqual(flankIntercept([north, sameSide, primary, west], x, CY, first), { x: CX - INTERCEPT_RADIUS, y: CY })
-    assert.deepEqual(flankIntercept([primary, { ...west, alive: false }, north], x, CY, first), { x: CX, y: CY - INTERCEPT_RADIUS })
+    assert.deepEqual(flankIntercept([north, sameSide, primary, west], x, CY, first),
+      { x: CX - INTERCEPT_RADIUS, y: CY, round: west, time: interceptTime(west) })
+    assert.deepEqual(flankIntercept([primary, { ...west, alive: false }, north], x, CY, first),
+      { x: CX, y: CY - INTERCEPT_RADIUS, round: north, time: interceptTime(north) })
     assert.equal(flankIntercept([sameSide, { ...west, enemy: false }], x, CY, first), undefined)
+  })
+
+  check('留燈路徑預報考慮側移、彈壽、塔身與緩速期間的燈時', () => {
+    const round = { x: CX + 200, y: CY, vx: -100, vy: 0, alive: true, enemy: true, life: 2 }
+    const lamp = { x: CX + 110, y: CY, remaining: .7 }
+    assert.equal(relayArrival(round, lamp, 40, 0), .5)
+    assert.equal(relayArrival(round, lamp, 40, .2), .604)
+    assert.equal(relayArrival(round, lamp, 40, 2), Infinity)
+    assert.equal(relayArrival(round, { ...lamp, y: CY + 41 }, 40, 0), Infinity)
+    assert.equal(relayArrival({ ...round, life: .49 }, lamp, 40, 0), Infinity)
+    assert.equal(relayArrival(round, { x: CX - 50, y: CY, remaining: 4 }, 40, 0), Infinity)
+  })
+
+  check('折潮箭命中可續首領破綻，回放保留反潮與剩餘窗口', () => {
+    const g = run()
+    const boss = g.boss = g.spawn(Kind.Skate, 0, { x: CX + 180, y: CY })
+    boss.hp = boss.max = 500
+    const arrow = { x: boss.x, y: boss.y, weapon: 'riposte', damage: 10 }
+    g.onHit(boss, arrow)
+    assert.equal(g.bossBreach, 0)
+    for (let i = 0; i < 3; i++) g.intercept({ x: CX + 130, y: CY, vx: -120, vy: 0 })
+    const recorder = new VoyageRecorder()
+    recorder.capture(g)
+    g.onHit(boss, arrow)
+    assert.equal(g.bossBreach, 3)
+    g.time += 1
+    g.onHit(boss, arrow)
+    assert.ok(Math.abs(g.bossBreach - 2.45) < 1e-9)
+    const [first, last] = recorder.finish(g).frames
+    assert.equal(first.breach, 3)
+    assert.equal(first.counter.x, CX + 130)
+    assert.equal(last.counter, undefined)
+    assert.equal(last.breach, g.bossBreach)
+    g.time += 3
+    g.onHit(boss, arrow)
+    assert.equal(g.bossBreach, 0)
   })
 
   check('滿潮後普通攔截與三連攔續存餘潮，固定挑戰不受影響', () => {
