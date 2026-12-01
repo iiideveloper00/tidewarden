@@ -955,6 +955,8 @@ dialog::backdrop {
 .draft-heading, .salvage-line { display: flex; align-items: center; gap: 8px; }
 .draft-heading { justify-content: space-between; }
 .draft-heading p { margin: 0; }
+.draft-footer { flex: none; display: flex; justify-content: center; margin-top: 4px; }
+.draft-footer button { min-height: 44px; padding: 6px 16px; }
 .draft-heading button, .archive-tabs button {
   color: #bfd6d6; border: 1px solid #365052; background: #17292e; border-radius: 6px;
   min-height: 44px; padding: 6px 13px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -1318,10 +1320,20 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   margin-right: 5px; transform: rotate(45deg); background: var(--signal); }
 #battle-signal[data-scene='crisis'], #battle-signal[data-scene='boss'] { --signal: #ffadbc; }
 #battle-signal[data-scene='burst'] { --signal: #ffda96; }
-#field-chain {
-  position: absolute; right: 15px; top: 10px; color: #ffe3a8;
-  font: 650 0.8125rem var(--sans); text-shadow: 0 1px 4px #000; pointer-events: none;
+.field-readouts {
+  position: absolute; inset: auto 9px 7px; display: flex; align-items: end;
+  justify-content: space-between; gap: 8px; pointer-events: none;
 }
+.field-readouts > * {
+  padding: 3px 7px; border-radius: 6px; border: 1px solid #4d686a;
+  background: #0d1c29ed; color: #d0eeeb; font: 650 .8125rem/1.35 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+#field-chain { display: grid; gap: 3px; margin-inline-start: auto; color: #ffe3a8; }
+#field-chain[hidden] { display: none; }
+#field-chain progress { display: block; width: 100%; min-width: 54px; height: 4px; accent-color: #ffd68c; }
+#field-chain.expiring { color: #ffabb1; border-color: #a96a78; }
+#field-chain.expiring progress { accent-color: #ffabb1; }
 .combat-side {
   width: 175px;
   min-width: 0;

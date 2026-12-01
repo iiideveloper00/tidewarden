@@ -7,8 +7,9 @@
 .watch-recap,.find-collection header,.supply-shop summary,.supply-note { display:flex; align-items:center; gap:7px; }
 .watch-recap { flex-wrap:wrap; color:#c5dbd5; font-size:.82rem; margin:0 0 10px; }
 .watch-recap .ico { color:#9ce7ca; }
-.watch-recap>span:not(.haul-outcome) { margin-left:auto; }
+.watch-recap>span:nth-child(3) { margin-inline-start:auto; }
 .haul-outcome { flex-basis:100%; color:#f1d59e; }
+.clean-outcome { flex-basis:100%; color:#a6ebca; }
 .signal-order {
   width:100%; display:flex; align-items:center; gap:9px; text-align:left; margin:0 0 10px;
   padding:9px 10px; border:1px solid #8c8063; border-left:3px solid var(--ink); border-radius:7px;

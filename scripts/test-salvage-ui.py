@@ -111,10 +111,12 @@ def run(browser, url, engine, screens):
             assert set(choices.evaluate_all('xs=>xs.map(x=>x.dataset.id)')).isdisjoint(ids)
             expect(button('signal')).to_have_attribute('aria-pressed','true')
             expect(page.locator('.supply-note')).to_contain_text('餘 0 券')
+        if wave == 7:
+            break
         ids = choices.evaluate_all('xs=>xs.map(x=>x.dataset.id)')
         pick = next((c for c in ['core','split','drone','power','tempo','mass','shield'] if c in ids),ids[0])
         page.locator(f'.card-slot[data-id="{pick}"]').tap()
-    button('pause').tap()
+    button('draft-retire').tap()
     button('retire').tap()
     expect(page.locator('.haul-summary')).to_contain_text('3／3 件 · 已計入 24 星塵')
     expect(page.locator('.find-collection .found')).to_have_count(3)
@@ -131,6 +133,8 @@ def run(browser, url, engine, screens):
     capture('log')
     records = page.evaluate('k=>JSON.parse(localStorage.getItem(k)).records', KEY)
     assert records['finds'] == {'net':1,'spool':1,'ray':1} and records['bestWatch'] <= 6
+    last = page.evaluate('k=>JSON.parse(localStorage.getItem(k)).journal.last', KEY)
+    assert last['waves'] == 7 and last['picks'] == 6
     assert not errors, errors
     ctx.close()
 

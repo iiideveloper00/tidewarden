@@ -63,6 +63,8 @@ const CYAN = '#61ffdb',
 const variantBase = { speed: 1, fire: 1, hull: 1, tide: 1, count: 1 }
 const beamDeck = CARDS.filter(card => card.family === 'beam')
 const beamRecipes = EVOLUTIONS.filter(recipe => recipe.family === 'beam' && beamDeck.some(card => card.id === recipe.partner))
+export const CLEAN_TIDE = 18
+export const CLEAN_WAVES = 2
 
 export class Game {
   readonly quality = new FrameQuality()
@@ -116,6 +118,9 @@ export class Game {
   hullLoss = 0
   cleanStreak = 0
   bestClean = 0
+  cleanTide = 0
+  waveCleanTide = 0
+  get earnsCleanTide() { return this.mode === 'standard' || !!this.passage }
   private waveStartKills = 0
   private waveStartBlocks = 0
   get waveKills() { return this.kills - this.waveStartKills }
@@ -161,6 +166,7 @@ export class Game {
   tide = 0
   combo = 0
   comboTime = 0
+  get comboWindow() { return (this.depth >= 8 ? 1.8 : 2.8) + 0.2 * this.perm('signal') }
   shield = 0
   shieldTime = 0
   private shieldGrace = 0
@@ -276,6 +282,7 @@ export class Game {
     this.waveStartBlocks = this.blocks
     this.interceptCount = this.interceptTime = 0
     this.hullLoss = 0
+    this.waveCleanTide = 0
     this.forgedPart = undefined
     this.pilot = this.passage && (this.wave === 1 || this.wave === 3)
       ? new PilotLights(this.seed, this.passage.sector, this.wave) : undefined
@@ -790,7 +797,7 @@ export class Game {
     }
     this.combo = this.comboTime > 0 ? this.combo + 1 : 1
     this.bestCombo = Math.max(this.bestCombo, this.combo)
-    this.comboTime = (this.depth >= 8 ? 1.8 : 2.8) + 0.2 * this.perm('signal')
+    this.comboTime = this.comboWindow
     this.tide = Math.min(
       100,
       this.tide +
@@ -1092,6 +1099,11 @@ export class Game {
       this.audio.play('evolve')
       return
     }
+    if (this.earnsCleanTide && this.cleanStreak > 0 && this.cleanStreak % CLEAN_WAVES === 0) {
+      this.waveCleanTide = Math.min(CLEAN_TIDE, 100 - this.tide)
+      this.tide += this.waveCleanTide
+      this.cleanTide += this.waveCleanTide
+    }
     this.phase = 'upgrade'
     const respite = Math.round(4 - 3 * this.latePressure)
     const repair = respite + this.lv('repair') * 7 + this.perm('regen') * 3 + (this.keeper?.trait === 'relief' ? 4 : 0)
@@ -1124,7 +1136,7 @@ export class Game {
     while (this.offers.length < 3 && choices.length)
       this.offers.push(...choices.splice(Math.floor(this.draftRandom() * choices.length), 1))
     this.audio.setScene('pause')
-    this.audio.play('upgrade')
+    this.audio.play(this.waveCleanTide > 0 ? 'cleanTide' : 'upgrade')
   }
   get signatureCard(): Card | undefined {
     const e = this.signature
@@ -1245,6 +1257,7 @@ export class Game {
       lootDust: this.lootDust,
       interceptChains: this.interceptChains,
       repairs: this.repairs,
+      ...(this.earnsCleanTide ? { cleanTide: Math.floor(this.cleanTide) } : {}),
       combo: this.bestCombo, weapons: structuredClone(this.weapons), blocks: this.blocks, bursts: this.bursts,
       waves: this.waves, picks: this.picks, chests: this.chests,
       elites: this.elites,

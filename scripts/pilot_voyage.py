@@ -66,6 +66,14 @@ def run_route(page, relative=False, screens=None, retire_after_rescue=False):
     for wave in range(1, 6):
         if wave in [1, 3]:
             for stage, radius in [('meet', 118), ('guide', 88)]:
+                if stage == 'meet':
+                    page.wait_for_function("""() => {
+                        const signal = document.querySelector('#pilot-signal')
+                        return !signal.hidden && ['meet', 'guide'].includes(signal.dataset.stage)
+                    }""", timeout=9000)
+                    if signal.get_attribute('data-stage') == 'guide':
+                        # The prior wave may have left the core on the first light.
+                        continue
                 expect(signal).to_have_attribute('data-stage', stage, timeout=9000)
                 bearing = re.search(r'([東南西北]+)方', signal.inner_text())[1]
                 a = DIRECTIONS.index(bearing) * math.pi / 4

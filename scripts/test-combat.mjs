@@ -25,6 +25,43 @@ try {
     console.log('✓', name)
   }
 
+  check('無損蓄潮依清場入帳、護盾算無損、修復不恢復連守', () => {
+    const clear = g => {
+      g.budget = 0
+      g.enemies.clear()
+      for (let frame = 0; frame < 12 && g.phase === 'battle'; frame++) g.step(dt)
+      assert.equal(g.phase, 'upgrade')
+    }
+    const next = g => assert.ok(g.choose(g.offers[0].id))
+    const g = run()
+    g.tide = 50
+    clear(g)
+    assert.deepEqual([g.cleanStreak, g.tide], [1, 50])
+    next(g)
+    g.shield = 1
+    g.hurt(20)
+    clear(g)
+    assert.deepEqual([g.cleanStreak, g.tide, g.result().cleanTide], [2, 68, 18])
+    next(g)
+    g.hurt(20)
+    g.tide = 100
+    assert.ok(g.repairTide())
+    clear(g)
+    assert.deepEqual([g.cleanStreak, g.bestClean, g.waveCleanTide], [0, 2, 0])
+    next(g)
+    clear(g)
+    next(g)
+    g.tide = 95
+    clear(g)
+    assert.deepEqual([g.cleanStreak, g.tide, g.waveCleanTide, g.result().cleanTide], [2, 100, 5, 23])
+    const dailyGame = new Game({ talents: {}, effects: false }, sound, 'daily', 17)
+    dailyGame.tide = 50
+    clear(dailyGame)
+    next(dailyGame)
+    clear(dailyGame)
+    assert.deepEqual([dailyGame.cleanStreak, dailyGame.tide, dailyGame.result().cleanTide], [2, 50, undefined])
+  })
+
   check('金箭頭預測向塔敵彈的外軌交點，略過擦邊、離塔和先消失的彈道', () => {
     const p = { x: CX + 220, y: CY + 12, vx: -100, vy: 0, life: 2 }
     const t = interceptTime(p)

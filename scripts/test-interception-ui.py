@@ -1,4 +1,4 @@
-"""Exercise interception and both tide actions with timed shots and real touch input."""
+"""Exercise battle readouts, tide actions and draft return with real touch input."""
 import argparse
 import json
 from functools import partial
@@ -23,7 +23,18 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         setup() { game.spawnTime = 120; game.tide = 83.5; game.hurt(60) },
         shoot() { game.fire(CX + 210, CY, Math.PI, 122, 4, true) },
         charge() { game.tide = 100 },
-        counters() { return [game.blocks, game.interceptChains, game.repairs, game.bursts] }
+        counters() { return [game.blocks, game.interceptChains, game.repairs, game.bursts] },
+        stragglers() {
+          game.budget = 0
+          game.enemies.clear()
+          for (let i = 0; i < 3; i++) game.spawn(0, -1, {x: CX - 160 + i * 10, y: CY + 240})
+          for (const enemy of game.enemies.items.slice(0, 2)) game.damage(enemy, enemy.max)
+        },
+        finishWave() {
+          game.budget = 0
+          game.enemies.clear()
+          game.tide = 40
+        }
       }
     `
   }
@@ -105,6 +116,59 @@ def play(browser, url, relative, screens):
     context.close()
 
 
+def play_draft(browser, url, screens, chromium):
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                  has_touch=True, is_mobile=True, service_workers='block')
+    page = context.new_page()
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    if chromium:
+        context.new_cdp_session(page).send('Emulation.setSafeAreaInsetsOverride',
+                                          {'insets': {'top': 44, 'bottom': 34}})
+    page.add_init_script(f"localStorage.setItem({json.dumps(KEY)}, JSON.stringify({{runs:1,typeSize:'larger'}}))")
+    page.goto(url)
+    page.locator('[data-action=start]').first.tap()
+    page.evaluate('interceptionFixture.stragglers()')
+    expect(page.locator('#field-remaining')).to_have_text('殘敵 1 · 西南方')
+    chain = page.locator('#field-chain')
+    expect(chain).to_contain_text('×2 連擊')
+    progress = chain.locator('progress')
+    assert 0 < progress.evaluate('e=>e.value') <= 100
+    page.locator('[data-action=pause]').tap()
+    frozen = progress.evaluate('e=>e.value')
+    page.wait_for_timeout(500)
+    assert progress.evaluate('e=>e.value') == frozen
+    page.locator('[data-action=resume]').tap()
+    expect(chain).to_have_class('expiring', timeout=4000)
+    expect(chain).to_be_hidden(timeout=1500)
+    page.evaluate('interceptionFixture.finishWave()')
+    expect(page.locator('.clean-outcome')).to_contain_text('18%')
+    page.locator('.card-slot').first.tap()
+    expect(page.locator('#field-remaining')).to_be_hidden()
+    page.evaluate('interceptionFixture.finishWave()')
+    expect(page.locator('.clean-outcome')).to_have_text('無損蓄潮 ＋18%')
+    expect(page.locator('#hud-tide')).to_have_text('58%')
+    draft = page.locator('[data-action=draft-retire]')
+    cards = page.locator('.card-slot')
+    offers = cards.evaluate_all('xs=>xs.map(e=>e.dataset.id)')
+    if screens:
+        page.screenshot(path=str(screens / ('draft-chrome.png' if chromium else 'draft-webkit.png')), animations='disabled')
+    expect(draft).to_be_in_viewport(ratio=1)
+    box = draft.bounding_box()
+    assert box['height'] >= 44 and box['y'] > 422 and box['y'] + box['height'] <= (810 if chromium else 844), box
+    assert page.locator('dialog').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    draft.tap()
+    page.get_by_role('button', name='繼續選卡').tap()
+    assert cards.evaluate_all('xs=>xs.map(e=>e.dataset.id)') == offers
+    draft.tap()
+    page.get_by_role('button', name='確認結算並返航').tap()
+    expect(page.locator('.report-chips')).to_contain_text('無損蓄潮 ＋18%')
+    record = page.evaluate('k=>JSON.parse(localStorage.getItem(k)).journal.last', KEY)
+    assert record['waves'] == 2 and record['picks'] == 1 and record['cleanTide'] == 18
+    assert not errors, errors
+    context.close()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--engine', choices=['chromium', 'webkit', 'both'], default='both')
@@ -123,6 +187,8 @@ if __name__ == '__main__':
                     try:
                         play(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
                         print(engine, '390×844 touch interception, expiry, repair, burst and report passed', flush=True)
+                        play_draft(browser, f'http://127.0.0.1:{server.server_port}/', args.screens, engine == 'chromium')
+                        print(engine, '390×844 combo timer, remaining enemies, clean tide and draft return passed', flush=True)
                     finally:
                         browser.close()
             finally:

@@ -1,5 +1,5 @@
 import { FAMILIES, type Family } from './data'
-import type { Game } from './game'
+import { CLEAN_TIDE, CLEAN_WAVES, type Game } from './game'
 import { icon } from './icons'
 import { FIND_DUST, FIND_ORDER, FINDS, type SalvageKind } from './salvage'
 
@@ -31,10 +31,14 @@ export function supplyDock(g: Game) {
 }
 
 export function watchRecap(g: Game) {
-  if (g.mode !== 'standard') return ''
   const s = g.salvage
   const haul = s ? '<span class="haul-outcome">'+(s.stage === 'landed' ? FINDS[s.kind].find+'入艙 · ＋1 券' : '錯過'+FINDS[s.kind].find)+'</span>' : ''
-  return `<div class="watch-recap">${icon(g.hullLoss ? 'wave' : 'shield',16)}<b>${g.hullLoss ? '塔損 '+g.hullLoss : '連續無損 '+g.cleanStreak+' 波'}</b><span>擊破 ${g.waveKills} · 攔彈 ${g.waveBlocks}</span>${haul}</div>`
+  const tide = g.earnsCleanTide && g.cleanStreak > 0
+    ? g.cleanStreak % CLEAN_WAVES === 0
+      ? g.waveCleanTide > 0 ? '無損蓄潮 ＋'+Math.round(g.waveCleanTide * 10) / 10+'%' : '無損達成 · 潮汐已滿'
+      : '再守 '+(CLEAN_WAVES - g.cleanStreak % CLEAN_WAVES)+' 波無損可蓄 '+CLEAN_TIDE+'% 潮汐'
+    : ''
+  return `<div class="watch-recap">${icon(g.hullLoss ? 'wave' : 'shield',16)}<b>${g.hullLoss ? '塔損 '+g.hullLoss : '連續無損 '+g.cleanStreak+' 波'}</b><span>擊破 ${g.waveKills} · 攔彈 ${g.waveBlocks}</span>${tide ? '<span class="clean-outcome">'+tide+'</span>' : ''}${haul}</div>`
 }
 
 export function salvageCollection(finds: Record<SalvageKind, number>, best: number) {
@@ -44,10 +48,7 @@ export function salvageCollection(finds: Record<SalvageKind, number>, best: numb
 
 export function signalLine(g: Game) {
   const s = g.salvage
-  if (!s) return [
-    g.hullLoss ? '本波塔損 '+g.hullLoss : '本波無損',
-    g.budget ? '來潮 '+g.spawned+'／'+g.total : '最後一批已抵達',
-  ]
+  if (!s) return [g.hullLoss ? '本波塔損 '+g.hullLoss : '本波無損', g.budget ? '來潮 '+g.spawned+'／'+g.total : '增援已停止']
   if (s.stage !== 'working') return [FINDS[s.kind].find, s.stage === 'landed' ? '已入艙 · 換補券 ＋1' : '已漂離 · 繼續守塔']
   const progress = s.kind === 'ray' ? Math.floor(s.progress * 10) / 10+'／2 秒' : s.progress+'／2'
   const action = s.kind === 'net' ? '切繩' : s.kind === 'ray' ? '伴游' : s.close ? '已接住' : '接信'

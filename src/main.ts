@@ -28,7 +28,7 @@ import { Soundscape } from './audio'
 import type { TrackId } from './score'
 import { bindSettings, controlTips, settingsMarkup, syncSettings, updateAudition } from './settings'
 import type { Cue } from './cues'
-import { Game, type Voyage } from './game'
+import { CLEAN_TIDE, CLEAN_WAVES, Game, type Voyage } from './game'
 import { icon, logo } from './icons'
 import { Renderer } from './render'
 import { Sprites } from './sprites'
@@ -53,6 +53,7 @@ let bookTab: BookTab = 'missions', bookPeriod: Period = 'day', medalGroup = '全
 let archiveTab: ArchiveTab = 'tides'
 let starChart: ReturnType<typeof bindConstellation> | undefined
 let game: Game | undefined, paint: Renderer | undefined
+let draftScroll = { sheet: 0, cards: 0 }
 let mode: Voyage = 'standard',
   page = '',
   paused = false,
@@ -294,6 +295,7 @@ function guide() {
   ]
   if (!game || game.mode === 'standard') rows.push(['archive', '無盡打撈', '每五波的第二、四波有打撈訊號。在上一波補給點「接單」，再選卡出發。接住信筒、切開繩網或伴游採光，每件藏品給一張換補券和八星塵。換補時可挑光束、星域或守備。'])
   if (!game || game.passage) rows.push(['flag', '替燈船引航', '戰役第一、三波有船求援。把主光核依序停在①和②的燈圈，每救回一艘可取得一枚燈芯。波間可用燈芯精鍛派任武器，再從三張卡選一張。'])
+  if (!game || game.earnsCleanTide) rows.push(['shield', '連守蓄潮', '戰役與無盡中，每連續 '+CLEAN_WAVES+' 波無損清場，補給時最多額外蓄 '+CLEAN_TIDE+'% 潮汐。護盾擋下的傷害仍算無損。'])
   modal(
     'guide',
     '漂流燈塔',
@@ -386,9 +388,18 @@ function upgrades(reforged = false) {
       <span class="card-back" aria-hidden="true">${logo}</span>
       <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
       <small><b>${RARITIES[c.rarity]}</b> · ${i === 0 && g.signatureCard?.id === c.id ? '專武補給' : FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em>${c.desc}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}${trackedPart === c.id ? '<span class="recipe-hint tracked-part">指定進化零件</span>' : ''}
-    </span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>${forgeDock(g)}${supplyDock(g)}</div>`,
+    </span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>${forgeDock(g)}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div></div>`,
     false,
   )
+}
+function confirmDraftReturn() {
+  if (page !== 'upgrade' || game?.phase !== 'upgrade') return
+  draftScroll = { sheet: dialog.scrollTop, cards: $('.upgrade-list').scrollTop }
+  modal('draft-return', '第 '+pad(game.wave)+' 波已清場', '結算這次航行？',
+    `<p class="lead">返航會結算已獲得的星塵與航行進度。</p><div class="stack">
+      <button class="primary" data-action="back">繼續選卡</button>
+      <button class="secondary" data-action="retire">確認結算並返航</button>
+    </div>`, false)
 }
 async function finish(retired = false) {
   if (!game || evaluated) return
@@ -523,6 +534,13 @@ async function previewCard() {
   }
 }
 function back() {
+  if (page === 'draft-return' && game?.phase === 'upgrade') {
+    upgrades(true)
+    dialog.scrollTop = draftScroll.sheet
+    $('.upgrade-list').scrollTop = draftScroll.cards
+    $('[data-action="draft-retire"]').focus({ preventScroll: true })
+    return
+  }
   if (page === 'training') { lesson?.exit(); return }
   if (page==='replay' && clipFromBoard) { boards(); return }
   if (page==='boards' && !boardFromReport) { specialPanel(); return }
@@ -943,6 +961,9 @@ document.addEventListener('click', async (e) => {
       break
     case 'retire':
       await finish(true)
+      break
+    case 'draft-retire':
+      confirmDraftReturn()
       break
     case 'burst':
       game?.burst()
