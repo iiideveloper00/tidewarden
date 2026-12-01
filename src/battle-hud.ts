@@ -140,14 +140,16 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   if (g.canCounterCurrent) {
     const relay = $<HTMLButtonElement>('#relay')
     const light = g.relay
-    const tip = light ? light.capacity + ' 發 · ' + Math.ceil(light.remaining) + ' 秒'
+    const shift = g.canShiftRelay
+    const seconds = light ? Math.ceil(light.remaining) : 0
+    const shifted = shift ? Math.ceil(g.shiftedRelayTime) : seconds
+    const tip = light ? light.capacity + ' 發 · ' + seconds + (shifted > seconds ? '→' + shifted : '') + ' 秒'
       : g.relayRefund > 0 ? '回潮 ＋' + Math.round(g.relayRefund * 10) / 10 + '%'
         : g.relayPlaced ? '本波攔 ' + g.relayCatches + ' 發' : RELAY_COST + '% · 返' + RELAY_REFUND + '%'
-    const shift = g.canShiftRelay
     const disabled = rejoining || !(light ? shift : g.canPlaceRelay)
     const title = relay.querySelector('strong')!
     const action = !light ? g.relayCatches >= RELAY_CAPACITY ? '滿燈' : '留燈擋彈'
-      : g.relayShifted ? '留燈已移' : shift ? '移燈至此' : '出圈可移'
+      : g.relayShifted ? '留燈已移' : shift ? '移燈續亮' : '出圈可移'
     if (title.textContent !== action) title.textContent = action
     if (relay.disabled !== disabled) relay.disabled = disabled
     relay.classList.toggle('deployed', !!light)
@@ -159,7 +161,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   const shieldLevel = g.lv('shield')
   const shieldClock = g.shield < shieldLevel ? Math.max(1, Math.ceil(g.shieldTime)) : 0
   const precision = g.time < g.precisionUntil
-  const riposte = Math.ceil(g.riposteTime)
+  const riposte = Math.ceil(g.firstRiposteTime)
   const riposteCount = g.riposteCount
   const key = [
     burstTip, burstReady, bossFinish, repairTip, wardClock, rejoining, precision, riposte, riposteCount, g.tideReserve,
@@ -257,7 +259,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     count.parentElement!.classList.toggle('precision', precision || riposte > 0)
     const interceptClock = $('#intercept-clock')
     interceptClock.textContent = g.bossBreach ? '追擊破綻 · ' + Math.ceil(g.bossBreach) + ' 秒'
-      : riposte ? '折潮箭 ×'+riposteCount+' · '+riposte+' 秒' : precision ? '精準攔截' : counter ? '沿彈道反擊'
+      : riposte ? '折潮箭 ×'+riposteCount+' · '+(riposteCount === 2 ? '先 ' : '')+riposte+' 秒' : precision ? '精準攔截' : counter ? '沿彈道反擊'
         : g.interceptCount ? Math.ceil(g.interceptTime) + ' 秒內續攔' : '循金箭頭攔彈'
     const reserve = $('#tide-reserve')
     reserve.hidden = g.tideReserve === 0

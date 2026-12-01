@@ -12,7 +12,7 @@ try {
   const { CARDS, daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
   const { Kind, SPECIES, ROTATION, bossAt, frontAt } = await server.ssrLoadModule('/src/encounters.ts')
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
-  const { interceptTime, INTERCEPT_RADIUS, REPAIR_WARD_DURATION } = await server.ssrLoadModule('/src/interception.ts')
+  const { flankIntercept, interceptTime, INTERCEPT_RADIUS, REPAIR_WARD_DURATION } = await server.ssrLoadModule('/src/interception.ts')
   const { draftPreview } = await server.ssrLoadModule('/src/draft-preview.ts')
   const { readWatchScore, recordWatch, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
   const { splitRecap } = await server.ssrLoadModule('/src/watch-report.ts')
@@ -129,7 +129,7 @@ try {
     }
   })
 
-  check('留燈只能移一次，移動保留容量、剩餘時間與蓄潮', () => {
+  check('留燈只能移一次，移動續亮但保留攔彈容量與蓄潮', () => {
     const g = run()
     const core = g.cores[0]
     core.x = CX + 115
@@ -144,7 +144,7 @@ try {
     core.x = CX - 90
     assert.ok(g.canShiftRelay)
     assert.ok(g.useRelay())
-    assert.deepEqual(g.relay, { x: core.x, y: core.y, capacity: 2, remaining: 2.4 })
+    assert.deepEqual(g.relay, { x: core.x, y: core.y, capacity: 2, remaining: 3.9 })
     assert.equal(g.tide, 35)
     g.time += 0.25
     assert.deepEqual(recorder.finish(g).frames.map(frame => frame.relay.x), [CX + 115, CX - 90])
@@ -155,6 +155,9 @@ try {
     g.choose(g.offers[0].id)
     assert.equal(g.relayShifted, false)
     assert.ok(g.useRelay())
+    core.x -= 95
+    assert.ok(g.useRelay())
+    assert.equal(g.relay.remaining, RELAY_DURATION)
   })
 
   check('增援預警指向第一隻敵人，重複讀取不改變種子或刷怪結果', () => {
@@ -534,7 +537,7 @@ try {
     assert.equal(g.repairTide(), false)
     g.hp -= 24
     assert.equal(g.repairTide(), true)
-    assert.equal(g.tide, 3)
+    assert.equal(g.tide, 4.5)
     assert.equal(g.tideReserve, 0)
     assert.equal(g.result().precisionBlocks, 11)
     const daily = new Game({ talents: {}, effects: false, haptics: false }, sound, 'daily', 17)
@@ -614,8 +617,10 @@ try {
     g.intercept(incoming)
     g.time += 1
     g.intercept(incoming)
+    assert.equal(g.firstRiposteTime, RIPOSTE_WINDOW - 1)
     g.time += RIPOSTE_WINDOW - 1
     assert.equal(g.riposteCount, 1)
+    assert.equal(g.firstRiposteTime, 1)
     g.salvo()
     assert.equal(arrows().length, 3)
     g.salvo()
@@ -809,6 +814,32 @@ try {
     assert.equal(interceptTime({ ...p, vx: 0 }), Infinity)
     assert.equal(interceptTime({ ...p, life: 0.5 }), Infinity)
     assert.equal(interceptTime({ ...p, vx: -30 }), Infinity)
+    const primary = { ...p, y: CY, alive: true, enemy: true }
+    const sameSide = { ...primary, x: primary.x + 4 }
+    const west = { ...primary, x: CX - 232, vx: 100 }
+    const north = { ...primary, x: CX, y: CY - 246, vx: 0, vy: 100 }
+    const x = CX + INTERCEPT_RADIUS
+    const first = interceptTime(primary)
+    assert.deepEqual(flankIntercept([north, sameSide, primary, west], x, CY, first), { x: CX - INTERCEPT_RADIUS, y: CY })
+    assert.deepEqual(flankIntercept([primary, { ...west, alive: false }, north], x, CY, first), { x: CX, y: CY - INTERCEPT_RADIUS })
+    assert.equal(flankIntercept([sameSide, { ...west, enemy: false }], x, CY, first), undefined)
+  })
+
+  check('滿潮後普通攔截與三連攔續存餘潮，固定挑戰不受影響', () => {
+    for (const mode of ['standard', 'daily']) {
+      const g = new Game({ talents: {} }, sound, mode, 17)
+      const round = { x: CX + 90, y: CY, vx: -100, vy: 0 }
+      g.tide = 99
+      g.intercept(round)
+      assert.equal(g.tide, 100)
+      assert.equal(g.tideReserve, mode === 'standard' ? .5 : 0)
+      g.intercept(round)
+      g.intercept(round)
+      assert.equal(g.tideReserve, mode === 'standard' ? 15.5 : 0)
+      g.intercept(round)
+      g.intercept(round)
+      assert.equal(g.tideReserve, mode === 'standard' ? 18 : 0)
+    }
   })
 
   check('光核每三攔補潮，逾時或換波歸零，回護只修塔並清近處敵彈', () => {

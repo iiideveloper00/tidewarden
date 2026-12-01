@@ -31,6 +31,10 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         },
         shoot() { game.fire(CX + 210, CY, Math.PI, 122, 4, true) },
         shootWest() { game.fire(CX - 154, CY, 0, 180, 4, true) },
+        flank() { game.fire(CX - 228, CY, 0, 100, 4, true) },
+        clearFlank() { for (const p of game.bullets.items) if (p.enemy && p.vx === 100) p.alive = false },
+        relayTime() { return game.relay.remaining },
+        waitToShift() { game.relay.remaining = 1.9 },
         forecast() { game.spawnTime = 0.8 },
         firePrimary() { game.fireTime = 0 },
         riposteHits() { return game.riposteHits },
@@ -139,9 +143,23 @@ def play(browser, url, relative, screens):
     assert (boxes[0]['x'] > boxes[2]['x']) == relative
     move = make_helm(page, relative)
     move(124, 0)
-    page.evaluate('interceptionFixture.shoot()')
+    page.evaluate("""() => {
+        const prototype = CanvasRenderingContext2D.prototype
+        const lineTo = prototype.lineTo
+        prototype.lineTo = function(x, y) {
+            if (x === -1 && y === -2) {
+                window.sawFlankChevron = true
+                prototype.lineTo = lineTo
+            }
+            return lineTo.call(this, x, y)
+        }
+        interceptionFixture.flank()
+        interceptionFixture.shoot()
+    }""")
+    page.wait_for_function('window.sawFlankChevron === true')
     if screens and relative:
         page.screenshot(path=str(screens / 'intercept-bearing.png'))
+    page.evaluate('interceptionFixture.clearFlank()')
     expect(count).to_have_text('1／3')
     expect(clock).to_contain_text('折潮箭')
     meter = page.locator('.intercept-meter')
@@ -159,7 +177,7 @@ def play(browser, url, relative, screens):
         page.evaluate('interceptionFixture.shoot()')
         expect(count).to_have_text(progress)
         if progress == '2／3':
-            expect(clock).to_contain_text('折潮箭 ×2')
+            expect(clock).to_contain_text('折潮箭 ×2 · 先')
     page.evaluate('interceptionFixture.shoot()')
     expect(count).to_have_text('1／3')
     reserve = page.locator('#tide-reserve')
@@ -191,8 +209,8 @@ def play(browser, url, relative, screens):
     assert page.locator('.thumb-bar').evaluate('e=>e.scrollWidth <= e.clientWidth')
     if screens and relative:
         page.screenshot(path=str(screens / 'tide-choice.png'))
-    page.evaluate('interceptionFixture.farRound()')
     repair.tap()
+    page.evaluate('interceptionFixture.farRound()')
     expect(hp).to_have_text('74 / 100')
     expect(reserve).to_be_hidden()
     expect(page.locator('#hud-tide')).to_have_text(f'{int(stored)}%')
@@ -371,12 +389,16 @@ def play_relay(browser, url, relative, screens):
     expect(page.locator('#relay-tip')).to_contain_text('2 發')
     expect(page.locator('#intercept-count')).to_have_text('0／3')
     expect(page.locator('#hud-tide')).to_have_text('35%')
-    expect(relay).to_contain_text('移燈至此')
+    expect(relay).to_contain_text('移燈續亮')
     assert relay.bounding_box()['height'] >= 44
+    page.evaluate('interceptionFixture.waitToShift()')
+    expect(page.locator('#relay-tip')).to_contain_text('2→4 秒')
+    assert relay.evaluate('e=>e.scrollWidth <= e.clientWidth+1')
     relay.tap()
     expect(relay).to_contain_text('留燈已移')
     expect(page.locator('#relay-tip')).to_contain_text('2 發')
     expect(relay).to_be_disabled()
+    assert page.evaluate('interceptionFixture.relayTime()') > 2
     move(110, 0)
     page.wait_for_function('interceptionFixture.coreX() > 70')
     page.evaluate('interceptionFixture.shootWest()')

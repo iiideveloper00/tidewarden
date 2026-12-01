@@ -28,6 +28,7 @@ export function drawRepairWard(c: CanvasRenderingContext2D, remaining: number) {
 }
 
 type Round = { x: number; y: number; vx: number; vy: number }
+type LiveRound = Round & { life: number; alive: boolean; enemy: boolean }
 
 export function onHullCourse(p: Round) {
   const x = p.x - CX, y = p.y - CY
@@ -50,6 +51,22 @@ export function interceptTime(p: Round & { life: number }) {
   if (approach <= 0 || cross * cross >= 19 ** 2 * speed) return Infinity
   const t = (approach - Math.sqrt(INTERCEPT_RADIUS ** 2 * speed - cross * cross)) / speed
   return t <= Math.min(1.4, p.life) ? t : Infinity
+}
+
+// Only mark a second lane when the player would need to move at least 60° to reach it.
+export function flankIntercept(rounds: readonly LiveRound[], x: number, y: number, firstTime: number) {
+  let next: LiveRound | undefined, time = Infinity
+  for (const round of rounds) {
+    if (!round.alive || !round.enemy) continue
+    const t = interceptTime(round)
+    if (t < firstTime || t >= time) continue
+    const dx = round.x + round.vx * t - CX, dy = round.y + round.vy * t - CY
+    if (dx * (x - CX) + dy * (y - CY) <= INTERCEPT_RADIUS ** 2 * .5) {
+      next = round
+      time = t
+    }
+  }
+  return next && { x: next.x + next.vx * time, y: next.y + next.vy * time }
 }
 export const COUNTER_REACH = 176
 export const COUNTER_HALF_ANGLE = Math.PI / 6

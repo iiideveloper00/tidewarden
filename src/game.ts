@@ -17,7 +17,7 @@ import { BREACH_MULTIPLIER, BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, CO
 import { PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, TIDE_RESERVE_MAX, isPrecisionIntercept } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
-import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, RELAY_REFUND, type RelayLight } from './relay'
+import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, RELAY_REFUND, RELAY_SHIFT_EXTENSION, type RelayLight } from './relay'
 export { WATCH_LOG_LIMIT } from './watch-record'
 export type { Voyage } from './voyages'
 
@@ -249,6 +249,9 @@ export class Game {
     return this.phase === 'battle' && !!this.relay && !this.relayShifted &&
       d2(this.relay, this.cores[0]) >= RELAY_RADIUS ** 2 && !this.finishingPassage
   }
+  get shiftedRelayTime() {
+    return this.relay ? Math.min(RELAY_DURATION, this.relay.remaining + RELAY_SHIFT_EXTENSION) : 0
+  }
   useRelay() {
     const light = this.relay
     if (!light) return this.placeRelay()
@@ -257,6 +260,7 @@ export class Game {
     const { x, y } = this.cores[0]
     light.x = x
     light.y = y
+    light.remaining = this.shiftedRelayTime
     this.relayShifted = true
     this.audio.play('relayShift', x)
     this.ripple(x, y, RELAY_RADIUS, RELAY_COLOR)
@@ -392,6 +396,9 @@ export class Game {
   get riposteTime() { return Math.max(0, (this.riposteExpiries.at(-1) ?? 0) - this.time) }
   get riposteCount() {
     return Number(this.riposteTime > 0) + Number(this.riposteExpiries.length === 2 && this.riposteExpiries[0] > this.time)
+  }
+  get firstRiposteTime() {
+    return this.riposteCount === 2 ? this.riposteExpiries[0] - this.time : this.riposteTime
   }
   private pruneRipostes() {
     while (this.riposteExpiries.length && this.riposteExpiries[0] <= this.time) this.riposteExpiries.shift()
@@ -1247,6 +1254,11 @@ export class Game {
     this.tideReserve += banked
     return banked
   }
+  private earnDefenseTide(amount: number) {
+    const charge = Math.min(amount, 100 - this.tide)
+    this.tide += charge
+    return charge + this.bankTide(amount - charge)
+  }
   get tideRepairAmount() { return Math.min(REPAIR_AMOUNT, this.maxHp - this.hp) }
   burst() {
     if (this.sea) {
@@ -1309,7 +1321,7 @@ export class Game {
     this.audio.play('block', p.x)
     this.emit(p.x, p.y, 6, GOLD)
     const base = this.keeper?.trait === 'conductor' ? 6.5 : 1.5
-    this.tide = Math.min(100, this.tide + base)
+    this.earnDefenseTide(base)
     const precision = this.canCounterCurrent && isPrecisionIntercept(p)
     if (precision && this.comboTime > 0)
       this.comboTime = Math.min(this.comboWindow, this.comboTime + PRECISION_COMBO_TIME)
@@ -1318,13 +1330,19 @@ export class Game {
     if (this.interceptCount === INTERCEPT_TARGET) {
       this.interceptCount = this.interceptTime = 0
       this.interceptChains++
-      this.tide = Math.min(100, this.tide + INTERCEPT_BONUS)
+      const reserve = this.tideReserve
+      this.earnDefenseTide(INTERCEPT_BONUS)
       this.audio.play(this.canCounterCurrent ? 'counter' : 'interceptChain', p.x)
       this.haptics.play('block', this.save.haptics)
       this.ripple(p.x, p.y, 36, GOLD, 0.42)
       if (this.canCounterCurrent) this.releaseCounterCurrent(p)
-      if (!precision) this.notify(clamp(p.x, 60, W - 60), p.y - 18,
-        this.tide === 100 ? '三連攔 · 滿潮' : this.canCounterCurrent ? '反潮 ＋' + INTERCEPT_BONUS + '%' : '三連攔 ＋' + INTERCEPT_BONUS + '%', GOLD)
+      if (!precision) {
+        const banked = Math.round((this.tideReserve - reserve) * 10) / 10
+        const feedback = banked > 0 ? '餘潮 ＋' + banked + '%'
+          : this.tide === 100 ? '三連攔 · 滿潮'
+            : (this.canCounterCurrent ? '反潮' : '三連攔') + ' ＋' + INTERCEPT_BONUS + '%'
+        this.notify(clamp(p.x, 60, W - 60), p.y - 18, feedback, GOLD)
+      }
     }
     if (precision) {
       const before = this.overdriveUntil
@@ -1333,9 +1351,7 @@ export class Game {
       this.pruneRipostes()
       if (this.riposteExpiries.length === RIPOSTE_CAPACITY) this.riposteExpiries.shift()
       this.riposteExpiries.push(this.time + RIPOSTE_WINDOW)
-      const charge = Math.min(PRECISION_BONUS, 100 - this.tide)
-      this.tide += charge
-      this.bankTide(PRECISION_BONUS - charge)
+      this.earnDefenseTide(PRECISION_BONUS)
       this.precisionBlocks++
       this.precisionUntil = this.time + PRECISION_FLASH
       this.audio.play('precision', p.x)
@@ -1479,9 +1495,7 @@ export class Game {
         this.ripple(p.x, p.y, 18, RELAY_COLOR, 0.28)
         if (--relay.capacity === 0) {
           this.relay = undefined
-          const charge = Math.min(RELAY_REFUND, 100 - this.tide)
-          this.tide += charge
-          this.relayRefund = charge + this.bankTide(RELAY_REFUND - charge)
+          this.relayRefund = this.earnDefenseTide(RELAY_REFUND)
           this.audio.play('relayFull', p.x)
           this.ripple(relay.x, relay.y, RELAY_RADIUS + 12, RELAY_COLOR, 0.5)
           this.notify(clamp(relay.x, 65, W - 65), relay.y - 24,

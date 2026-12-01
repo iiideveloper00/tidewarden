@@ -2,6 +2,7 @@ import type { Point } from './space'
 
 export const RELAY_COST = 30
 export const RELAY_DURATION = 5
+export const RELAY_SHIFT_EXTENSION = 1.5
 export const RELAY_RADIUS = 40
 export const RELAY_CAPACITY = 3
 export const RELAY_REFUND = 12

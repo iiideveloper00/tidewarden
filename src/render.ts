@@ -13,7 +13,7 @@ import { Bloom } from './bloom'
 import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
-import { BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, drawRepairWard, interceptTime } from './interception'
+import { BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, drawRepairWard, flankIntercept, interceptTime } from './interception'
 
 const BREACH_GOLD = '#ffdc8a'
 
@@ -668,6 +668,26 @@ export class Renderer {
     if (crossing) {
       const x = crossing.x + crossing.vx * crossingTime
       const y = crossing.y + crossing.vy * crossingTime
+      const flank = g.canCounterCurrent ? flankIntercept(g.bullets.items, x, y, crossingTime) : undefined
+      if (flank) {
+        c.save()
+        c.globalCompositeOperation = 'source-over'
+        c.translate(flank.x, flank.y)
+        c.rotate(Math.atan2(flank.y - CY, flank.x - CX))
+        c.beginPath()
+        // Split chevron keeps the secondary warning identifiable without color.
+        c.moveTo(5, -7)
+        c.lineTo(-1, -2)
+        c.moveTo(-1, 2)
+        c.lineTo(5, 7)
+        c.strokeStyle = '#0b1722'
+        c.lineWidth = 5
+        c.stroke()
+        c.strokeStyle = '#ffdca3'
+        c.lineWidth = 2
+        c.stroke()
+        c.restore()
+      }
       const blockRadius = 13 + g.lv('blade') * 2
       const linedUp = g.canCounterCurrent && g.cores.some(core =>
         (core.x - x) ** 2 + (core.y - y) ** 2 < blockRadius ** 2)
@@ -794,17 +814,21 @@ export class Renderer {
       this.circle(q.x, q.y, 12 + Math.sin(g.time * 4) * 1.5, col + '46')
       c.drawImage(this.aura[g.skin], q.x - 22, q.y - 22, 44, 44)
       this.sprites.draw(c, 'core' + g.skin, q.x, q.y, 24, g.time * 0.6, -1, fringe)
-      if (!this.practice && q === g.cores[0] && g.riposteCount > 0) {
-        c.strokeStyle = RIPOSTE_COLOR
+      const arrows = !this.practice && q === g.cores[0] ? g.riposteCount : 0
+      if (arrows) {
         c.lineWidth = 1.6
-        c.beginPath()
-        for (let i = 0; i < g.riposteCount; i++) {
+        for (let i = 0; i < arrows; i++) {
           const y = q.y - 16 - i * 6
+          const remaining = i === 0 ? g.firstRiposteTime : g.riposteTime
+          c.strokeStyle = RIPOSTE_COLOR
+          c.setLineDash(remaining <= 1 ? [2, 2] : [])
+          c.beginPath()
           c.moveTo(q.x - 6, y)
           c.lineTo(q.x, y - 5)
           c.lineTo(q.x + 6, y)
+          c.stroke()
         }
-        c.stroke()
+        c.setLineDash([])
       }
       if (rush && q === g.cores[0]) {
         c.strokeStyle = '#f6d48b'
