@@ -65,6 +65,7 @@ let selectedCore = save.skin,
   accumulator = 0,
   hudTick = 0,
   lastHud = ''
+let rejoinTime = 0
 let activeDay = dateKey()
 let route: Passage = { sector: nextSector(save.campaign), depth: 0 }
 let mapScroll = 0, crewFromMap = false, previewKeeper = save.campaign.keeper
@@ -293,7 +294,8 @@ function guide() {
       controlTips[save.control] + '可在設定切換操作方式與慣用手。',
     ],
     ['aim', '沿金箭頭攔彈', '金箭頭標出來彈的攔截點。攔下一發後有 4 秒續攔，每湊滿 3 發額外蓄 12% 潮汐。星域與無盡的第三攔還會朝來彈方向打出扇形反潮。'],
-    ['bolt', '滿潮如何出手', '按「星潮爆發」即可清場、削減首領耐久，也可在設定開啟戰場雙點。塔身受損時可按「回護」，消耗滿潮修復最多 22 點耐久，掃掉塔身附近的敵彈。'],
+    ['bolt', '滿潮如何出手', '爆發按鈕會顯示可擊破的明敵數或首領耐久削減量。回護可修復最多 22 點耐久，並顯示塔身附近可清掉的敵彈。兩招共用滿潮。'],
+    ['pause', '回場先接舵', '暫停後回到戰場時，可先拖曳瞄準。提示消失後，光核移動，戰鬥及技能接著恢復。'],
     [
       'layers',
       '每波選擇升級',
@@ -303,6 +305,7 @@ function guide() {
     ],
   ]
   if (!game || game.mode === 'standard') rows.push(['archive', '無盡打撈', '每五波的第二、四波有打撈訊號。在上一波補給點「接單」，再選卡出發。接住信筒、切開繩網或伴游採光，每件藏品給一張換補券和八星塵。換補時可挑光束、星域或守備。'])
+  if (!game || game.mode === 'standard') rows.push(['wave', '急潮與裂潮', '看見接戰選項時可擇一接戰。急潮加快增援，裂潮從兩側輪攻，循戰場邊緣的紫色雙箭頭可先卡位。再次點選已接的挑戰可取消。'])
   if (!game || game.passage) rows.push(['flag', '替燈船引航', '戰役第一、三波有船求援。把主光核依序停在①和②的燈圈，每救回一艘可取得一枚燈芯。波間可用燈芯精鍛派任武器，再從三張卡選一張。'])
   if (!game || game.earnsCleanTide) rows.push(['shield', '連守蓄潮', '戰役與無盡中，每連續 '+CLEAN_WAVES+' 波無損清場，補給時最多額外蓄 '+CLEAN_TIDE+'% 潮汐。護盾擋下的傷害仍算無損。'])
   modal(
@@ -357,6 +360,8 @@ function pause() {
   paused = true
   cancelAnimationFrame(frameId)
   resetTouch()
+  rejoinTime = 0
+  showRejoin(false)
   game.haptics.cancel()
   sound.setScene('pause')
   modal(
@@ -520,7 +525,7 @@ async function finish(retired = false) {
     <div class="reward">${icon('gem', 32)}<div><small>本局航行星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
     ${r.dailyKey ? orderCards(r.dailyKey, save.records.dailyOrders[r.dailyKey] ?? 0, orderStats(voyage), freshOrders) : ''}
     ${voyage.passage ? '<div class="pilot-report"><p>本航次護送 <b>'+voyage.escorted+'／2</b> 艘燈船'+(voyage.signature && voyage.lv(voyage.signature.id) ? ' · 已裝配'+voyage.signature.name : '')+'</p>'+(voyage.wicks ? '<p>帶回 '+voyage.wicks+' 枚燈芯 · 已計入航行星塵 ＋'+voyage.wickDust+'</p>' : '')+routeFlags(save.campaign.flags[voyage.passage.sector], freshFlags)+'</div>' : ''}
-    ${voyage.mode === 'standard' ? '<p class="haul-summary">本航次打撈 '+voyage.findsTotal+'／'+voyage.acceptedSignals+' 件 · 已計入 '+voyage.findsTotal*FIND_DUST+' 星塵<br>本局最長連續無損 '+voyage.bestClean+' 波'+(voyage.surgeClears ? '<br>急潮清場 '+voyage.surgeClears+' 波 · 已計入 '+voyage.surgeDust+' 星塵' : '')+'</p>'+salvageCollection(save.records.finds,save.records.bestWatch) : ''}
+    ${voyage.mode === 'standard' ? '<p class="haul-summary">本航次打撈 '+voyage.findsTotal+'／'+voyage.acceptedSignals+' 件 · 已計入 '+voyage.findsTotal*FIND_DUST+' 星塵<br>本局最長連續無損 '+voyage.bestClean+' 波</p>'+salvageCollection(save.records.finds,save.records.bestWatch) : ''}
     <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
     <div class="report-chips">${combatChips(r)}</div>${damageChart(r.weapons,'本局武器傷害')}
     ${voyageMedals.length ? '<details class="awards-report"><summary>'+icon('star',17)+' 本航次獲得 '+voyageMedals.length+' 枚勳章<span>＋'+voyageMedals.reduce((sum,m)=>sum+m.dust,0)+' 星塵</span></summary>'+voyageMedals.map(m=>'<p>'+icon(m.icon,16)+m.title+'<b>'+(m.skin ? CORES[m.skin].name+'光核 · ' : '')+'＋'+m.dust+'</b></p>').join('')+'</details>' : ''}
@@ -608,19 +613,23 @@ function back() {
     trigger?.focus({preventScroll:true})
   }
 }
-function resume() {
+function resume(rejoin = page === 'pause') {
   if (!game || evaluated || game.phase !== 'battle') return
   shut()
   paused = false
   prevTime = performance.now()
   accumulator = 0
-  game.scoreBattle()
+  rejoinTime = rejoin && !game.sea ? 1.15 : 0
+  showRejoin(rejoinTime > 0)
+  if (rejoinTime === 0) game.scoreBattle()
+  hud(true)
   cancelAnimationFrame(frameId)
   frameId = requestAnimationFrame(loop)
   $('#arena').focus({ preventScroll: true })
 }
 function leave() {
   cancelAnimationFrame(frameId)
+  rejoinTime = 0
   resetTouch()
   resetTouch = () => {}
   game?.haptics.cancel()
@@ -639,13 +648,24 @@ function leave() {
 function hud(force = false) {
   if (!game) return
   void catalog(game)
-  lastHud = updateHud(game, lastHud, force, save.records.dailyOrders[game.dailyKey] ?? 0)
+  lastHud = updateHud(game, lastHud, force, save.records.dailyOrders[game.dailyKey] ?? 0, rejoinTime > 0)
 }
 function loop(t: number) {
   if (!game || !paint || evaluated) return
   const interval = t - prevTime
   const elapsed = Math.min(0.1, Math.max(0, interval / 1000))
   prevTime = t
+  if (!paused && rejoinTime > 0) {
+    rejoinTime = Math.max(0, rejoinTime - elapsed)
+    if (rejoinTime === 0) {
+      showRejoin(false)
+      game.scoreBattle()
+      hud(true)
+    }
+    paint.draw(rejoinTime > 0)
+    frameId = requestAnimationFrame(loop)
+    return
+  }
   if (!paused) {
     const started = performance.now()
     sound.beginFrame(game.quality.tier)
@@ -676,13 +696,18 @@ function loop(t: number) {
   if (!paused) frameId = requestAnimationFrame(loop)
 }
 let resetTouch = () => {}
+function showRejoin(active: boolean) {
+  const signal = $('#rejoin-signal')
+  signal.hidden = !active
+  signal.textContent = active ? '接回光核 · 可先拖曳瞄準' : ''
+}
 function wireArena() {
   const canvas = $<HTMLCanvasElement>('#arena')
   bindBattleButtons($('.thumb-bar'))
   resetTouch = bindSteering(canvas, game!, paint!, () => !paused, () => {
     game?.burst()
     hud(true)
-  })
+  }, undefined, () => rejoinTime === 0)
 }
 function practice(next?: Voyage) {
   if (lesson) return
@@ -711,6 +736,7 @@ function launch(m: Voyage) {
   shut()
   mode = m
   paused = false
+  rejoinTime = 0
   evaluated = false
   lastHud = ''
   voyageMedals = []
@@ -1009,11 +1035,10 @@ document.addEventListener('click', async (e) => {
       confirmDraftReturn()
       break
     case 'burst':
-      game?.burst()
-      hud(true)
+      if (!paused && rejoinTime === 0 && game?.burst()) hud(true)
       break
     case 'repair-tide':
-      if (!paused && game?.repairTide()) hud(true)
+      if (!paused && rejoinTime === 0 && game?.repairTide()) hud(true)
       break
     case 'signal':
       if (page === 'upgrade' && game?.signalOffer) {
@@ -1024,9 +1049,16 @@ document.addEventListener('click', async (e) => {
       }
       break
     case 'surge':
-      if (page === 'upgrade' && game?.toggleSurge()) {
-        btn.setAttribute('aria-pressed', String(game.surgeQueued))
-        btn.querySelector('b')!.textContent = game.surgeQueued ? '已接戰 ✓' : '接戰'
+      if (page === 'upgrade' && (id === 'rapid' || id === 'crossfire') && game?.toggleSurge(id)) {
+        for (const order of body.querySelectorAll<HTMLButtonElement>('[data-action="surge"]')) {
+          const selected = game.isSurgeQueued(order.dataset.id === 'crossfire' ? 'crossfire' : 'rapid')
+          order.setAttribute('aria-pressed', String(selected))
+          order.querySelector('b')!.textContent = selected ? '已接戰 ✓' : '接戰'
+        }
+        const briefing = body.querySelector<HTMLDetailsElement>('.draft-heading .tide-brief')!
+        const open = briefing.open
+        briefing.outerHTML = tideBriefing(game)
+        body.querySelector<HTMLDetailsElement>('.draft-heading .tide-brief')!.open = open
       }
       break
     case 'resupply':
@@ -1046,7 +1078,6 @@ document.addEventListener('click', async (e) => {
         shut()
         $('#loadout').innerHTML = loadoutMarkup(game)
         resume()
-        hud(true)
       }
       break
   }
@@ -1084,8 +1115,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Space' && !(e.target instanceof Element && e.target.closest('button'))) {
     e.preventDefault()
-    game.burst()
-    hud(true)
+    if (!paused && rejoinTime === 0 && game.burst()) hud(true)
   }
   steerKey(e, game)
 })

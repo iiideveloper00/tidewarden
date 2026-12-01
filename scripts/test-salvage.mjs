@@ -8,7 +8,9 @@ try {
   const { FIND_DUST, Salvage, offerFor } = await load('salvage')
   const { CARDS, EVOLUTIONS } = await load('data')
   const { CX, CY } = await load('space')
+  const { frontAt } = await load('encounters')
   const { readRecords } = await load('voyages')
+  const { readJournal } = await load('journal')
   const { VoyageRecorder } = await load('replay')
   const sound = { play() {}, setScene() {} }
   const save = { skin:0, talents:{}, campaign:{keeper:0}, effects:false, haptics:false }
@@ -67,6 +69,54 @@ try {
   assert.equal(rapid.waveSurgeDust, 0)
   assert.equal(rapid.result().surgeDust, 12)
   console.log('✓ 急潮接戰可取消，來潮間隔縮短，清場才入帳，實際塔損影響獎金')
+
+  for (const damage of [0, 10]) {
+    const g = make()
+    g.wave = 2
+    clear(g)
+    g.toggleSurge('rapid')
+    g.toggleSurge('crossfire')
+    assert.equal(g.isSurgeQueued('rapid'), false)
+    assert.equal(g.isSurgeQueued('crossfire'), true)
+    g.toggleSurge('crossfire')
+    assert.equal(g.surgeQueued, false)
+    g.toggleSurge('crossfire')
+    g.choose(g.offers[0].id)
+    assert.equal(g.crossfire, true)
+    assert.equal(g.total, normal.total)
+    for (let batch = 0; batch < 4; batch++) {
+      const angle = g.crossfireAngle
+      const before = g.spawned
+      g.spawnGroup()
+      const arrived = g.enemies.items.slice(before)
+      assert.ok(arrived.length > 0)
+      for (const e of arrived)
+        assert.ok((e.x - CX) * Math.cos(angle) + (e.y - CY) * Math.sin(angle) > 150)
+      assert.ok(Math.abs(Math.cos(g.crossfireAngle - angle) + 1) < 1e-9)
+    }
+    assert.equal(g.result().crossfireClears, undefined)
+    if (damage) g.hurt(damage)
+    clear(g)
+    const report = g.result()
+    assert.equal(report.crossfireClears, 1)
+    assert.equal(report.surgeDust, damage ? 14 : 22)
+    const last = readJournal({ last: { ...report, day:'2026-12-01', place:'無盡守夜' } }, new Set()).last
+    assert.equal(last.crossfireClears, 1)
+    delete last.crossfireClears
+    assert.equal(readJournal({ last }, new Set()).last.crossfireClears, undefined)
+    g.choose(g.offers[0].id)
+    assert.equal(g.crossfire, false)
+  }
+  const lateCrossfire = make()
+  lateCrossfire.wave = 17
+  clear(lateCrossfire)
+  assert.ok(lateCrossfire.toggleSurge('crossfire'))
+  lateCrossfire.choose(lateCrossfire.offers[0].id)
+  while (lateCrossfire.spawned < 6) lateCrossfire.spawnGroup()
+  const frontKinds = frontAt(18).kinds
+  assert.deepEqual(lateCrossfire.enemies.items.slice(0, 6).map(e => e.kind),
+    Array.from({length:6}, (_, i) => frontKinds[i % frontKinds.length]))
+  console.log('✓ 裂潮切換互斥、交替兩側來敵、保留後段陣容、有損與無損結算、舊航報存讀')
 
   // Run the real orbit interpolation at 60 Hz, with late first inputs and a missed capsule.
   const directions = new Set()

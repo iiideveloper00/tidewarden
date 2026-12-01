@@ -6,8 +6,13 @@
 .watch-strip[data-stage="lost"] { color:#c5cacf; }
 .watch-strip[data-stage="surge"] { background:#49362e; color:#ffdeb0; border-bottom-color:#a97a52; }
 .watch-strip[data-stage="surge"] strong { color:#ffedcf; }
+.watch-strip[data-stage="crossfire"] { background:#4a3153; color:#ffe2fa; border-bottom-color:#aa7ba6; }
+.watch-strip[data-stage="crossfire"] strong { color:#ffe2fa; }
+.surge-choices header { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 10px; margin-bottom:6px; color:#f4dfbf; font-weight:700; }
+.surge-choices header small { color:#c4d7d5; font-size:.8rem; font-weight:500; }
 .surge-order { --ink:#ffca8e; min-height:54px; }
-.surge-order > .ico { flex:none; color:var(--ink); }
+.surge-order[data-id="crossfire"] { --ink:#ffc2f3; background:linear-gradient(110deg,#412e49,#272c43); }
+.surge-order[data-id="crossfire"][aria-pressed="true"] { background:linear-gradient(110deg,#593857,#373354); }
 .endless-draft .draft-footer {
   position:sticky; bottom:env(safe-area-inset-bottom); z-index:1; background:#101e28;
 }

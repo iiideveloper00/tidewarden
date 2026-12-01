@@ -338,7 +338,7 @@ export class Renderer {
       this.circle(e.x, e.y, 10 + e.windup * 22, col, 2)
     } else this.sight(e.x, e.y, CX, CY, col)
   }
-  draw() {
+  draw(rejoining = false) {
     if (this.tier !== this.game.renderTier) this.resizeBuffer()
     const c = this.ctx,
       g = this.game,
@@ -690,9 +690,30 @@ export class Renderer {
     this.wake(col)
     if (g.pilot) drawPilotLights(c, g.pilot, g.time, g.save.quietLight, g.weather!.sector.color)
     if (g.salvage) drawSalvage(c, g.salvage)
+    if (g.crossfire && g.budget > 0) {
+      const a = g.crossfireAngle
+      const dx = Math.cos(a), dy = Math.sin(a)
+      const distance = Math.min((CX - 22) / Math.abs(dx), ((dy < 0 ? CY : H - CY) - 22) / Math.abs(dy))
+      c.save()
+      c.translate(CX + dx * distance, CY + dy * distance)
+      c.rotate(a)
+      c.fillStyle = '#1d152be8'
+      c.strokeStyle = '#ffc2f3'
+      c.lineWidth = 2
+      c.fillRect(-17, -14, 34, 28)
+      c.strokeRect(-17, -14, 34, 28)
+      for (const x of [-7, 3]) {
+        c.beginPath()
+        c.moveTo(x + 3, -6)
+        c.lineTo(x - 3, 0)
+        c.lineTo(x + 3, 6)
+        c.stroke()
+      }
+      c.restore()
+    }
     const last = !this.practice && g.lastStraggler
     if (last && g.canMarkStraggler(last)) this.markStraggler(last)
-    if (g.aiming) {
+    if (g.aiming || rejoining) {
       const x = CX + Math.cos(g.targetAngle) * g.targetRadius,
         y = CY + Math.sin(g.targetAngle) * g.targetRadius
       for (let i = 0; i < 4; i++) {
@@ -784,9 +805,9 @@ export class Renderer {
     if (!this.practice && g.banner > 0 && g.cinema === 0 && (g.wave % 5 !== 0 || g.boss?.alive)) {
       c.globalAlpha = Math.min(1, g.banner * 2)
       c.font = 'bold ' + 13 * typeScale + 'px system-ui'
-      c.fillStyle = g.boss ? CAPTAINS[g.boss.boss].color : g.surge ? '#ffd099' : '#92e8d9'
+      c.fillStyle = g.boss ? CAPTAINS[g.boss.boss].color : g.crossfire ? '#ffc2f3' : g.surge ? '#ffd099' : '#92e8d9'
       c.fillText(
-        g.boss ? CAPTAINS[g.boss.boss].entry : '第 ' + String(g.wave).padStart(2, '0') + ' 波' + (g.surge ? ' · 急潮' : ''),
+        g.boss ? CAPTAINS[g.boss.boss].entry : '第 ' + String(g.wave).padStart(2, '0') + ' 波' + (g.crossfire ? ' · 裂潮' : g.surge ? ' · 急潮' : ''),
         CX,
         CY - 86,
       )

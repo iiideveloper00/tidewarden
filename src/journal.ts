@@ -52,6 +52,7 @@ export interface Report extends Record<Counter, number> {
   cleanTide?: number
   surgeClears?: number
   surgeDust?: number
+  crossfireClears?: number
 }
 export type Period = 'day' | 'week'
 type Objective = 'kills' | 'waves' | 'picks' | 'blocks' | 'bursts' | 'bosses' | 'elites' | 'combo'
@@ -115,6 +116,7 @@ export function readJournal(value: Partial<Journal> | undefined, validEntries: S
       ...(last.repairs === undefined ? {} : { repairs: Math.floor(amount(last.repairs)) }),
       ...(last.cleanTide === undefined ? {} : { cleanTide: Math.floor(amount(last.cleanTide)) }),
       ...(last.surgeClears === undefined ? {} : { surgeClears: Math.floor(amount(last.surgeClears)), surgeDust: Math.floor(amount(last.surgeDust)) }),
+      ...(last.crossfireClears === undefined ? {} : { crossfireClears: Math.floor(amount(last.crossfireClears)) }),
       day: last.day,
       place: last.place.slice(0, 36),
     }

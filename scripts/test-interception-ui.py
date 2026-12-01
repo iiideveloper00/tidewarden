@@ -31,6 +31,10 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         },
         shoot() { game.fire(CX + 210, CY, Math.PI, 122, 4, true) },
         charge() { game.tide = 100 },
+        nearRound() { game.fire(CX - 72, CY, Math.PI, 0, 4, true) },
+        lowBoss() { game.boss.hp = 180 },
+        battleTime() { return game.time },
+        aim() { return game.targetAngle },
         reflected() { return game.weapons.counter?.damage },
         breach() { return game.bossBreach },
         breakShield() {
@@ -124,9 +128,20 @@ def play(browser, url, relative, screens):
     assert breach > 0
     page.wait_for_timeout(400)
     assert page.evaluate('interceptionFixture.breach()') == breach
+    frozen_time = page.evaluate('interceptionFixture.battleTime()')
+    frozen_aim = page.evaluate('interceptionFixture.aim()')
     page.locator('[data-action=resume]').tap()
+    expect(page.locator('#rejoin-signal')).to_be_visible()
+    expect(burst).to_be_disabled()
+    move(20, 100)
+    assert page.evaluate('interceptionFixture.aim()') != frozen_aim
+    assert page.evaluate('interceptionFixture.battleTime()') == frozen_time
     expect(repair).to_be_enabled()
     expect(burst).to_be_enabled()
+    page.evaluate('interceptionFixture.nearRound()')
+    expect(page.locator('#burst-tip')).to_have_text('首領耐久 −26%')
+    expect(page.locator('#repair-tip')).to_have_text('＋22 · 清彈 1')
+    assert page.locator('.thumb-bar').evaluate('e=>e.scrollWidth <= e.clientWidth')
     if screens and relative:
         page.screenshot(path=str(screens / 'tide-choice.png'))
     repair.tap()
@@ -135,6 +150,8 @@ def play(browser, url, relative, screens):
     expect(repair).to_be_disabled()
     page.evaluate('interceptionFixture.charge()')
     expect(burst).to_be_enabled()
+    page.evaluate('interceptionFixture.lowBoss()')
+    expect(page.locator('#burst-tip')).to_have_text('可擊破首領')
     arena = page.locator('#arena').bounding_box()
     point = (arena['x'] + 180, arena['y'] + arena['height'] * .7)
     page.touchscreen.tap(*point)

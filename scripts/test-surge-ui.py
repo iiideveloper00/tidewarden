@@ -29,7 +29,7 @@ def clear_wave(page, steer):
     expect(page.locator('dialog')).to_have_attribute('data-page', 'upgrade')
 
 
-def endless(page, relative):
+def endless(page, relative, crossfire=False):
     button(page, 'start').tap()
     if page.locator('[data-lesson="exit"]:visible').count():
         page.locator('[data-lesson="exit"]').tap()
@@ -41,12 +41,22 @@ def endless(page, relative):
     cards.first.tap()
     clear_wave(page, steer)
     surge = button(page, 'surge')
+    split = page.locator('[data-action="surge"][data-id="crossfire"]')
     expect(surge).to_have_attribute('aria-pressed', 'false')
     surge.tap()
     expect(surge).to_have_attribute('aria-pressed', 'true')
     surge.tap()
     expect(surge).to_have_attribute('aria-pressed', 'false')
     surge.tap()
+    if crossfire:
+        split.tap()
+        expect(page.locator('.draft-heading .tide-brief summary')).to_contain_text('裂潮已接')
+        expect(surge).to_have_attribute('aria-pressed', 'false')
+        expect(split).to_have_attribute('aria-pressed', 'true')
+        split.tap()
+        expect(split).to_have_attribute('aria-pressed', 'false')
+        expect(page.locator('.draft-heading .tide-brief summary')).not_to_contain_text('裂潮已接')
+        split.tap()
     offers = cards.evaluate_all('cards => cards.map(card => card.dataset.id)')
     button(page, 'recipes').tap()
     expect(page.locator('#dialog-title')).to_have_text('裝配與配方')
@@ -54,22 +64,29 @@ def endless(page, relative):
     expect(page.locator('.draft-gear-items > span').first).to_be_visible()
     expect(page.locator('#recipe-track')).to_be_visible()
     page.locator('.sheet-return button').tap()
-    expect(surge).to_have_attribute('aria-pressed', 'true')
+    expect(split if crossfire else surge).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('.draft-heading .tide-brief summary')).to_contain_text('裂潮已接' if crossfire else '急潮已接')
     assert cards.evaluate_all('cards => cards.map(card => card.dataset.id)') == offers
     cards.first.tap()
     expect(page.locator('#hud-wave')).to_have_text('03')
-    expect(page.locator('.watch-strip')).to_have_attribute('data-stage', 'surge')
+    expect(page.locator('.watch-strip')).to_have_attribute('data-stage', 'crossfire' if crossfire else 'surge')
+    if crossfire:
+        expect(page.locator('.watch-strip')).to_contain_text('下一批')
     button(page, 'pause').tap()
     button(page, 'resume').tap()
+    expect(page.locator('#rejoin-signal')).to_be_visible()
+    expect(page.locator('#rejoin-signal')).to_be_hidden()
     clear_wave(page, steer)
-    expect(page.locator('.watch-recap')).to_contain_text('急潮清場')
+    label = '裂潮清場' if crossfire else '急潮清場'
+    expect(page.locator('.watch-recap')).to_contain_text(label)
     button(page, 'draft-retire').tap()
     button(page, 'retire').tap()
-    expect(page.locator('.report-chips')).to_contain_text('急潮清場')
+    expect(page.locator('.report-chips')).to_contain_text(label)
     page.reload()
     last = page.evaluate('key => JSON.parse(localStorage.getItem(key)).journal.last', KEY)
-    assert last['surgeClears'] == 1 and last['surgeDust'] in [8, 12], last
-    print('離線急潮接戰、補給裝配、清場結算與存讀通過', flush=True)
+    assert last['surgeClears'] == 1 and last['surgeDust'] in ([14, 22] if crossfire else [8, 12]), last
+    assert last.get('crossfireClears', 0) == int(crossfire), last
+    print(f'離線{label}、補給裝配、暫停接舵、返航及存讀通過', flush=True)
 
 
 def campaign(page, relative):
@@ -94,6 +111,7 @@ if __name__ == '__main__':
     parser.add_argument('--url', default='http://127.0.0.1:4173/')
     parser.add_argument('--engine', choices=['chromium', 'webkit'], default='chromium')
     parser.add_argument('--campaign', action='store_true')
+    parser.add_argument('--crossfire', action='store_true')
     args = parser.parse_args()
     relative = args.engine == 'chromium'
     with sync_playwright() as pw:
@@ -118,5 +136,5 @@ if __name__ == '__main__':
         if args.campaign:
             campaign(page, relative)
         else:
-            endless(page, relative)
+            endless(page, relative, args.crossfire)
         assert not errors, errors

@@ -9,13 +9,14 @@ import { format } from './harbor'
 import { PILOT_BOATS } from './pilot-lights'
 import { signalLine } from './salvage-dock'
 import { orderSignal } from './tide-briefing'
-import { INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT } from './interception'
+import { INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_RADIUS } from './interception'
 import { CX, CY } from './space'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 export const pad = (n: number) => String(n).padStart(2, '0')
 export const clock = (n: number) => Math.floor(n / 60) + ':' + pad(Math.floor(n) % 60)
 const bearings = ['東','東南','南','西南','西','西北','北','東北']
+const bearingAt = (angle: number) => bearings[(Math.round(angle * 4 / Math.PI) + 8) % 8]
 
 export function battleMarkup(game: Game) {
   const m = game.mode
@@ -25,7 +26,7 @@ export function battleMarkup(game: Game) {
     ${m==='daily' ? '<div class="sailing-strip daily-strip"><span></span><strong></strong></div>' : ''}
     ${typeof m==='string' && specialModes.includes(m as Special) ? '<div class="sailing-strip mode-strip"><span>'+names[m]+'</span><strong id="mode-signal">'+(game.trial ? rules(game.trial).map(([name])=>name).join(' · ') : '')+'</strong></div>' : ''}
     ${game.weather ? `<div class="sailing-strip" style="--accent:${game.weather.sector.color}"><span>${game.weather.sector.name} · 深潮 ${game.depth}</span><strong id="weather-signal"></strong></div>` : ''}
-    <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，按底部按鈕施放星潮爆發。"></canvas>${game.sea ? '' : '<div class="field-readouts"><span id="field-remaining" hidden></span><div id="field-chain" hidden><b></b><progress max="100" aria-label="連擊剩餘時間"></progress></div></div>'}${game.passage ? '<div id="pilot-signal" hidden>'+icon('flag',18)+'<div><small>'+PILOT_BOATS[game.passage.sector]+'</small><span role="status"></span></div><b></b></div>' : ''}</div>
+    <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，按底部按鈕施放星潮爆發。"></canvas><div id="rejoin-signal" role="status" hidden></div>${game.sea ? '' : '<div class="field-readouts"><span id="field-remaining" hidden></span><div id="field-chain" hidden><b></b><progress max="100" aria-label="連擊剩餘時間"></progress></div></div>'}${game.passage ? '<div id="pilot-signal" hidden>'+icon('flag',18)+'<div><small>'+PILOT_BOATS[game.passage.sector]+'</small><span role="status"></span></div><b></b></div>' : ''}</div>
     ${game.sea ? '' : `<div class="intercept-strip"><span>${game.canCounterCurrent ? '攔彈反潮' : '連續攔彈'}</span><b id="intercept-count"></b><progress class="intercept-meter" max="${INTERCEPT_WINDOW}" value="0" aria-label="續攔剩餘時間"></progress><small id="intercept-clock"></small></div>`}
     <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button>${game.sea ? '' : '<button id="repair-tide" data-action="repair-tide" aria-describedby="repair-tip"><strong>回護</strong><small id="repair-tip"></small></button>'}</div><div class="wavefront" aria-hidden="true" hidden></div>
    </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
@@ -41,8 +42,29 @@ export function loadoutMarkup(g: Game) {
     : '<p class="muted">通過第一波後選擇升級。</p>'
 }
 
-export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0) {
+export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false) {
   const chain = g.combo > 1 ? Math.ceil(100 * Math.max(0, g.comboTime) / g.comboWindow) : 0
+  let burstTip = '擊破與攔彈蓄潮'
+  let repairTip = g.tideRepairAmount > 0 ? '＋' + Math.ceil(g.tideRepairAmount) + ' 耐久' : '塔身完好'
+  if (g.sea) burstTip = g.tide >= 100 ? '輕點引來附近燈火' : '水波正在散開'
+  else if (g.tide >= 100) {
+    let hostile = 0, nearby = 0
+    for (const p of g.bullets.items) {
+      if (!p.alive || !p.enemy) continue
+      hostile++
+      if ((p.x - CX) ** 2 + (p.y - CY) ** 2 <= REPAIR_RADIUS ** 2) nearby++
+    }
+    const boss = g.boss
+    if (boss?.alive) {
+      const damage = boss.max * g.burstBossFraction
+      burstTip = damage >= boss.hp ? '可擊破首領' : '首領耐久 −' + Math.round(g.burstBossFraction * 100) + '%'
+    } else {
+      let targets = 0
+      for (const e of g.enemies.items) if (e.alive && g.canMarkStraggler(e)) targets++
+      burstTip = targets ? '可擊破 ' + targets + ' 隻' : hostile ? '可清除敵彈' : '等待敵群'
+    }
+    if (g.canRepairTide && nearby) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 清彈 ' + nearby
+  }
   if (!g.sea) {
     let remaining = 0
     let last
@@ -54,7 +76,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
       }
     }
     const bearing = remaining === 1 && last && g.canMarkStraggler(last)
-      ? ' · '+bearings[(Math.round(Math.atan2(last.y - CY, last.x - CX) * 4 / Math.PI) + 8) % 8]+'方' : ''
+      ? ' · '+bearingAt(Math.atan2(last.y - CY, last.x - CX))+'方' : ''
     const tail = $('#field-remaining')
     const label = remaining > 0 ? '殘敵 ' + remaining + bearing : ''
     if (tail.textContent !== label) {
@@ -78,6 +100,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   const shieldLevel = g.lv('shield')
   const shieldClock = g.shield < shieldLevel ? Math.max(1, Math.ceil(g.shieldTime)) : 0
   const key = [
+    burstTip, repairTip, rejoining,
     g.wave,
     g.kills,
     Math.ceil(g.hp),
@@ -107,9 +130,9 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   if (g.mode === 'standard') {
     const strip = $('.watch-strip'), [left, right] = signalLine(g)
     strip.dataset.kind = g.salvage?.kind ?? ''
-    strip.dataset.stage = g.surge ? 'surge' : g.salvage?.stage ?? ''
+    strip.dataset.stage = g.crossfire ? 'crossfire' : g.surge ? 'surge' : g.salvage?.stage ?? ''
     strip.firstElementChild!.textContent = left
-    strip.lastElementChild!.textContent = right
+    strip.lastElementChild!.textContent = g.crossfire && g.budget > 0 ? '下一批 · '+bearingAt(g.crossfireAngle)+'方' : right
   }
   if (g.dailyKey) {
     const strip = $('.daily-strip'), [left, right] = orderSignal(g, paidOrders)
@@ -151,10 +174,10 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   }
   $('#hud-tide').textContent = g.sea ? g.sea.cooldown>0 ? Math.ceil(g.sea.cooldown)+' 秒' : '就緒' : Math.floor(g.tide)+'%'
   const burst = $<HTMLButtonElement>('#burst')
-  burst.disabled = g.tide < 100
-  burst.classList.toggle('ready', g.tide >= 100)
+  burst.disabled = rejoining || g.tide < 100
+  burst.classList.toggle('ready', !burst.disabled)
   $('#tide-fill').style.width = g.tide + '%'
-  $('#burst-tip').textContent = g.sea ? g.tide>=100 ? '輕點引來附近燈火' : '水波正在散開' : g.tide >= 100 ? '清場・削弱首領' : '擊破與攔彈蓄潮'
+  $('#burst-tip').textContent = burstTip
   if (!g.sea) {
     const count = $('#intercept-count')
     count.textContent = g.interceptCount + '／' + INTERCEPT_TARGET
@@ -163,8 +186,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     count.parentElement!.classList.toggle('countering', !!counter)
     $('#intercept-clock').textContent = g.bossBreach ? '追擊破綻 · ' + Math.ceil(g.bossBreach) + ' 秒' : counter ? '沿彈道反擊' : g.interceptCount ? Math.ceil(g.interceptTime) + ' 秒內續攔' : '循金箭頭攔彈'
     const repair = $<HTMLButtonElement>('#repair-tide')
-    repair.disabled = !g.canRepairTide
-    $('#repair-tip').textContent = g.hp >= g.maxHp ? '塔身完好' : '修復 ' + Math.ceil(Math.min(REPAIR_AMOUNT, g.maxHp - g.hp))
+    repair.disabled = rejoining || !g.canRepairTide
+    $('#repair-tip').textContent = repairTip
   }
   const next = 5 * Math.ceil(g.wave / 5)
   $('#next-boss').textContent = g.sea ? '水面拾燈' : CAPTAINS[g.mode==='rush' ? ROTATION[g.wave-1] : g.trial?.boss ?? g.weather?.sector.boss ?? bossAt(next)].name

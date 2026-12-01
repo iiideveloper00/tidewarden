@@ -1282,13 +1282,25 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 }
 .thumb-bar #burst.ready { background: linear-gradient(105deg, #a2ffdb, #60d5c2); }
 #repair-tide {
-  flex: 0 0 auto; min-width: 72px; min-height: 48px; padding: 6px 8px;
+  flex: 0 0 clamp(92px, 28vw, 112px); min-width: 72px; min-height: 48px; padding: 6px 4px;
   display: grid; place-content: center; gap: 3px; text-align: center;
   background: #f4d69b; color: #34291c; border: 1px solid #f6e4be; border-radius: 7px;
 }
 #repair-tide:disabled { background: #182731; color: #bfc6bf; border-color: #36505b; opacity: 1; }
 #repair-tide strong { font-size: .875rem; }
-#repair-tide small { white-space: nowrap; font-size: .72rem; color: inherit; }
+#repair-tide small { white-space: nowrap; font-size: .69rem; color: inherit; }
+#rejoin-signal:not([hidden]) {
+  position: absolute; left: 50%; top: 22%; transform: translateX(-50%); z-index: 4;
+  width: max-content; max-width: 88%; padding: 8px 13px;
+  border: 1px solid #90dcbf; border-radius: 7px;
+  background: #132d35f2; color: #d0ffec; text-align: center; font-weight: 700; overflow: hidden;
+  pointer-events: none;
+}
+#rejoin-signal:not([hidden])::after {
+  content: ''; position: absolute; inset: auto 0 0; height: 2px; background: #90dcbf;
+  transform-origin: left; animation: rejoin-progress 1.15s linear both;
+}
+@keyframes rejoin-progress { to { transform: scaleX(0); } }
 .intercept-strip {
   display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 25px;
   padding: 3px 10px; background: #0b1821; color: #c0ccca;

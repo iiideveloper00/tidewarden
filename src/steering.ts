@@ -3,7 +3,7 @@ import type { Game } from './game'
 import type { Renderer } from './render'
 
 export function bindSteering(canvas: HTMLCanvasElement, game: Game, paint: Renderer,
-  enabled: () => boolean, onBurst: () => void, onDrag?: () => void) {
+  enabled: () => boolean, onBurst: () => void, onDrag?: () => void, skillsReady = () => true) {
   const save = game.save
   let pointer: number | undefined,
     downX = 0,
@@ -48,7 +48,7 @@ export function bindSteering(canvas: HTMLCanvasElement, game: Game, paint: Rende
     aimY = Math.sin(game.targetAngle) * game.targetRadius
     game.aiming = true
     downTime = performance.now()
-    readyOnPress = save.doubleTap && game.tide >= 100
+    readyOnPress = skillsReady() && save.doubleTap && game.tide >= 100
     moved = false
     move(e)
   }

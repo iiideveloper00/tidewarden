@@ -66,6 +66,9 @@ const beamRecipes = EVOLUTIONS.filter(recipe => recipe.family === 'beam' && beam
 export const CLEAN_TIDE = 18
 export const SURGE_DUST = 8
 export const SURGE_CLEAN_DUST = 4
+export const CROSSFIRE_DUST = 14
+export const CROSSFIRE_CLEAN_DUST = 8
+export type SurgeOrder = 'rapid' | 'crossfire'
 export const CLEAN_WAVES = 2
 
 export class Game {
@@ -113,18 +116,24 @@ export class Game {
   salvage?: Salvage
   trackedRecipe?: string
   takeSignal = false
-  private takeSurge = false
-  surge = false
+  private surgeOrder?: SurgeOrder
+  private activeSurge?: SurgeOrder
+  private crossfireSide = 0
+  get surge() { return !!this.activeSurge }
+  get crossfire() { return this.activeSurge === 'crossfire' }
+  get crossfireAngle() { return this.frontAngle + this.crossfireSide * Math.PI }
   surgeClears = 0
   surgeDust = 0
+  crossfireClears = 0
   waveSurgeDust = 0
   get surgeOffer() {
     return this.mode === 'standard' && this.wave >= 2 && !this.signalOffer && this.captainAt(this.wave + 1) === undefined
   }
-  get surgeQueued() { return this.takeSurge }
-  toggleSurge() {
+  get surgeQueued() { return !!this.surgeOrder }
+  isSurgeQueued(order: SurgeOrder) { return this.surgeOrder === order }
+  toggleSurge(order: SurgeOrder = 'rapid') {
     if (this.phase !== 'upgrade' || !this.surgeOffer) return false
-    this.takeSurge = !this.takeSurge
+    this.surgeOrder = this.isSurgeQueued(order) ? undefined : order
     return true
   }
   acceptedSignals = 0
@@ -310,8 +319,9 @@ export class Game {
   }
   startWave() {
     const signal = this.takeSignal && this.signalOffer
-    this.surge = this.takeSurge && this.surgeOffer
-    this.takeSurge = false
+    this.activeSurge = this.surgeOffer ? this.surgeOrder : undefined
+    this.surgeOrder = undefined
+    this.crossfireSide = 0
     this.waveSurgeDust = 0
     this.wave++
     this.salvage = signal ? new Salvage(signal, this.seed, this.wave, this.cores[0]) : undefined
@@ -335,7 +345,7 @@ export class Game {
     this.weather?.reset()
     this.boss = undefined
     this.encounters = this.waveRandom(this.wave)
-    this.frontAngle = frontAt(this.wave) ? this.encounters() * TAU : 0
+    this.frontAngle = this.crossfire ? this.waveRandom(this.wave)() * TAU : frontAt(this.wave) ? this.encounters() * TAU : 0
     this.frontRank = 0
     this.total = Math.min(142, Math.round((8 + this.wave * 2.4) * this.variant.count))
     if (this.wave % 5 === 0) this.total = Math.ceil(this.total * 0.4)
@@ -354,7 +364,7 @@ export class Game {
     this.echoTime = -1
     this.grid.rebuild(this.enemies.items)
     const captain = this.captainAt(this.wave)
-    this.audio.play(captain !== undefined ? 'boss' : this.surge ? 'surge' : 'wave')
+    this.audio.play(captain !== undefined ? 'boss' : this.crossfire ? 'crossfire' : this.surge ? 'surge' : 'wave')
     if (captain !== undefined) {
       this.boss = this.spawn(0, captain)
       if (this.boss?.boss === 5) this.spawnTime = 1.6
@@ -378,12 +388,14 @@ export class Game {
   }
   get nextThreat() {
     const wave = this.wave + 1
+    const order = this.surgeOffer ? this.surgeOrder : undefined
     const front = this.mode === 'rush' ? undefined : frontAt(wave)
     return {
       wave,
+      order,
       captain: this.captainAt(wave),
       front,
-      bearing: front ? Math.round(this.waveRandom(wave)() * 8) % 8 : undefined,
+      bearing: front || order === 'crossfire' ? Math.round(this.waveRandom(wave)() * 8) % 8 : undefined,
       debut: this.mode === 'rush' ? -1 : this.rosterAt(wave).debut,
       elite: this.mode !== 'rush' && (this.depth >= 7 || wave >= 4),
     }
@@ -520,16 +532,16 @@ export class Game {
           ? debut
           : unlocked[Math.floor(this.encounters() * size)]
       let entry: Point | undefined
-      if (front && (this.spawned + count) % 9 < 6) {
+      const frontBand = (this.spawned + count) % 9 < 6 ? front : undefined
+      if (this.crossfire || frontBand) {
         const bearing =
-          this.frontAngle +
-          (Math.floor((this.spawned + count) / 9) % 2) * Math.PI +
+          (this.crossfire ? this.crossfireAngle : this.frontAngle + (Math.floor((this.spawned + count) / 9) % 2) * Math.PI) +
           (this.encounters() - 0.5) * 0.31
         const dx = Math.cos(bearing),
           dy = Math.sin(bearing)
         const dist = Math.min((CX + 8) / Math.abs(dx), ((dy < 0 ? CY : H - CY) + 8) / Math.abs(dy))
         entry = { x: CX + dx * dist, y: CY + dy * dist }
-        kind = front.kinds[this.frontRank++ % front.kinds.length]
+        if (frontBand) kind = frontBand.kinds[this.frontRank++ % frontBand.kinds.length]
       }
       if (kind === Kind.Wing && this.budget - count < 3) kind = Kind.Ray
       const e = this.spawn(kind, -1, entry, this.encounters)
@@ -559,9 +571,11 @@ export class Game {
     }
     this.budget -= count
     this.spawned += count
+    if (this.crossfire && count) this.crossfireSide = 1 - this.crossfireSide
     const interval = Math.max(0.28, 0.84 - this.wave * 0.017) * (1 - this.latePressure * 0.24)
     const escortSpacing = this.boss?.boss === 5 ? 1.4 : 1
-    this.spawnTime = interval * (0.84 + this.encounters() * 0.32) * (1 + (count - 1) * 0.68) * escortSpacing * (this.surge ? 0.6 : 1)
+    this.spawnTime = interval * (0.84 + this.encounters() * 0.32) * (1 + (count - 1) * 0.68) * escortSpacing
+      * (this.crossfire ? 0.48 : this.surge ? 0.6 : 1)
   }
   private nearest(x: number, y: number, exclude = -1, max = Infinity) {
     let best: Enemy | undefined,
@@ -913,6 +927,8 @@ export class Game {
       this.audio.setScene('pause')
     }
   }
+  get burstBossFraction() { return 0.26 + 0.08 * this.lv('nova') + 0.015 * this.perm('ignite') }
+  get tideRepairAmount() { return Math.min(REPAIR_AMOUNT, this.maxHp - this.hp) }
   burst() {
     if (this.sea) {
       if (this.phase !== 'battle' || !this.sea.summon()) return false
@@ -935,7 +951,7 @@ export class Game {
       if (p.enemy) p.alive = false
     })
     for (const e of this.enemies.items)
-      if (e.alive) this.damage(e, e.boss >= 0 ? e.max * (0.26 + 0.08 * this.lv('nova') + 0.015 * this.perm('ignite')) : e.hp + 1, false, 'burst', this.lv('nova') ? 'nova' : 'burst')
+      if (e.alive) this.damage(e, e.boss >= 0 ? e.max * this.burstBossFraction : e.hp + 1, false, 'burst', this.lv('nova') ? 'nova' : 'burst')
     if (this.lv('ember')) {
       this.delayPulse('ember', CX, CY, 0.58, 45)
       this.delayPulse('ember', CX, CY, 1.16, 45)
@@ -951,7 +967,7 @@ export class Game {
   repairTide() {
     if (!this.canRepairTide) return false
     this.tide = 0
-    const amount = Math.min(REPAIR_AMOUNT, this.maxHp - this.hp)
+    const amount = this.tideRepairAmount
     this.hp += amount
     this.repairs++
     for (const p of this.bullets.items)
@@ -1165,7 +1181,10 @@ export class Game {
     this.waves = this.wave
     if (this.surge) {
       this.surgeClears++
-      this.waveSurgeDust = SURGE_DUST + (this.hullLoss === 0 ? SURGE_CLEAN_DUST : 0)
+      if (this.crossfire) this.crossfireClears++
+      const clean = this.hullLoss === 0
+      this.waveSurgeDust = this.crossfire ? CROSSFIRE_DUST + (clean ? CROSSFIRE_CLEAN_DUST : 0)
+        : SURGE_DUST + (clean ? SURGE_CLEAN_DUST : 0)
       this.surgeDust += this.waveSurgeDust
     }
     this.cleanStreak = this.hullLoss === 0 ? this.cleanStreak + 1 : 0
@@ -1336,6 +1355,7 @@ export class Game {
       repairs: this.repairs,
       ...(this.earnsCleanTide ? { cleanTide: Math.floor(this.cleanTide) } : {}),
       ...(this.surgeClears ? { surgeClears: this.surgeClears, surgeDust: this.surgeDust } : {}),
+      ...(this.crossfireClears ? { crossfireClears: this.crossfireClears } : {}),
       combo: this.bestCombo, weapons: structuredClone(this.weapons), blocks: this.blocks, bursts: this.bursts,
       waves: this.waves, picks: this.picks, chests: this.chests,
       elites: this.elites,
