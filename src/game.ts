@@ -72,6 +72,12 @@ export const CROSSFIRE_CLEAN_DUST = 8
 export type SurgeOrder = 'rapid' | 'crossfire'
 export const CLEAN_WAVES = 2
 export const OVERDRIVE_STEP = 8
+export const OPENING_COST = 20
+export const OPENING_RUSH_SECONDS = 12
+export const OPENING_RUSH_RATE = 1.5
+export const OPENING_GUARD = 20
+export type OpeningOrder = 'rush' | 'guard'
+
 export const OVERDRIVE_DURATION = 3
 export const OVERDRIVE_RATE = 1.3
 export const PRECISION_COMBO_TIME = 0.7
@@ -154,6 +160,11 @@ export class Game {
   }
   acceptedSignals = 0
   readonly finds = { net: 0, spool: 0, ray: 0 }
+  queuedOpening?: OpeningOrder
+  opening?: OpeningOrder
+  openingGuard = 0
+  openingAbsorbed = 0
+  openingVolleys = 0
   vouchers = 0
   resupplied?: Family
   hullLoss = 0
@@ -343,7 +354,20 @@ export class Game {
     if (radius > 5) this.targetAngle = Math.atan2(dy, dx)
     this.targetRadius = clamp(radius, 46, 151)
   }
+  get openingTime() {
+    return this.opening === 'rush' ? Math.max(0, OPENING_RUSH_SECONDS - this.waveTime) : 0
+  }
+  toggleOpening(order: OpeningOrder) {
+    if (this.phase !== 'upgrade' || !this.canCounterCurrent || this.tide < OPENING_COST) return false
+    this.queuedOpening = this.queuedOpening === order ? undefined : order
+    return true
+  }
   startWave() {
+    this.opening = this.canCounterCurrent && this.tide >= OPENING_COST ? this.queuedOpening : undefined
+    this.queuedOpening = undefined
+    this.openingGuard = this.opening === 'guard' ? OPENING_GUARD : 0
+    this.openingAbsorbed = this.openingVolleys = 0
+    if (this.opening) this.tide -= OPENING_COST
     const signal = this.takeSignal && this.signalOffer
     this.activeSurge = this.surgeOffer ? this.surgeOrder : undefined
     this.surgeOrder = undefined
@@ -951,6 +975,16 @@ export class Game {
       return
     }
     n = Math.max(1, Math.round(n * (0.8 + this.latePressure * 0.39) * (1 - 0.04 * this.perm('ballast'))))
+    if (this.phase === 'battle' && this.openingGuard > 0) {
+      const absorbed = Math.min(n, this.openingGuard)
+      this.openingGuard -= absorbed
+      this.openingAbsorbed += absorbed
+      n -= absorbed
+      this.audio.play('shield')
+      this.ripple(CX, CY, 58, CYAN)
+      this.notify(CX, CY - 44, '潮幕 −' + absorbed, CYAN)
+      if (n === 0) return
+    }
     this.hullLoss += Math.min(this.hp, n)
     this.hp = Math.max(0, this.hp - n)
     this.flash = 0.36
@@ -1128,9 +1162,9 @@ export class Game {
       e.y += Math.sin(outward) * this.lv('push') * 4
     }
   }
-  private shotStep(p: ReturnType<typeof shot>, dt: number) {
+  private shotStep(p: ReturnType<typeof shot>, dt: number, blockRadiusSq = (13 + this.lv('blade') * 2) ** 2, gravity = !!this.weather?.active('gravity')) {
     if (p.enemy && this.slow > 0) dt *= 0.48
-    if (this.weather?.active('gravity')) this.weather.pull(p, dt)
+    if (gravity) this.weather?.pull(p, dt)
     if (p.canReturn && !p.returning && (p.life < 1.14 || p.x < 5 || p.y < 5 || p.x > W - 5 || p.y > H - 5)) {
       p.returning = true
       this.audio.play('return', p.x)
@@ -1171,7 +1205,7 @@ export class Game {
     }
     if (p.enemy) {
       for (const c of this.cores)
-        if (d2(p, c) < (13 + this.lv('blade') * 2) ** 2) {
+        if (d2(p, c) < blockRadiusSq) {
           p.alive = false
           this.intercept(p)
           return
@@ -1494,9 +1528,13 @@ export class Game {
     this.orbitStep(dt)
     if (this.pilot) this.guideBoat(dt)
     if (this.salvage) this.workSignal(dt)
-    const firingRate = this.overdriveTime > 0 ? OVERDRIVE_RATE : 1
+    const openingTime = this.openingTime
+    const firingRate = 1 + (openingTime > 0 ? OPENING_RUSH_RATE - 1 : 0)
+      + (this.overdriveTime > 0 ? OVERDRIVE_RATE - 1 : 0)
     if ((this.fireTime -= dt * firingRate) <= 0) {
+      const fired = openingTime > 0 ? this.bullets.items.length : 0
       this.salvo()
+      if (openingTime > 0 && this.bullets.items.length > fired) this.openingVolleys++
       this.volley++
       this.fireTime = this.shotInterval()
       if (this.weather?.active('storm') && this.radius > SAFE_ORBIT) this.fireTime *= 2
@@ -1519,7 +1557,10 @@ export class Game {
       if (this.lv('undertow')) this.delayPulse('undertow', CX, CY, 0.4, 24)
       this.wakeTime = 2.15
     }
-    for (const p of this.bullets.items) if (p.alive && this.phase === 'battle') this.shotStep(p, dt)
+    const blockRadiusSq = (13 + this.lv('blade') * 2) ** 2
+    const gravity = !!this.weather?.active('gravity')
+    for (const p of this.bullets.items)
+      if (p.alive && this.phase === 'battle') this.shotStep(p, dt, blockRadiusSq, gravity)
     if (this.phase !== 'battle') return
     this.lootStep(dt)
     const drag = 0.973 ** (dt * 60)

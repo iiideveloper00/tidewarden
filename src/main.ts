@@ -7,7 +7,7 @@ import './pilot-dock.css'
 import './salvage.css'
 import './tide-briefing.css'
 import { dailyOrders, settleOrders } from './daily-orders'
-import { orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
+import { openingBriefing, openingSelection, orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
 import { salvageCollection, supplyDock, watchRecap } from './salvage-dock'
 import { FIND_DUST, FIND_ORDER, FINDS } from './salvage'
 import { forgeBench, forgeDock, routeFlags } from './pilot-dock'
@@ -54,7 +54,8 @@ let bookTab: BookTab = 'missions', bookPeriod: Period = 'day', medalGroup = '全
 let archiveTab: ArchiveTab = 'tides'
 let starChart: ReturnType<typeof bindConstellation> | undefined
 let game: Game | undefined, paint: Renderer | undefined
-let draftScroll = { sheet: 0, cards: 0 }
+const draftSections = ['.tide-brief', '.opening-brief', '.supply-shop']
+let draftView = { scroll: 0, open: [] as string[] }
 let mode: Voyage = 'standard',
   page = '',
   paused = false,
@@ -295,6 +296,7 @@ function guide() {
     ],
     ['aim', '沿金箭頭攔彈', '金箭頭標出來彈的攔截點。攔下一發後有 4 秒續攔，每湊滿 3 發額外蓄 12% 潮汐。星域與無盡的第三攔還會朝來彈方向打出扇形反潮。'],
     ['bolt', '滿潮如何出手', '爆發按鈕會顯示可擊破的明敵數或首領耐久削減量。回護可修復最多 22 點耐久，並顯示塔身附近可清掉的敵彈。兩招共用滿潮。'],
+    ['bolt', '開場戰術', '星域與無盡清場後，可花 20% 潮汐部署突擊或潮幕。有方位預報的增援抵達前，可以先拖曳迎擊。'],
     ['pause', '回場先接舵', '暫停後回到戰場時，可先拖曳瞄準。提示消失後，光核移動，戰鬥及技能接著恢復。'],
     [
       'layers',
@@ -383,6 +385,17 @@ function pause() {
     false,
   )
 }
+function readDraftView() {
+  return { scroll: dialog.scrollTop, open: draftSections.filter(selector =>
+    body.querySelector<HTMLDetailsElement>(selector)?.open) }
+}
+function restoreDraftView(view: typeof draftView) {
+  for (const selector of view.open) {
+    const section = body.querySelector<HTMLDetailsElement>(selector)
+    if (section) section.open = true
+  }
+  dialog.scrollTop = view.scroll
+}
 function upgrades(reforged = false) {
   if (!game) return
   paint?.preparePassage()
@@ -390,6 +403,7 @@ function upgrades(reforged = false) {
   cancelAnimationFrame(frameId)
   resetTouch()
   const g = game
+  const previousView = page === 'upgrade' ? readDraftView() : undefined
   const trackedPart = g.trackedPart
   const duty = g.dailyKey ? orderSignal(g, save.records.dailyOrders[g.dailyKey] ?? 0) : undefined
   const draftNote = g.trial?.beam ? '本週僅提供光束升級。' : ''
@@ -400,10 +414,10 @@ function upgrades(reforged = false) {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `${split}<div class="draft-controls ${g.mode === 'standard' ? 'endless-draft' : ''}">${forgeBench(g)}${watchRecap(g)}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+    `${split}<div class="draft-controls">${forgeBench(g)}${watchRecap(g)}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${openingBriefing(g)}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
       const recipe = g.recipes.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
-        '進化搭配 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : '')) : ''
+        '進化 ' + Math.min(5, g.lv(recipe.base) + 1) + '／5 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : ' 未裝配')) : ''
       return `<button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" ${reforged ? '' : 'disabled'} style="--delay:${i * 75}ms"><span class="card-turn">
       <span class="card-back" aria-hidden="true">${logo}</span>
       <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
@@ -416,14 +430,11 @@ function upgrades(reforged = false) {
     const cards = body.querySelectorAll<HTMLButtonElement>('.card-slot')
     window.setTimeout(() => cards.forEach(card => { card.disabled = false }), 160)
   }
-  const shop = body.querySelector<HTMLDetailsElement>('.supply-shop')
-  shop?.addEventListener('toggle', () => {
-    if (shop.open) shop.scrollIntoView({ block: 'nearest' })
-  })
+  if (previousView) restoreDraftView(previousView)
 }
 function confirmDraftReturn() {
   if (page !== 'upgrade' || game?.phase !== 'upgrade') return
-  draftScroll = { sheet: dialog.scrollTop, cards: $('.upgrade-list').scrollTop }
+  draftView = readDraftView()
   modal('draft-return', '第 '+pad(game.wave)+' 波已清場', '結算這次航行？',
     `<p class="lead">返航會結算已獲得的星塵與航行進度。</p><div class="stack">
       <button class="primary" data-action="back">繼續選卡</button>
@@ -573,8 +584,7 @@ async function previewCard() {
 function back() {
   if (page === 'draft-return' && game?.phase === 'upgrade') {
     upgrades(true)
-    dialog.scrollTop = draftScroll.sheet
-    $('.upgrade-list').scrollTop = draftScroll.cards
+    restoreDraftView(draftView)
     $('[data-action="draft-retire"]').focus({ preventScroll: true })
     return
   }
@@ -595,8 +605,7 @@ function back() {
     const fromRecipes = page === 'recipes'
     upgrades(true)
     if (fromRecipes) {
-      dialog.scrollTop = draftScroll.sheet
-      $('.upgrade-list').scrollTop = draftScroll.cards
+      restoreDraftView(draftView)
       $('[data-action="recipes"]').focus({ preventScroll: true })
     }
     return
@@ -618,14 +627,14 @@ function back() {
     trigger?.focus({preventScroll:true})
   }
 }
-function resume(rejoin = page === 'pause') {
+function resume(rejoin = page === 'pause', departure = false) {
   if (!game || evaluated || game.phase !== 'battle') return
   shut()
   paused = false
   prevTime = performance.now()
   accumulator = 0
   rejoinTime = rejoin && !game.sea ? 1.15 : 0
-  showRejoin(rejoinTime > 0)
+  showRejoin(rejoinTime > 0, departure)
   if (rejoinTime === 0) game.scoreBattle()
   hud(true)
   cancelAnimationFrame(frameId)
@@ -701,10 +710,10 @@ function loop(t: number) {
   if (!paused) frameId = requestAnimationFrame(loop)
 }
 let resetTouch = () => {}
-function showRejoin(active: boolean) {
+function showRejoin(active: boolean, departure = false) {
   const signal = $('#rejoin-signal')
   signal.hidden = !active
-  signal.textContent = active ? '接回光核 · 可先拖曳瞄準' : ''
+  signal.textContent = active ? (departure ? '增援即將抵達 · 拖曳迎擊' : '接回光核 · 可先拖曳瞄準') : ''
 }
 function wireArena() {
   const canvas = $<HTMLCanvasElement>('#arena')
@@ -927,7 +936,7 @@ document.addEventListener('click', async (e) => {
       break
     case 'recipes':
       if (page === 'upgrade') {
-        draftScroll = { sheet: dialog.scrollTop, cards: $('.upgrade-list').scrollTop }
+        draftView = readDraftView()
         recipesPanel()
       }
       break
@@ -1053,6 +1062,13 @@ document.addEventListener('click', async (e) => {
         $('#draft-signal-note').textContent = game.takeSignal ? '已接單 · 選卡出發' : '打撈可自由接單'
       }
       break
+    case 'opening-order':
+      if (page === 'upgrade' && (id === 'rush' || id === 'guard') && game?.toggleOpening(id)) {
+        for (const choice of body.querySelectorAll<HTMLButtonElement>('[data-action="opening-order"]'))
+          choice.setAttribute('aria-pressed', String(game.queuedOpening === choice.dataset.id))
+        $('#opening-selection').textContent = openingSelection(game)
+      }
+      break
     case 'surge':
       if (page === 'upgrade' && (id === 'rapid' || id === 'crossfire') && game?.toggleSurge(id)) {
         for (const order of body.querySelectorAll<HTMLButtonElement>('[data-action="surge"]')) {
@@ -1082,7 +1098,8 @@ document.addEventListener('click', async (e) => {
       if (game?.choose(id)) {
         shut()
         $('#loadout').innerHTML = loadoutMarkup(game)
-        resume()
+        const preAim = game.incomingAngle !== undefined
+        resume(preAim, preAim)
       }
       break
   }

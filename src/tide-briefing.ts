@@ -1,4 +1,4 @@
-import type { Game } from './game'
+import { OPENING_COST, OPENING_GUARD, OPENING_RUSH_RATE, OPENING_RUSH_SECONDS, type Game } from './game'
 import { dailyOrders, type OrderStats } from './daily-orders'
 import { CAPTAINS, SPECIES } from './encounters'
 import { icon } from './icons'
@@ -27,6 +27,27 @@ export function orderSignal(g: Game, paid: number) {
     : ['今日值勤', open.length ? '目標達成 · 返航入帳' : '三項獎金已入帳']
 }
 
+export function openingBriefing(g: Game) {
+  if (!g.canCounterCurrent) return ''
+  const available = g.tide >= OPENING_COST
+  return `<details class="opening-brief"><summary>${icon('bolt', 16)}<b>開場戰術</b><span id="opening-selection">${openingSelection(g)}</span></summary>
+    <p>${available ? '選卡出航時消耗 '+OPENING_COST+'% 潮汐。再點一次可取消。'
+      : '目前蓄潮 '+Math.floor(g.tide)+'%，需要 '+OPENING_COST+'% 才能部署。'}</p>
+    <div role="group" aria-label="下一波開場戰術">
+      <button data-action="opening-order" data-id="rush" aria-pressed="${g.queuedOpening === 'rush'}" ${available ? '' : 'disabled'}>
+        <strong>突擊</strong><small>前 ${OPENING_RUSH_SECONDS} 秒光核射速 ＋${Math.round((OPENING_RUSH_RATE - 1) * 100)}%</small>
+      </button>
+      <button data-action="opening-order" data-id="guard" aria-pressed="${g.queuedOpening === 'guard'}" ${available ? '' : 'disabled'}>
+        <strong>潮幕</strong><small>本波吸收 ${OPENING_GUARD} 點塔損</small>
+      </button>
+    </div></details>`
+}
+
+export function openingSelection(g: Game) {
+  return g.queuedOpening === 'rush' ? '已選突擊' : g.queuedOpening === 'guard' ? '已選潮幕'
+    : g.tide >= OPENING_COST ? '可用 · 耗 '+OPENING_COST+'%' : '潮汐不足'
+}
+
 export function tideBriefing(g: Game) {
   const next = g.nextThreat
   const captain = next.captain === undefined ? undefined : CAPTAINS[next.captain]
@@ -34,13 +55,15 @@ export function tideBriefing(g: Game) {
   const headline = captain?.name ?? next.front?.name ?? species?.name ?? (next.elite ? '菁英混編' : '周邊來潮')
   const title = next.order === 'crossfire' ? '裂潮已接' : next.order === 'rapid' ? '急潮已接' : headline
   const bearings = ['東','東南','南','西南','西','西北','北','東北']
-  const approach = next.bearing === undefined ? '' : '前隊約從'+bearings[next.bearing]+'方靠近，另一隊從'+bearings[(next.bearing+4)%8]+'方跟進。'
+  const firstSide = next.bearing === undefined ? '' : bearings[next.bearing]+'方'
+  const oppositeSide = next.bearing === undefined ? '' : bearings[(next.bearing+4)%8]+'方'
+  const approach = firstSide ? '前隊約從'+firstSide+'靠近，另一隊從'+oppositeSide+'跟進。' : ''
   const lines = [captain?.tip, captain && g.canCounterCurrent && '三連攔的反潮若打中首領，可在三秒內追擊破綻。',
     next.order === 'crossfire' && '兩側交替來襲。'+approach+'跟著紫色雙箭頭換邊。',
     next.order === 'rapid' && '增援間隔縮短 40%。可先蓄滿潮汐，等敵群聚集再爆發。',
     next.openingFront && next.bearing !== undefined && '前隊約從'+bearings[next.bearing]+'方靠近，循戰場邊緣的藍色單箭頭迎擊。',
     next.front && next.front.notice+'。'+(next.order === 'crossfire' ? '' : approach), species && species.tip,
     next.elite && '菁英混入敵群。厚甲可用撞擊或範圍攻擊突破，反射彈可用光核攔下。'].filter(Boolean)
-  return `<details class="tide-brief"><summary>${icon('aim',16)}<span>第 ${next.wave} ${g.mode === 'rush' ? '席' : '波'} · ${title}</span></summary>
+  return `<details class="tide-brief"><summary>${icon('aim',16)}<span>第 ${next.wave} ${g.mode === 'rush' ? '席' : '波'} · ${title}${firstSide ? ' · '+firstSide : ''}</span></summary>
     <div>${(lines.length ? lines : ['暗潮將從不同方向接近。跟著拇指移動光核，可以提早開火。']).map(line => '<p>'+line+'</p>').join('')}</div></details>`
 }

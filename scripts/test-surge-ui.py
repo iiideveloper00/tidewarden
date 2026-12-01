@@ -12,13 +12,13 @@ def button(page, action):
     return page.locator(f'button[data-action="{action}"]:visible').first
 
 
-def clear_wave(page, steer):
+def clear_wave(page, steer, use_burst=True):
     deadline = time.monotonic() + 50
     step = 0
     while not page.locator('dialog[open]').count():
         assert time.monotonic() < deadline, page.locator('#hud-wave').inner_text()
         burst = button(page, 'burst')
-        if burst.is_enabled():
+        if use_burst and burst.is_enabled():
             burst.tap()
         if page.locator('dialog[open]').count():
             break
@@ -29,7 +29,7 @@ def clear_wave(page, steer):
     expect(page.locator('dialog')).to_have_attribute('data-page', 'upgrade')
 
 
-def endless(page, relative, crossfire=False):
+def endless(page, relative, crossfire=False, use_guard=False):
     button(page, 'start').tap()
     if page.locator('[data-lesson="exit"]:visible').count():
         page.locator('[data-lesson="exit"]').tap()
@@ -37,12 +37,31 @@ def endless(page, relative, crossfire=False):
     cards = page.locator('.card-slot')
     expect(page.locator('#field-remaining')).to_contain_text('增援')
     expect(page.locator('#field-remaining')).to_be_visible()
-    clear_wave(page, steer)
+    clear_wave(page, steer, use_burst=False)
     expect(page.locator('#hud-wave')).to_have_text('01')
     expect(page.locator('.watch-recap')).to_contain_text('本波')
     assert button(page, 'surge').count() == 0
+    panel = page.locator('.opening-brief')
+    panel.locator('summary').tap()
+    rush = panel.locator('[data-id="rush"]')
+    guard = panel.locator('[data-id="guard"]')
+    rush.tap()
+    expect(rush).to_have_attribute('aria-pressed', 'true')
+    guard.tap()
+    expect(rush).to_have_attribute('aria-pressed', 'false')
+    guard.tap()
+    expect(guard).to_have_attribute('aria-pressed', 'false')
+    (guard if use_guard else rush).tap()
+    # Keep the selection while inspecting the equipment sheet.
+    button(page, 'recipes').tap()
+    page.locator('.sheet-return button').tap()
+    expect(panel).to_have_attribute('open', '')
+    tactic = '潮幕' if use_guard else '突擊'
+    expect(page.locator('#opening-selection')).to_have_text('已選' + tactic)
     cards.first.tap()
+    expect(page.locator('#field-opening')).to_contain_text(tactic)
     clear_wave(page, steer)
+    expect(page.locator('.opening-outcome')).to_contain_text('潮幕吸收' if use_guard else '突擊期間射擊')
     surge = button(page, 'surge')
     split = page.locator('[data-action="surge"][data-id="crossfire"]')
     expect(surge).to_have_attribute('aria-pressed', 'false')
@@ -74,6 +93,7 @@ def endless(page, relative, crossfire=False):
     expect(page.locator('#hud-wave')).to_have_text('03')
     expect(page.locator('.watch-strip')).to_have_attribute('data-stage', 'crossfire' if crossfire else 'surge')
     if crossfire:
+        expect(page.locator('#rejoin-signal')).to_contain_text('拖曳迎擊')
         expect(page.locator('.watch-strip')).to_contain_text('下一批')
         expect(page.locator('#field-remaining')).to_contain_text('方')
     button(page, 'pause').tap()
@@ -116,6 +136,7 @@ if __name__ == '__main__':
     parser.add_argument('--engine', choices=['chromium', 'webkit'], default='chromium')
     parser.add_argument('--campaign', action='store_true')
     parser.add_argument('--crossfire', action='store_true')
+    parser.add_argument('--guard', action='store_true', help='使用潮幕驗收無盡守夜')
     args = parser.parse_args()
     relative = args.engine == 'chromium'
     with sync_playwright() as pw:
@@ -140,5 +161,5 @@ if __name__ == '__main__':
         if args.campaign:
             campaign(page, relative)
         else:
-            endless(page, relative, args.crossfire)
+            endless(page, relative, args.crossfire, args.guard)
         assert not errors, errors

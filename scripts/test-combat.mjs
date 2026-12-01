@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 // Load the same TypeScript modules as the phone client without starting a listener.
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
-  const { Game, OVERDRIVE_DURATION } = await server.ssrLoadModule('/src/game.ts')
+  const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION } = await server.ssrLoadModule('/src/game.ts')
   const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
   const { CARDS, daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
   const { Kind, SPECIES, ROTATION, bossAt, frontAt } = await server.ssrLoadModule('/src/encounters.ts')
@@ -25,6 +25,67 @@ try {
     fn()
     console.log('✓', name)
   }
+
+  check('開場戰術只在選卡時扣潮汐，潮幕先吸收塔損並在換波消失', () => {
+    const g = run()
+    g.tide = OPENING_COST - 1
+    assert.equal(g.toggleOpening('guard'), false)
+    g.waveEnd()
+    assert.equal(g.toggleOpening('guard'), false)
+    g.tide = 100
+    assert.equal(g.toggleOpening('rush'), true)
+    assert.equal(g.toggleOpening('guard'), true)
+    assert.equal(g.toggleOpening('guard'), true)
+    assert.equal(g.queuedOpening, undefined)
+    assert.equal(g.toggleOpening('guard'), true)
+    assert.equal(g.tide, 100)
+    assert.equal(g.choose('invalid'), false)
+    assert.equal(g.tide, 100)
+    assert.equal(g.choose(g.offers[0].id), true)
+    assert.equal(g.tide, 100 - OPENING_COST)
+    assert.equal(g.openingGuard, OPENING_GUARD)
+    g.shield = 1
+    g.hurt(10)
+    assert.equal(g.openingGuard, OPENING_GUARD)
+    const before = g.hp
+    g.hurt(10)
+    assert.equal(g.hp, before)
+    assert.equal(g.hullLoss, 0)
+    g.hurt(40)
+    assert.equal(g.openingAbsorbed, OPENING_GUARD)
+    assert.ok(g.hullLoss > 0)
+    g.startWave()
+    assert.equal(g.opening, undefined)
+    assert.equal(g.openingGuard, 0)
+  })
+
+  check('突擊增加有目標的射擊輪次並於十二秒到期，固定挑戰無法部署', () => {
+    const simulate = (rush) => {
+      const g = run()
+      g.waveEnd()
+      g.tide = 70
+      if (rush) assert.equal(g.toggleOpening('rush'), true)
+      g.choose(g.offers[0].id)
+      g.spawnTime = Infinity
+      const e = dummy(g)
+      e.max = e.hp = 100000
+      for (let step = 0; step < 180; step++) g.step(dt)
+      if (rush) {
+        assert.ok(g.openingVolleys > 0)
+        g.waveTime = OPENING_RUSH_SECONDS
+        assert.equal(g.openingTime, 0)
+        const count = g.openingVolleys
+        g.step(dt)
+        assert.equal(g.openingVolleys, count)
+      }
+      return g.volley
+    }
+    assert.ok(simulate(true) > simulate(false))
+    const fixed = new Game({ talents: {}, effects: false, haptics: false }, sound, 'daily', 17)
+    fixed.waveEnd()
+    fixed.tide = 100
+    assert.equal(fixed.toggleOpening('rush'), false)
+  })
 
   check('八連擊觸發超頻、下一個門檻刷新、換波失效與固定挑戰隔離', () => {
     const g = run()

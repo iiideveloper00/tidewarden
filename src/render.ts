@@ -606,6 +606,9 @@ export class Renderer {
             ? '#b9ffec'
             : col
       c.lineWidth = (hostile ? 3.1 : 2 + g.lv('mass') * 0.8) * (hot ? 1 : 2.5)
+      const cachedGlyph = this.tier === 0 && g.save.colorAssist && hostile && hot
+      // A solid marker stays readable when hostile rounds overlap at reduced quality.
+      if (cachedGlyph) c.globalCompositeOperation = 'source-over'
       c.beginPath()
       for (const p of g.bullets.items) {
         if (!p.alive || p.enemy !== hostile) continue
@@ -617,7 +620,7 @@ export class Renderer {
           }
         }
         if (g.save.colorAssist && hostile && hot) {
-          if (this.tier === 0) {
+          if (cachedGlyph) {
             c.drawImage(this.hostileGlyph, p.x - 7, p.y - 7, 14, 14)
             continue
           }
@@ -631,7 +634,7 @@ export class Renderer {
         c.moveTo(p.x, p.y)
         c.lineTo(p.x - p.vx * trail, p.y - p.vy * trail)
       }
-      c.stroke()
+      if (!cachedGlyph) c.stroke()
     }
     if (crossing) {
       const x = crossing.x + crossing.vx * crossingTime
@@ -736,6 +739,17 @@ export class Renderer {
         c.stroke()
       }
     }
+    if (!this.practice && g.openingGuard > 0 && g.phase === 'battle') {
+      c.strokeStyle = '#a4e8dcbf'
+      c.lineWidth = 1.5
+      for (let i = 0; i < 3; i++) {
+        const a = i * TAU / 3 - Math.PI / 2
+        c.beginPath()
+        c.arc(CX, CY, 43, a - .34, a + .34)
+        c.stroke()
+      }
+    }
+    const rush = !this.practice && g.openingTime > 0 && g.phase === 'battle'
     const overdrive = !this.practice && g.overdriveTime > 0
     for (const q of g.cores) {
       const a = Math.atan2(q.y - CY, q.x - CX)
@@ -747,6 +761,13 @@ export class Renderer {
       this.circle(q.x, q.y, 12 + Math.sin(g.time * 4) * 1.5, col + '46')
       c.drawImage(this.aura[g.skin], q.x - 22, q.y - 22, 44, 44)
       this.sprites.draw(c, 'core' + g.skin, q.x, q.y, 24, g.time * 0.6, -1, fringe)
+      if (rush && q === g.cores[0]) {
+        c.strokeStyle = '#f6d48b'
+        c.lineWidth = 1.4
+        c.beginPath()
+        c.arc(q.x, q.y, 21, a - .55, a + .55)
+        c.stroke()
+      }
       if (overdrive && q === g.cores[0]) {
         c.strokeStyle = '#d6b6ff'
         c.lineWidth = 1.6

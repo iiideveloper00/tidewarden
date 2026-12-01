@@ -22,6 +22,18 @@
 .recipe-track small { color: #b7cfd1; }
 .recipe-track select { width: 100%; min-height: 44px; font: inherit; color: inherit; border-radius: 8px; border: 1px solid #527481; background: #142e3a; padding-inline: 8px; }
 .daily-strip { --accent: #ffd28d; }
-@media (min-height: 610px) {
-  .endless-draft .tide-brief > div { max-height: 88px; overflow-y: auto; overscroll-behavior: contain; }
+.opening-brief {
+  margin-top: 8px; border: 1px solid #456e68; border-radius: 7px;
+  background: #162c34; color: #d7eee7;
 }
+.opening-brief summary { min-height: 44px; padding: 6px 10px; display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.opening-brief summary::-webkit-details-marker { display: none; }
+.opening-brief summary span { margin-inline-start: auto; color: #b8ded0; font-size: .84rem; }
+.opening-brief summary::after { content: '▾'; }
+.opening-brief[open] summary::after { content: '▴'; }
+.opening-brief p { margin: 0 10px 8px; font-size: .84rem; }
+.opening-brief [role='group'] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 8px 8px; }
+.opening-brief button { display: grid; gap: 3px; align-content: start; min-height: 54px; padding: 6px; border: 1px solid #617d7d; border-radius: 5px; background: #243943; color: #e8f8ee; }
+.opening-brief button[aria-pressed='true'] { border-color: #eac886; background: #494039; color: #ffe9b7; }
+.opening-brief button[aria-pressed='true'] strong::after { content: ' ✓'; }
+.opening-brief button small { font-size: .8rem; }
