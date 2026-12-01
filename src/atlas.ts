@@ -19,18 +19,22 @@ export function mapMarkup(save: Save, route: Passage) {
       <span class="node-caption"><small>星域 ${number(i + 1)}</small><strong>${s.name}</strong><em>${sectorStatus(save, i)}</em></span></button>`,
   ).join('')
   return `<div class="chart-scroll" tabindex="0" aria-label="戰役航線，可上下滑動選取五個星域"><div class="chart-sheet"><canvas class="chart-paper" width="720" height="${CHART_HEIGHT * 2}" aria-hidden="true"></canvas>${nodes}</div></div>
-    <div id="route-detail">${routeDetails(save, route)}</div>`
+    <div id="route-detail">${routeDetails(save, route)}</div><div id="route-actions">${routeActions(save,route)}</div>`
+}
+export function routeActions(save: Save, route: Passage) {
+  const open = sectorOpen(save.campaign, route.sector)
+  const label = open ? '出航 · ' + SECTORS[route.sector].name : '通過' + SECTORS[route.sector - 1].name + '後開放'
+  return `<button class="secondary route-back" data-action="back" aria-label="返回甲板">${icon('chevron',18)}</button>
+    <button class="primary chart-launch" style="--accent:${SECTORS[route.sector].color}" data-action="campaign-start" ${open ? '' : 'disabled'}>${icon(open ? 'play' : 'branch',16)}${label}</button>`
 }
 export function routeDetails(save: Save, route: Passage) {
   const { sector, depth } = route, s = SECTORS[sector], k = save.campaign.keeper
-  const open = sectorOpen(save.campaign, sector)
   return `<section class="route-card" style="--accent:${s.color}" aria-label="所選星域">
     <div class="route-head"><div><small>星域 ${number(sector + 1)}<i></i>${FINAL_WAVE} 波航程</small><h3>${s.name}</h3></div><span class="weather-label">${icon('activity',15)}${s.weather}</span></div>
     <p class="route-tip">${s.tip}</p>
     <div class="route-foes"><canvas data-tile="boss${s.boss}" width="64" height="64" aria-hidden="true"></canvas><div><strong>終點首領 · ${CAPTAINS[s.boss].name}</strong><p>${s.kinds.map(k => SPECIES[k].name).join('、')}</p></div></div>
     <div class="route-options"><button data-action="keepers">${keeperArt(k)}<span><small>守夜人</small><b>${KEEPERS[k].name}</b></span>${icon('chevron',14)}</button>
-    <button data-action="depths">${icon('layers',21)}<span><small>深潮等級</small><b>${number(depth)} <em>/ 10</em></b></span>${icon('chevron',14)}</button></div>
-    <button class="primary wide chart-launch" data-action="campaign-start" ${open ? '' : 'disabled'}>${icon(open ? 'play' : 'branch',16)}${open ? '出航 · ' + s.name : '通過' + SECTORS[sector - 1].name + '後開放'}</button></section>`
+    <button data-action="depths">${icon('layers',21)}<span><small>深潮等級</small><b>${number(depth)} <em>/ 10</em></b></span>${icon('chevron',14)}</button></div></section>`
 }
 
 export function crewMarkup(save: Save, id: number) {

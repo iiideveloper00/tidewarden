@@ -1,4 +1,6 @@
 const paths: Record<string, string> = {
+  share: '<circle cx="6" cy="12" r="2.6"/><circle cx="17" cy="5" r="2.6"/><circle cx="17" cy="19" r="2.6"/><path d="m8.4 10.6 6.3-4.1m-6.3 6.9 6.3 4.1"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   gem: '<path d="m3 8 5-5h8l5 5-9 13zM3 8h18M8 3l4 18 4-18"/>',
   crystal: '<path d="m12 2 7 10-7 10-7-10zM12 2v20M5 12l7 3 7-3"/>',
   sound: '<path d="M3 9h4l5-4v14l-5-4H3zM16 8c3 2 3 6 0 8M19 5c5 4 5 10 0 14"/>',

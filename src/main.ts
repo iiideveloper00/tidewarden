@@ -1,11 +1,12 @@
 import './style.css'
 import './atlas.css'
 import './journal.css'
+import './harbor.css'
 import { bindConstellation, constellationMarkup } from './constellation'
 import { ARCHIVE_SIZE, archiveMarkup, bookEntry, bookMarkup, damageChart, drawEngraving, type ArchiveTab, type BookTab } from './logbook'
 import { claim, renew, MEDALS, settleJournal, unlockMedals, type Medal, type Period } from './journal'
 import { KEEPERS, SECTORS, FINAL_WAVE, depthLimit, keeperOpen, nextSector, sectorOpen, type Passage } from './campaign'
-import { crewMarkup, depthsMarkup, keeperArt, mapMarkup, routeDetails } from './atlas'
+import { crewMarkup, depthsMarkup, keeperArt, mapMarkup, routeActions, routeDetails } from './atlas'
 import { paintArt, paintChart } from './atlas-art'
 import { CARDS, CORES, EVOLUTIONS, cardName, dateKey, daily, FAMILIES, persist, RARITIES, readSave, SAVE_KEY, TALENTS } from './data'
 import { bossAt, CAPTAINS } from './encounters'
@@ -14,7 +15,9 @@ import { Game, type Result, type Voyage } from './game'
 import { icon, logo } from './icons'
 import { Renderer } from './render'
 import { Sprites } from './sprites'
-import { CX, CY } from './space'
+import { bindSteering, steerKey } from './steering'
+import { trainingMarkup, train } from './training'
+import { drawVoyageCard, cardFile, downloadCard, type CardVoyage } from './voyage-card'
 
 const $ = <T extends Element = HTMLElement>(s: string, parent: ParentNode = document) =>
   parent.querySelector<T>(s)!
@@ -26,6 +29,8 @@ sound.setVolume(save.volume)
 const pad = (n: number) => String(n).padStart(2, '0')
 const clock = (n: number) => Math.floor(n / 60) + ':' + pad(Math.floor(n) % 60)
 const format = (n: number) => n.toLocaleString('zh-TW')
+const compactNumber = new Intl.NumberFormat('zh-TW', { notation:'compact', maximumFractionDigits:1 })
+const deckNumber = (n: number) => n >= 10_000 ? compactNumber.format(n) : format(n).padStart(2,'0')
 const controlTips = {
   relative: '拇指可留在畫面下方。滑動帶領光核，放開再按也能接續原位。',
   offset: '光核瞄向指尖上方約一個指節，往內或往外拖曳可調整軌道。',
@@ -49,6 +54,10 @@ let activeDay = dateKey()
 let route: Passage = { sector: nextSector(save.campaign), depth: 0 }
 let mapScroll = 0, crewFromMap = false, previewKeeper = save.campaign.keeper
 let previewDepth = 0
+let lesson: ReturnType<typeof train> | undefined
+let voyageCard: CardVoyage | undefined, preparedCard: File | undefined
+let reportView: { eyebrow: string; title: string; html: string; scroll: number } | undefined
+let opener: HTMLButtonElement | undefined
 const root = $('#app')
 root.innerHTML = `<header class="topbar"><div class="top-inner"><div class="identity">${logo}<strong>TIDEWARDEN</strong><span class="identity-divider"></span><span class="terminal-title">守夜終端</span></div>
 <div class="tools"><div class="wallet">${icon('gem', 17)}<b data-dust></b><span>星塵</span></div><i></i><button class="iconbtn" data-action="mute" aria-label="靜音"></button><button class="iconbtn" data-action="settings" aria-label="設定">${icon('settings', 19)}</button></div></div></header>
@@ -84,18 +93,24 @@ function catalog(g: Game) {
   })
 }
 function refreshTools() {
-  document.querySelectorAll('[data-dust]').forEach((el) => (el.textContent = format(save.dust)))
+  document.documentElement.dataset.typeSize = save.typeSize
+  document.documentElement.classList.toggle('quiet-light', save.quietLight)
+  document.documentElement.classList.toggle('color-assist', save.colorAssist)
+  document.querySelectorAll<HTMLElement>('[data-dust]').forEach(el => {
+    el.title = format(save.dust) + ' 星塵'
+    el.textContent = el.closest('.wallet') && save.dust >= 10_000 ? compactNumber.format(save.dust) : format(save.dust)
+  })
   const mute = $('[data-action="mute"]')
   mute.innerHTML = icon(save.muted ? 'mute' : 'sound', 19)
   mute.setAttribute('aria-label', save.muted ? '開啟聲音' : '靜音')
   mute.setAttribute('aria-pressed', String(save.muted))
   mute.title = save.muted ? '開啟聲音' : '靜音'
 }
-function stat(ic: string, label: string, value: string) {
-  return `<div class="stat"><div class="stat-icon">${icon(ic, 22)}</div><div><span>${label}</span><strong>${value}</strong></div></div>`
+function stat(ic: string, label: string, value: string, full = value) {
+  return `<div class="stat"><div class="stat-icon">${icon(ic, 22)}</div><div><span>${label}</span><strong title="${full}">${value}</strong></div></div>`
 }
-function moduleCard(kind: string, en: string, title: string, desc: string, action: string) {
-  return `<button class="module ${kind}" data-action="${action}"><div class="card-art"></div><span class="module-copy"><small>${en}</small><strong>${title}</strong><span>${desc}</span></span></button>`
+function moduleCard(kind: string, title: string, desc: string, action: string) {
+  return `<button class="module ${kind}" data-action="${action}"><div class="card-art"></div><span class="module-copy"><strong>${title}</strong><span>${desc}</span></span></button>`
 }
 function home() {
   deck.hidden = false
@@ -105,21 +120,21 @@ function home() {
   renew(save.journal)
   activeDay = day.key
   deck.innerHTML = `<div class="deck-wrap">
-    <section class="hero" aria-label="星潮守夜人"><div class="hero-art"></div><div class="hero-glass"></div><i class="corner corner-a"></i><i class="corner corner-b"></i>
-      <div class="hero-copy"><div class="genre"><span class="signal"><i></i><i></i><i></i></span> ROGUELITE <b>/</b> 星域防衛</div>
-        <h1>星潮守夜人</h1><div class="wordmark">TIDEWARDEN</div>
-        <p>暗潮將至，孤燈未熄。<br>駕馭光核，守住星海中的最後一道防線。</p>
+    <section class="hero" aria-label="星潮守夜人"><div class="hero-art"></div><div class="hero-sky" aria-hidden="true"><i></i><i></i></div><div class="hero-glass"></div>
+      <div class="hero-station"><span class="signal"><i></i><i></i><i></i></span>漂流燈塔</div>
+      <div class="hero-copy"><div class="wordmark">TIDEWARDEN</div>
+        <h1>星潮守夜人</h1>
+        <p>暗潮將至，孤燈未熄。</p>
         <div class="hero-actions"><button class="primary" data-action="map">${icon('branch', 19)}星域戰役</button><button class="secondary" data-action="start">${icon('play', 16)}無盡守夜</button></div>
       </div>
-      <div class="location"><i></i> 漂流燈塔 <span>/ DRIFT BEACON</span></div>
     </section>
-    <section class="record" aria-label="守夜紀錄">${stat('wave', '最高波次', pad(save.best))}${stat('aim', '累計擊破', format(save.kills).padStart(2, '0'))}${stat('flag', '守夜次數', pad(save.runs))}</section>
-    ${bookEntry(save)}<section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><span>PREPARATION DECK</span><div class="rule"></div></div>
+    <section class="record" aria-label="守夜紀錄">${stat('wave','最高波次',deckNumber(save.best),format(save.best))}${stat('aim','累計擊破',deckNumber(save.kills),format(save.kills))}${stat('flag','守夜次數',deckNumber(save.runs),format(save.runs))}</section>
+    ${bookEntry(save)}<section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><div class="rule"></div></div>
       <button class="deck-crew" data-action="keepers">${keeperArt(save.campaign.keeper)}<span>守夜人名冊</span><small>現任 · ${KEEPERS[save.campaign.keeper].name}</small>${icon('chevron',16)}</button>
-      <div class="module-grid">${moduleCard('daily', 'DAILY CHALLENGE', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', 'TALENT TREE', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', 'CORE HANGAR', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
+      <div class="module-grid">${moduleCard('daily', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
     </section><button class="archive-entry" data-action="archive"><i class="entry-folio">${icon('archive',30)}</i><span><strong>暗潮圖鑑</strong><em>已登錄 ${save.journal.seen.length}／${ARCHIVE_SIZE} · 觀測與裝配筆記</em></span>${icon('chevron',18)}</button>
-    <button class="deck-guide" data-action="guide">${icon('book',16)}操作指南</button>
-    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.4</span></footer>
+    <div class="deck-links"><button class="deck-guide" data-action="guide">${icon('book',16)}操作指南</button><button class="deck-guide" data-action="settings">${icon('settings',16)}終端設定</button></div>
+    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.5</span></footer>
   </div>`
   refreshTools()
   drawTiles(deck)
@@ -176,13 +191,30 @@ function book(tab = bookTab) {
   drawEngraving(body)
 }
 function modal(name: string, eyebrow: string, title: string, content: string, close = true) {
+  const wasOpen = dialog.open, previous = page
+  const focused = document.activeElement instanceof HTMLButtonElement ? document.activeElement : undefined
+  if (!wasOpen) opener = focused
+  const scrollBefore = dialog.scrollTop
   page = name
   starChart = undefined
-  dialog.className = name === 'map' ? 'atlas-screen' : name === 'depths' ? 'depth-screen' : ['book','talents','archive'].includes(name) ? 'log-screen ' + name + '-screen' : name === 'result' ? 'report-screen' : ''
-  body.innerHTML = `<div class="modal-head"><div><span class="micro">${eyebrow}</span><h2 id="dialog-title">${title}</h2></div>${close ? `<button class="iconbtn" data-action="back" aria-label="返回">${icon('close', 18)}</button>` : ''}</div>${content}`
+  dialog.className = name === 'map' ? 'atlas-screen' : name === 'depths' ? 'depth-screen' : ['book','talents','archive'].includes(name) ? 'log-screen ' + name + '-screen' : name === 'result' ? 'report-screen sheet' : name === 'training' ? 'training-screen' : name === 'share' ? 'share-screen' : 'sheet'
+  dialog.dataset.page = name
+  const bottomBack = close && !['map','depths','share'].includes(name) && !(name === 'guide' && game)
+  const backLabel = name === 'keepers' && crewFromMap ? '返回星圖' : game?.phase === 'upgrade' ? '返回選卡' : game ? '返回暫停選單' : '返回甲板'
+  body.innerHTML = `<div class="modal-head"><div><span class="micro">${eyebrow}</span><h2 id="dialog-title" tabindex="-1">${title}</h2></div>${close ? `<button class="iconbtn" data-action="back" aria-label="返回">${icon('close', 18)}</button>` : ''}</div>${content}${bottomBack ? `<div class="sheet-return"><button data-action="back">${icon('chevron',15)}${backLabel}</button></div>` : ''}`
   if (!dialog.open) dialog.showModal()
   if ($('#medal-toast').parentElement !== dialog) dialog.append($('#medal-toast'), $('#toast'))
-  dialog.scrollTop = 0
+  if (previous === name && focused?.dataset.action) {
+    const equivalent = Array.from(body.querySelectorAll<HTMLButtonElement>('button')).find(b =>
+      b.dataset.action === focused.dataset.action && b.dataset.id === focused.dataset.id)
+    equivalent?.focus({ preventScroll:true })
+  } else $('#dialog-title').focus({ preventScroll:true })
+  dialog.scrollTop = previous === name ? scrollBefore : 0
+  if (!save.quietLight && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const entering = previous !== name ? body : body.querySelector('.book-scroll,.folio,.crew-art,.core-preview')
+    entering?.animate([{ opacity:.65, transform:'translateY(8px)' },{ opacity:1, transform:'none' }], { duration:180, easing:'ease-out' })
+  }
+  if (name === 'result') reportView = { eyebrow,title,html:content,scroll:0 }
 }
 function shut() {
   page = ''
@@ -236,7 +268,7 @@ function guide() {
   ]
   modal(
     'guide',
-    'FIELD MANUAL',
+    '漂流燈塔',
     '操作指南',
     `<div class="guide-list">${rows.map(([ic, t, d]) => `<div>${icon(ic, 24)}<article><h3>${t}</h3><p>${d}</p></article></div>`).join('')}</div><button class="primary wide" data-action="${game ? 'back' : 'map'}">${icon(game ? 'check' : 'branch', 16)}${game ? '回到暫停選單' : '前往戰役星圖'}</button>`,
   )
@@ -245,7 +277,7 @@ function dailyPanel() {
   const day = daily()
   modal(
     'daily',
-    'DAILY CHALLENGE',
+    '每日換發',
     '每日挑戰',
     `<div class="feature-banner daily"><img src="/art/daily.png" alt=""><div><small>${day.key.replaceAll('-', ' / ')}</small><h3>${day.name}</h3></div></div><p class="lead">${day.text}</p><p class="muted">同一天的來襲序列與升級選項固定。挑戰採用標準光核數值，星塵照常結算。</p><div class="panel-line"><span>今日最佳</span><b>${save.dailyKey === day.key ? save.dailyBest : 0} 波</b></div><button class="primary wide" data-action="daily-start">${icon('play', 16)}進入今日挑戰</button>`,
   )
@@ -259,10 +291,10 @@ function corePanel() {
     owned = save.skins.includes(selectedCore)
   modal(
     'cores',
-    'CORE HANGAR',
+    '光核外型與裝配',
     '光核工坊',
     `<div class="core-preview" style="--glow:${current.color}"><div class="orbit-line"></div><canvas class="core-display" width="160" height="160"></canvas></div>
-    <div class="skin-heading"><div><small>CORE / ${pad(selectedCore + 1)}</small><h3>${current.name}</h3></div><b class="currency">${icon('gem', 15)} ${save.dust}</b></div><p class="muted">${current.desc}</p>
+    <div class="skin-heading"><div><small>光核 ／ ${pad(selectedCore + 1)}</small><h3>${current.name}</h3></div><b class="currency">${icon('gem', 15)} ${save.dust}</b></div><p class="muted">${current.desc}</p>
     <div class="skin-tabs">${CORES.map((s, i) => `<button data-action="pick-core" data-id="${i}" class="${i === selectedCore ? 'selected' : ''}" style="--glow:${s.color}">${icon('crystal', 19)}${s.name}</button>`).join('')}</div>
     <button class="primary wide" data-action="equip" ${selectedCore === save.skin || (!owned && (current.medal || save.dust < current.cost)) ? 'disabled' : ''}>${icon(owned ? 'check' : 'gem', 16)}${selectedCore === save.skin ? '已裝配' : owned ? '裝配光核' : current.medal ? '成就限定 · ' + current.medal : '以 ' + current.cost + ' 星塵解鎖'}${!owned && save.dust < current.cost ? ' · 星塵不足' : ''}</button>`,
   )
@@ -276,7 +308,7 @@ function settings() {
     const percent = Math.round(save[id] * 100)
     return `<label class="setting slider"><span>${label}</span><input type="range" data-setting="${id}" min="0" max="100" value="${percent}"><output>${percent}%</output></label>`
   }
-  const segment = (key: 'control' | 'hand', title: string, options: string[][]) =>
+  const segment = (key: 'control' | 'hand' | 'typeSize', title: string, options: string[][]) =>
     `<fieldset class="mode-picker"><legend>${title}</legend><div>${options.map(([id, label]) =>
       `<label><input type="radio" name="${key}" data-setting="${key}" value="${id}" ${save[key] === id ? 'checked' : ''}><span>${label}</span></label>`
     ).join('')}</div></fieldset>`
@@ -285,12 +317,20 @@ function settings() {
     '守夜終端',
     '終端設定',
     `<div class="settings-list">
+      <h3 class="setting-group">閱讀與光效</h3>
+      ${segment('typeSize', '介面字級', [['standard','標準'],['large','大字'],['larger','特大']])}
+      ${toggle('colorAssist','色盲友善模式',save.colorAssist)}
+      <p class="setting-note assist-legend"><span><i></i>友彈 · 淡藍線</span><span><i></i>敵彈 · 琥珀空心菱形</span></p>
+      ${toggle('quietLight','減少閃爍',save.quietLight)}
+      <p class="setting-note">收起全場閃光、鏡頭與選單動態，保留射線預警。</p>
+      <h3 class="setting-group">操控與訓練</h3>
+      <button class="practice-entry" data-action="practice">${icon('hand',22)}重看新手教學${icon('chevron',16)}</button>
       ${segment('control', '光核操作', [['relative', '相對拖曳'], ['offset', '指尖上方'], ['direct', '直接指向']])}
       <p class="setting-note" id="control-tip">${controlTips[save.control]}</p>
       ${segment('hand', '拇指操作側', [['left', '左手'], ['right', '右手']])}
       ${toggle('haptics', '裝置震動', save.haptics)}
       ${typeof navigator.vibrate === 'function' ? '' : '<p class="setting-note">此瀏覽器未提供裝置震動。</p>'}
-      ${slider('intensity', '鏡頭與閃光強度')}
+      <h3 class="setting-group">戰場與音效</h3>${slider('intensity', '鏡頭與閃光強度')}
       ${toggle('shake', '畫面震動', save.shake)}${toggle('effects', '高密度粒子', save.effects)}
       ${slider('volume', '主音量')}${toggle('muted', '靜音', save.muted)}</div>
       <button class="secondary wide" data-action="fullscreen">${icon('expand', 17)}${document.fullscreenElement ? '離開全螢幕' : '切換全螢幕'}</button>`,
@@ -371,20 +411,65 @@ async function finish(retired = false) {
     settleJournal(save.journal,r,voyage.weather?.sector.name ?? (r.dailyKey ? '每日挑戰' : '無盡守夜'))
   })
   sound.setScene('pause')
+  const outcome = won ? '星域通航' : retired ? '守夜返航' : '守夜結算'
+  voyageCard = { report:r, outcome, serial:save.runs, seed:voyage.seed, skin:voyage.save.skin,
+    date:r.dailyKey || dateKey(), keeper:voyage.keeper?.name ?? '標準配裝',
+    place:voyage.weather ? voyage.weather.sector.name + ' · 深潮 ' + voyage.depth : r.dailyKey ? '每日挑戰' : '無盡守夜',
+    accent:voyage.weather?.sector.color ?? (r.dailyKey ? '#91b8d5' : '#80cbb8') }
   modal(
     'result',
     game.passage ? game.weather!.sector.name + '　／　深潮 ' + game.depth : '守夜航行紀錄',
-    won ? '星域通航' : retired ? '守夜返航' : '守夜結算',
+    outcome,
     `${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
     <div class="reward">${icon('gem', 32)}<div><small>本局航行星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
     <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
     <div class="report-chips"><span>最高連擊 <b>×${r.combo}</b></span><span>爆發 <b>${r.bursts}</b></span><span>攔彈 <b>${r.blocks}</b></span></div>${damageChart(r.weapons,'本局武器傷害')}
     ${voyageMedals.length ? '<details class="awards-report"><summary>'+icon('star',17)+' 本航次獲得 '+voyageMedals.length+' 枚勳章<span>＋'+voyageMedals.reduce((sum,m)=>sum+m.dust,0)+' 星塵</span></summary>'+voyageMedals.map(m=>'<p>'+icon(m.icon,16)+m.title+'<b>'+(m.skin ? CORES[m.skin].name+'光核 · ' : '')+'＋'+m.dust+'</b></p>').join('')+'</details>' : ''}
-    <div class="result-actions"><button class="secondary" data-action="home">返回甲板</button>${game.passage ? '<button class="primary" data-action="result-map">' + icon('branch',16) + '返回星圖</button>' : '<button class="primary" data-action="again">' + icon('play',15) + '再次守夜</button>'}</div>`,
+    <div class="result-actions"><button class="share-entry" data-action="share-card">${icon('share',18)}製作戰績分享圖</button><button class="secondary" data-action="home">返回甲板</button>${game.passage ? '<button class="primary" data-action="result-map">' + icon('branch',16) + '返回星圖</button>' : '<button class="primary" data-action="again">' + icon('play',15) + '再次守夜</button>'}</div>`,
     false,
   )
 }
+async function previewCard() {
+  if (!voyageCard || !reportView) return
+  reportView.scroll = dialog.scrollTop
+  const v = voyageCard
+  modal('share','返航紀念 · 直式圖卡','戰績分享圖',
+    `<figure class="share-proof"><canvas role="img"></canvas></figure><div class="share-dock"><p role="status">正在製作圖卡…</p><div class="share-buttons">
+    <button class="secondary" data-action="back">返回戰報</button>
+    <button class="secondary" data-action="download" disabled>${icon('download',16)}下載</button>
+    <button class="primary" data-action="native-share" hidden>${icon('share',16)}分享</button></div></div>`)
+  const canvas = $<HTMLCanvasElement>('.share-proof canvas')
+  try {
+    drawVoyageCard(canvas,v,sprites)
+    const file = preparedCard ?? await cardFile(canvas,v)
+    if (!canvas.isConnected) return
+    preparedCard = file
+    let share = false
+    try { share = !!navigator.share && !!navigator.canShare?.({ files:[file] }) }
+    catch { /* A restrictive embed can still download the file. */ }
+    $('.share-dock p').textContent = 'PNG　／　1080 × 1350'
+    const download = $<HTMLButtonElement>('[data-action="download"]')
+    download.disabled = false
+    if (!share) download.className = 'primary'
+    $('[data-action="native-share"]').hidden = !share
+  } catch {
+    if (!canvas.isConnected) return
+    $('.share-dock p').textContent = '圖卡產生失敗，可再試一次。'
+    const retry = $<HTMLButtonElement>('[data-action="download"]')
+    retry.disabled = false
+    retry.textContent = '重新製作'
+    retry.dataset.action = 'share-card'
+  }
+}
 function back() {
+  if (page === 'training') { lesson?.exit(); return }
+  if (page === 'share' && reportView) {
+    const view = reportView
+    modal('result',view.eyebrow,view.title,view.html,false)
+    dialog.scrollTop = view.scroll
+    $('[data-action="share-card"]').focus({ preventScroll:true })
+    return
+  }
   if (page === 'keepers') { closeCrew(); return }
   if (page === 'depths') { mapPanel(); return }
   if ((page === 'archive' || page === 'recipes') && game?.phase === 'upgrade') {
@@ -401,7 +486,12 @@ function back() {
     return
   }
   shut()
-  if (!game) home()
+  if (!game) {
+    home()
+    const trigger = opener?.isConnected ? opener : Array.from(deck.querySelectorAll<HTMLButtonElement>('button')).find(b =>
+      b.dataset.action === opener?.dataset.action && b.dataset.id === opener?.dataset.id)
+    trigger?.focus({preventScroll:true})
+  }
 }
 function resume() {
   if (!game || game.phase !== 'battle') return
@@ -409,18 +499,18 @@ function resume() {
   paused = false
   prevTime = performance.now()
   accumulator = 0
-  lastTap = 0
   sound.setScene(game.musicScene)
   $('#arena').focus({ preventScroll: true })
 }
 function leave() {
   cancelAnimationFrame(frameId)
   resetTouch()
-  resetTouch = clearTap
+  resetTouch = () => {}
   game?.haptics.cancel()
   paint?.destroy()
   game = undefined
   paint = undefined
+  preparedCard = voyageCard = reportView = undefined
   paused = false
   battle.innerHTML = ''
   sound.setScene('deck')
@@ -499,13 +589,7 @@ function loop(t: number) {
   }
   frameId = requestAnimationFrame(loop)
 }
-let lastTap = 0,
-  lastTapX = 0,
-  lastTapY = 0
-function clearTap() {
-  lastTap = 0
-}
-let resetTouch = clearTap
+let resetTouch = () => {}
 function wireArena() {
   const canvas = $<HTMLCanvasElement>('#arena')
   // Mobile browsers can suppress the compatibility click immediately after a drag.
@@ -517,77 +601,10 @@ function wireArena() {
     const touch = e.changedTouches[0]
     if (button.contains(document.elementFromPoint(touch.clientX, touch.clientY))) button.click()
   }, { passive: false })
-  let pointer: number | undefined,
-    downX = 0,
-    downY = 0,
-    downTime = 0,
-    moved = false,
-    lastX = 0, lastY = 0, aimX = 0, aimY = 0
-  resetTouch = () => {
-    const id = pointer
-    pointer = undefined
-    if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
-    if (game) game.aiming = false
-    lastTap = 0
-  }
-  const move = (e: PointerEvent) => {
-    if (!paint || !game) return
-    if (save.control === 'relative') {
-      aimX += paint.dragDistance(e.clientX - lastX) * 1.35
-      aimY += paint.dragDistance(e.clientY - lastY) * 1.35
-      const radius = Math.hypot(aimX, aimY)
-      if (radius > 151) {
-        aimX *= 151 / radius
-        aimY *= 151 / radius
-      }
-      game.move(CX + aimX, CY + aimY)
-    } else {
-      const offset = save.control === 'offset'
-      const p = paint.point(e.clientX + (offset ? (save.hand === 'left' ? 18 : -18) : 0), e.clientY - (offset ? 58 : 0))
-      game.move(p.x, p.y)
-    }
-    lastX = e.clientX
-    lastY = e.clientY
-  }
-  canvas.onpointerdown = (e) => {
-    if (!game || paused || pointer !== undefined || e.button !== 0) return
-    pointer = e.pointerId
-    canvas.setPointerCapture(pointer)
-    downX = lastX = e.clientX
-    downY = lastY = e.clientY
-    aimX = Math.cos(game.targetAngle) * game.targetRadius
-    aimY = Math.sin(game.targetAngle) * game.targetRadius
-    game.aiming = true
-    downTime = performance.now()
-    moved = false
-    move(e)
-  }
-  canvas.onpointermove = (e) => {
-    if (e.pointerId === pointer && !paused) {
-      moved ||= Math.hypot(e.clientX - downX, e.clientY - downY) > 13
-      move(e)
-    }
-  }
-  canvas.onpointerup = (e) => {
-    if (e.pointerId !== pointer) return
-    pointer = undefined
-    if (game) game.aiming = false
-    const now = performance.now()
-    if (!moved && !paused && now - downTime < 300) {
-      if (lastTap > 0 && now - lastTap < 350 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 36) {
-        game?.burst()
-        lastTap = 0
-        hud(true)
-      } else {
-        lastTap = now
-        lastTapX = e.clientX
-        lastTapY = e.clientY
-      }
-    } else lastTap = 0
-  }
-  canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
-    if (e.pointerId === pointer) resetTouch()
-  }
+  resetTouch = bindSteering(canvas, game!, paint!, () => !paused, () => {
+    game?.burst()
+    hud(true)
+  })
 }
 function refreshLoadout() {
   if (!game) return
@@ -600,7 +617,23 @@ function refreshLoadout() {
     }).join('')
     : '<p class="muted">通過第一波後選擇升級。</p>'
 }
+function practice(next?: Voyage) {
+  if (lesson) return
+  modal('training','漂流燈塔 · 練習海域','初航訓練',trainingMarkup(),false)
+  lesson = train(body,save,sound,sprites,next ? '開始守夜' : '返回設定',
+    () => { void editProfile(()=>{ save.training = 'complete' }) },
+    complete => {
+      lesson = undefined
+      if (!complete && save.training === 'new') void editProfile(()=>{ if (save.training === 'new') save.training = 'skipped' })
+      if (next) launch(next)
+      else { sound.setScene(game ? 'pause' : 'deck'); settings(); $('[data-action="practice"]').focus() }
+    })
+}
 function start(m: Voyage) {
+  if (save.training === 'new') practice(m)
+  else launch(m)
+}
+function launch(m: Voyage) {
   if (typeof m === 'object' && (!sectorOpen(save.campaign, m.sector) || m.depth < 0 || m.depth > depthLimit(save.campaign))) return
   cancelAnimationFrame(frameId)
   resetTouch()
@@ -611,8 +644,8 @@ function start(m: Voyage) {
   paused = false
   evaluated = false
   lastHud = ''
-  lastTap = 0
   voyageMedals = []
+  preparedCard = voyageCard = reportView = undefined
   game = new Game(save, sound, m)
   deck.hidden = true
   battle.hidden = false
@@ -642,6 +675,26 @@ document.addEventListener('click', async (e) => {
   sound.unlock()
   if (a !== 'mute' && a !== 'burst') sound.play('tap')
   switch (a) {
+    case 'practice':
+      practice()
+      break
+    case 'share-card':
+      await previewCard()
+      break
+    case 'download':
+      if (preparedCard) downloadCard(preparedCard)
+      break
+    case 'native-share':
+      if (!preparedCard) break
+      btn.disabled = true
+      $('.share-dock p').textContent = 'PNG　／　1080 × 1350'
+      try {
+        await navigator.share({ files:[preparedCard], title:'星潮守夜人 · 航行戰報' })
+      } catch (error) {
+        if (btn.isConnected && !(error instanceof DOMException && error.name === 'AbortError'))
+          $('.share-dock p').textContent = '此裝置未能開啟分享，可點「下載」儲存。'
+      } finally { btn.disabled = false }
+      break
     case 'map':
       mapPanel(true)
       break
@@ -657,6 +710,7 @@ document.addEventListener('click', async (e) => {
       route.sector = Number(id)
       body.querySelectorAll<HTMLButtonElement>('.star-node').forEach(b => b.setAttribute('aria-pressed', String(b === btn)))
       $('#route-detail').innerHTML = routeDetails(save, route)
+      $('#route-actions').innerHTML = routeActions(save, route)
       paintArt($('#route-detail'))
       drawTiles($('#route-detail'))
       break
@@ -839,16 +893,23 @@ document.addEventListener('input', async (e) => {
     if (key === 'volume') sound.setVolume(save.volume)
     $('output', el.parentElement!).textContent = el.value + '%'
   }
-  if (key === 'muted' || key === 'shake' || key === 'effects' || key === 'haptics') {
+  if (key === 'muted' || key === 'shake' || key === 'effects' || key === 'haptics' || key === 'quietLight' || key === 'colorAssist') {
     const value = el.checked
     await editProfile(()=>{ save[key] = value })
     if (key === 'muted') sound.setMuted(save.muted)
     if (key === 'haptics' && !save.haptics) game?.haptics.cancel()
+    if (key === 'colorAssist' || key === 'quietLight') paint?.draw()
+  }
+  if (key === 'typeSize' && (el.value === 'standard' || el.value === 'large' || el.value === 'larger')) {
+    const value = el.value
+    await editProfile(()=>{ save.typeSize = value })
+    paint?.draw()
   }
   if (key === 'control' && (el.value === 'relative' || el.value === 'direct' || el.value === 'offset')) {
     const value = el.value
     await editProfile(()=>{ save.control = value })
-    $('#control-tip').textContent = controlTips[save.control]
+    const tip = body.querySelector('#control-tip')
+    if (tip) tip.textContent = controlTips[save.control]
   }
   if (key === 'hand' && (el.value === 'left' || el.value === 'right')) {
     const value = el.value
@@ -876,13 +937,7 @@ document.addEventListener('keydown', (e) => {
     game.burst()
     hud(true)
   }
-  if (e.key.startsWith('Arrow')) {
-    e.preventDefault()
-    if (e.key === 'ArrowLeft') game.targetAngle -= 0.14
-    if (e.key === 'ArrowRight') game.targetAngle += 0.14
-    if (e.key === 'ArrowUp') game.targetRadius = Math.min(151, game.targetRadius + 8)
-    if (e.key === 'ArrowDown') game.targetRadius = Math.max(46, game.targetRadius - 8)
-  }
+  steerKey(e, game)
 })
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && game && !paused) pause()
@@ -912,7 +967,8 @@ window.addEventListener('storage',e=>{
   starChart?.refresh()
 })
 home()
-void editProfile(()=>renew(save.journal)).then(()=>{ if (!game && !dialog.open) home() })
+const initialAwards = save.journal.awards.length
+void editProfile(()=>renew(save.journal)).then(()=>{ if (!game && !dialog.open && (save.journal.awards.length !== initialAwards || !stored)) home() })
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   const cacheOffline = () => {
     void navigator.serviceWorker.register('/sw.js').catch(() => toast('瀏覽器未能儲存離線版本'))

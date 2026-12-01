@@ -100,6 +100,7 @@ export class Renderer {
     readonly sprites: Sprites,
     readonly game: Game,
     private readonly wavefront: HTMLElement,
+    private readonly practice = false,
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!
     this.sky = makeSky(game.seed, game.passage?.sector)
@@ -224,7 +225,7 @@ export class Renderer {
   }
   private warnings(e: Enemy) {
     const c = this.ctx
-    if (e.boss >= 4 && e.age < 1.6 && this.game.save.intensity > 0) {
+    if (e.boss >= 4 && e.age < 1.6 && this.game.save.intensity > 0 && !this.game.save.quietLight) {
       const t = e.age / 1.6,
         fade = Math.sin(Math.PI * t) * this.game.save.intensity
       const ink = CAPTAINS[e.boss].color
@@ -267,7 +268,7 @@ export class Renderer {
       c.globalAlpha = 1
     }
     if (e.windup <= 0) return
-    const col = e.boss >= 0 ? CAPTAINS[e.boss].color : '#ff9b9b'
+    const col = this.game.save.colorAssist ? '#ffd176' : e.boss >= 0 ? CAPTAINS[e.boss].color : '#ff9b9b'
     if (e.boss === 5) {
       for (const x of [e.anchorX, e.otherX]) {
         this.sight(e.x, e.y, x, e.anchorY, col)
@@ -294,7 +295,8 @@ export class Renderer {
       g = this.game,
       k = this.scale * this.ratio,
       col = CORES[g.save.skin].color
-    const strength = g.save.intensity
+    const strength = g.save.quietLight ? 0 : g.save.intensity
+    const typeScale = g.save.typeSize === 'larger' ? 1.3 : g.save.typeSize === 'large' ? 1.15 : 1
     const waveVisible = g.burstFlash > 0 && strength > 0
     if (this.wavefront.hidden === waveVisible) this.wavefront.hidden = !waveVisible
     if (waveVisible) {
@@ -418,7 +420,7 @@ export class Renderer {
       }
       c.globalAlpha = e.submerged ? 0.12 : e.hidden ? 0.21 : 1
       if (!boss && g.weather?.active('mist') && (g.cores[0].x - e.x) ** 2 + (g.cores[0].y - e.y) ** 2 > FOG_REACH ** 2) c.globalAlpha *= 0.38
-      if (e.flash > 0) c.globalCompositeOperation = 'lighter'
+      if (e.flash > 0 && !g.save.quietLight) c.globalCompositeOperation = 'lighter'
       this.sprites.draw(
         c,
         boss ? 'boss' + e.boss : SPECIES[e.kind].art,
@@ -429,6 +431,13 @@ export class Renderer {
       )
       if (e.flash > 0) c.globalCompositeOperation = 'source-over'
       c.globalAlpha = 1
+      if (this.practice && g.wave === 1) {
+        this.circle(e.x, e.y, 18, '#ffd794', 1.4)
+        c.font = '600 ' + 14 * typeScale + 'px system-ui'
+        c.textAlign = 'center'
+        c.fillStyle = '#ffe5b5'
+        c.fillText('靶鰩', e.x, e.y - 27)
+      }
       if (e.barrier > 0) {
         this.circle(e.x, e.y, e.r + 4, '#90dfff', 1.8)
         this.circle(e.x, e.y, e.r + 6, '#6bc4ff55')
@@ -439,9 +448,9 @@ export class Renderer {
         const x = clamp(e.x, 24, W - 24),
           y = clamp(e.y - e.r - 8, 20, H - 16)
         c.fillStyle = '#0b1624e8'
-        c.fillRect(x - 20, y - 11, 40, 14)
-        c.fillStyle = mark.color
-        c.font = 'bold 11px system-ui'
+        c.fillRect(x - 20 * typeScale, y - 11 * typeScale, 40 * typeScale, 14 * typeScale)
+        c.fillStyle = g.save.colorAssist ? '#ffd176' : mark.color
+        c.font = 'bold ' + 11 * typeScale + 'px system-ui'
         c.textAlign = 'center'
         c.fillText('◆ ' + mark.name, x, y)
       }
@@ -468,7 +477,7 @@ export class Renderer {
     }
     c.globalAlpha = 1
     for (const drone of g.drones) this.sprites.draw(c, 'drone', drone.x, drone.y, 19, g.time * 1.6 + Math.PI / 2)
-    c.globalCompositeOperation = 'lighter'
+    c.globalCompositeOperation = g.save.quietLight ? 'source-over' : 'lighter'
     c.lineCap = 'round'
     // All rounds of the same faction share a radius for the duration of a wave.
     // Batch their trails and hot centers into four strokes, even in a dense barrage.
@@ -478,7 +487,7 @@ export class Renderer {
         trail = hot ? 0.023 : 0.045
       c.globalAlpha = hot ? 1 : 0.28
       const gold = g.lv('prism') || g.lv('return') || g.lv('quake')
-      c.strokeStyle = hostile
+      c.strokeStyle = g.save.colorAssist ? (hostile ? '#ffcb70' : '#8edfff') : hostile
         ? hot
           ? '#ffa4ac'
           : '#fa6991'
@@ -493,13 +502,21 @@ export class Renderer {
       c.beginPath()
       for (const p of g.bullets.items) {
         if (!p.alive || p.enemy !== hostile) continue
+        if (g.save.colorAssist && hostile && hot) {
+          c.moveTo(p.x, p.y - 5)
+          c.lineTo(p.x + 4, p.y)
+          c.lineTo(p.x, p.y + 5)
+          c.lineTo(p.x - 4, p.y)
+          c.closePath()
+          continue
+        }
         c.moveTo(p.x, p.y)
         c.lineTo(p.x - p.vx * trail, p.y - p.vy * trail)
       }
       c.stroke()
     }
     for (const p of g.sparks.items) {
-      c.globalAlpha = clamp(p.life / p.max, 0, 1)
+      c.globalAlpha = clamp(p.life / p.max, 0, 1) * (g.save.quietLight ? 0.45 : 1)
       c.fillStyle = p.color
       if (p.kind === 0 && g.save.effects) {
         c.strokeStyle = p.color
@@ -537,7 +554,7 @@ export class Renderer {
     for (const b of g.bolts.items) {
       c.strokeStyle = b.color
       c.lineWidth = 1.8
-      c.globalAlpha = Math.min(1, b.life * 8)
+      c.globalAlpha = Math.min(g.save.quietLight ? 0.45 : 1, b.life * 8)
       c.beginPath()
       c.moveTo(b.x, b.y)
       c.lineTo((b.x * 2 + b.tx) / 3 + 5, (b.y * 2 + b.ty) / 3 - 6)
@@ -546,7 +563,7 @@ export class Renderer {
       c.stroke()
     }
     for (const r of g.rings.items) {
-      c.globalAlpha = Math.max(0, r.life / r.max)
+      c.globalAlpha = Math.max(0, r.life / r.max) * (g.save.quietLight ? 0.4 : 1)
       this.circle(r.x, r.y, r.r, r.color, r.end > 150 ? 5 : 1.7)
     }
     if (g.cinema > 0 && strength > 0) {
@@ -571,7 +588,7 @@ export class Renderer {
     c.globalAlpha = 1
     c.lineCap = 'butt'
     c.textAlign = 'center'
-    c.font = 'bold 10px ui-monospace, monospace'
+    c.font = 'bold ' + 11 * typeScale + 'px ui-monospace, monospace'
     for (const l of g.labels.items) {
       c.globalAlpha = clamp(l.life * 3, 0, 1)
       c.fillStyle = l.color
@@ -585,7 +602,7 @@ export class Renderer {
       c.fillRect(70, 15, 260, 28)
       const info = CAPTAINS[b.boss]
       c.fillStyle = info.color
-      c.font = 'bold 13px system-ui'
+      c.font = 'bold ' + 13 * typeScale + 'px system-ui'
       c.fillText(info.name + '　·　' + info.stages[b.stage - 1], CX, 29)
       c.fillStyle = '#513449'
       c.fillRect(83, 34, 234, 3)
@@ -594,9 +611,9 @@ export class Renderer {
       c.fillStyle = '#131d29'
       for (const f of [0.33, 0.66]) c.fillRect(83 + 234 * f, 33, 2, 5)
     }
-    if (g.banner > 0 && g.cinema === 0 && (g.wave % 5 !== 0 || g.boss?.alive)) {
+    if (!this.practice && g.banner > 0 && g.cinema === 0 && (g.wave % 5 !== 0 || g.boss?.alive)) {
       c.globalAlpha = Math.min(1, g.banner * 2)
-      c.font = 'bold 13px system-ui'
+      c.font = 'bold ' + 13 * typeScale + 'px system-ui'
       c.fillStyle = g.boss ? CAPTAINS[g.boss.boss].color : '#92e8d9'
       c.fillText(
         g.boss ? CAPTAINS[g.boss.boss].entry : '第 ' + String(g.wave).padStart(2, '0') + ' 波',
@@ -608,20 +625,20 @@ export class Renderer {
         : SPECIES.find((s, i) => i >= Kind.Brood && s.wave === g.wave)
       const front = frontAt(g.wave)
       if (front) {
-        c.font = 'bold 16px system-ui'
+        c.font = 'bold ' + 16 * typeScale + 'px system-ui'
         c.fillText(front.name, CX, CY - 62)
-        c.font = '13px system-ui'
+        c.font = 13 * typeScale + 'px system-ui'
         c.fillText(front.notice, CX, CY - 42)
       }
       if (debut || g.boss) {
-        c.font = 'bold 15px system-ui'
-        c.fillText(g.boss ? CAPTAINS[g.boss.boss].name : debut!.name + ' · ' + debut!.trait, CX, CY - 63)
+        c.font = 'bold ' + 15 * typeScale + 'px system-ui'
+        c.fillText(g.boss ? CAPTAINS[g.boss.boss].name : debut!.name + ' · ' + debut!.trait, CX, CY - 63, W - 20)
       }
       c.globalAlpha = 1
     }
-    if (g.wave === 1 && g.waveTime < 5) {
+    if (!this.practice && g.wave === 1 && g.waveTime < 5) {
       c.globalAlpha = Math.min(1, 5 - g.waveTime)
-      c.font = '13px system-ui'
+      c.font = 13 * typeScale + 'px system-ui'
       c.fillStyle = '#c5dedb'
       c.fillText(
         g.save.control === 'relative'
@@ -641,16 +658,16 @@ export class Renderer {
       c.fillStyle = boss ? '#ffdb98' : '#b6ffeb'
       c.fillRect(CX - 66, y - 9, 17, 1)
       c.fillRect(CX + 49, y - 9, 17, 1)
-      c.font = 'bold 20px system-ui'
+      c.font = 'bold ' + 20 * typeScale + 'px system-ui'
       c.fillText(boss ? '首領擊破' : '星潮爆發', CX, y)
       if (boss) {
-        c.font = '12px system-ui'
+        c.font = 12 * typeScale + 'px system-ui'
         c.fillText(CAPTAINS[g.defeatedBoss].name, CX, y + 20)
       }
       c.globalAlpha = 1
     }
     if (g.pickupTime > 0) {
-      c.font = 'bold 13px system-ui'
+      c.font = 'bold ' + 13 * typeScale + 'px system-ui'
       const width = c.measureText(g.pickupText).width + 28
       c.globalAlpha = Math.min(1, g.pickupTime * 4)
       c.fillStyle = '#14212def'

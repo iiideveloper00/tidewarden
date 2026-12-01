@@ -189,6 +189,10 @@ export interface Save {
   effects: boolean
   haptics: boolean
   intensity: number
+  colorAssist: boolean
+  quietLight: boolean
+  typeSize: 'standard' | 'large' | 'larger'
+  training: 'new' | 'skipped' | 'complete'
   control: 'relative' | 'offset' | 'direct'
   hand: 'left' | 'right'
   dailyKey: string
@@ -196,6 +200,7 @@ export interface Save {
 }
 export const SAVE_KEY = 'tidewarden.harbor.v1'
 export function readSave(): Save {
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const base: Save = {
     journal: blankJournal(),
     campaign: emptyLog(),
@@ -211,7 +216,11 @@ export function readSave(): Save {
     shake: true,
     effects: true,
     haptics: true,
-    intensity: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 0.75,
+    intensity: reduced ? 0 : 0.75,
+    colorAssist: false,
+    quietLight: reduced,
+    typeSize: 'standard',
+    training: 'new',
     control: 'relative',
     hand: 'right',
     dailyKey: '',
@@ -223,8 +232,11 @@ export function readSave(): Save {
     if (raw && v && typeof v === 'object') base.control = 'direct'
     for (const key of ['dust', 'best', 'kills', 'runs', 'dailyBest'] as const)
       if (Number.isSafeInteger(v[key]) && v[key] >= 0) base[key] = v[key]
-    for (const key of ['muted', 'shake', 'effects', 'haptics'] as const)
+    for (const key of ['muted', 'shake', 'effects', 'haptics', 'colorAssist', 'quietLight'] as const)
       if (typeof v[key] === 'boolean') base[key] = v[key]
+    if (v.typeSize === 'large' || v.typeSize === 'larger') base.typeSize = v.typeSize
+    if (v.training === 'skipped' || v.training === 'complete' || v.training === 'new') base.training = v.training
+    else if (base.runs || base.kills || base.best) base.training = 'skipped'
     if (Number.isFinite(v.intensity)) base.intensity = Math.min(1, Math.max(0, v.intensity))
     if (v.control === 'relative' || v.control === 'offset' || v.control === 'direct') base.control = v.control
     if (v.hand === 'left' || v.hand === 'right') base.hand = v.hand

@@ -114,7 +114,7 @@ button:active:enabled {
 }
 .identity strong {
   font-family: 'Arial Black', 'Segoe UI', sans-serif;
-  font-size: 21px;
+  font-size: 1.3125rem;
   line-height: 1;
   letter-spacing: 1px;
   font-style: italic;
@@ -129,7 +129,7 @@ button:active:enabled {
   margin: 0 4px;
 }
 .terminal-title {
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: #95a4ad;
   letter-spacing: 2px;
   font-weight: 600;
@@ -150,11 +150,11 @@ button:active:enabled {
   color: #c7b1ff;
 }
 .wallet b {
-  font: 700 15px var(--mono);
+  font: 700 0.9375rem var(--mono);
 }
 .wallet span {
   color: #b4bcca;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .iconbtn {
   width: 35px;
@@ -243,7 +243,7 @@ button:active:enabled {
   gap: 9px;
   border-radius: 3px;
   font:
-    700 11px/1.4 var(--mono),
+    700 0.6875rem/1.4 var(--mono),
     var(--sans);
   letter-spacing: 1.1px;
 }
@@ -269,7 +269,7 @@ button:active:enabled {
   height: 10px;
 }
 .hero h1 {
-  font-size: clamp(54px, 5.15vw, 81px);
+  font-size: clamp(3.375rem, 5.15vw, 5.0625rem);
   line-height: 1.13;
   letter-spacing: 0.027em;
   font-weight: 950;
@@ -279,7 +279,7 @@ button:active:enabled {
 }
 .wordmark {
   color: var(--mint);
-  font: 800 clamp(18px, 1.65vw, 25px)/1.3 var(--mono);
+  font: 800 clamp(1.125rem, 1.65vw, 1.5625rem)/1.3 var(--mono);
   letter-spacing: 0.285em;
   margin: 5px 0 17px;
   text-shadow: 0 0 16px #60f9d22d;
@@ -287,7 +287,7 @@ button:active:enabled {
 .hero p {
   margin: 0;
   color: #c2cfce;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.8;
   letter-spacing: 0.055em;
   font-weight: 500;
@@ -308,7 +308,7 @@ button:active:enabled {
   padding: 11px 20px;
   font-weight: 730;
   letter-spacing: 0.055em;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.35;
   transition:
     filter 0.15s,
@@ -346,13 +346,13 @@ button:disabled.primary {
   bottom: 22px;
   right: 25px;
   gap: 8px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #b8d1cf;
   letter-spacing: 1px;
   text-shadow: 0 1px 4px #000;
 }
 .location span {
-  font: 10px var(--mono);
+  font: 0.625rem var(--mono);
   letter-spacing: 1.5px;
   color: #91a8aa;
 }
@@ -400,12 +400,12 @@ button:disabled.primary {
   gap: 3px;
 }
 .stat span {
-  font-size: 12px;
+  font-size: 0.75rem;
   letter-spacing: 0.11em;
   color: #a4b3bb;
 }
 .stat strong {
-  font: 650 24px/1 var(--mono);
+  font: 650 1.5rem/1 var(--mono);
   letter-spacing: 0.035em;
 }
 .modules {
@@ -416,7 +416,7 @@ button:disabled.primary {
   margin-bottom: 15px;
 }
 .section-title h2 {
-  font-size: 21px;
+  font-size: 1.3125rem;
   letter-spacing: 0.08em;
   line-height: 1.2;
   margin: 0;
@@ -436,7 +436,7 @@ button:disabled.primary {
   background: #36766a;
 }
 .section-title > span {
-  font: 600 10px var(--mono);
+  font: 600 0.625rem var(--mono);
   color: #8c9da8;
   letter-spacing: 1.7px;
   margin-left: 4px;
@@ -541,18 +541,18 @@ button:disabled.primary {
 .micro,
 .skin-heading small,
 .feature-banner small {
-  font: 650 10px/1.4 var(--mono);
+  font: 650 0.625rem/1.4 var(--mono);
   letter-spacing: 1.5px;
   color: var(--accent, var(--mint));
 }
 .module-copy strong {
-  font-size: clamp(20px, 1.6vw, 24px);
+  font-size: clamp(1.25rem, 1.6vw, 1.5rem);
   letter-spacing: 0.055em;
   margin: 7px 0 10px;
   text-shadow: 0 2px 5px #0005;
 }
 .module-copy > span {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #bac4c8;
   letter-spacing: 0.03em;
   text-shadow: 0 2px 5px #000;
@@ -563,7 +563,7 @@ footer {
   align-items: center;
   gap: 8px;
   color: #83949f;
-  font-size: 11px;
+  font-size: 0.6875rem;
   letter-spacing: 0.06em;
   margin: 23px 0 0;
 }
@@ -574,7 +574,7 @@ footer {
   margin: 0 8px;
 }
 footer > span:last-child {
-  font: 10px var(--mono);
+  font: 0.625rem var(--mono);
   letter-spacing: 1px;
 }
 footer b {
@@ -613,7 +613,7 @@ dialog::backdrop {
 }
 .modal-head h2 {
   margin: 5px 0 0;
-  font-size: 27px;
+  font-size: 1.6875rem;
   letter-spacing: 0.07em;
 }
 .modal-head .iconbtn {
@@ -637,14 +637,14 @@ dialog::backdrop {
 .guide-list h3,
 .feature-banner h3,
 .skin-heading h3 {
-  font-size: 17px;
+  font-size: 1.0625rem;
   margin: 0 0 4px;
 }
 .guide-list p,
 .muted,
 .lead,
 #next-boss {
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.65;
   letter-spacing: 0.02em;
   color: #aab9c1;
@@ -652,7 +652,7 @@ dialog::backdrop {
 }
 .lead {
   color: #dce8e7;
-  font-size: 16px;
+  font-size: 1rem;
   margin: 15px 0 8px;
 }
 .wide {
@@ -665,14 +665,14 @@ dialog::backdrop {
 .panel-line {
   justify-content: space-between;
   gap: 10px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: #aebcc3;
   padding: 12px 0;
 }
 .panel-line b {
   color: #d1efe8;
   font:
-    600 14px var(--mono),
+    600 0.875rem var(--mono),
     var(--sans);
 }
 .feature-banner {
@@ -693,7 +693,7 @@ dialog::backdrop {
   image-rendering: pixelated;
 }
 .feature-banner h3 {
-  font-size: 25px;
+  font-size: 1.5625rem;
   margin-top: 5px;
 }
 .feature-banner div {
@@ -729,19 +729,19 @@ dialog::backdrop {
   color: #c7a8f1;
 }
 .node-top small {
-  font: 10px var(--mono);
+  font: 0.625rem var(--mono);
   color: #a996b4;
 }
 .node > span:not(.node-top) {
   color: #b0b6c3;
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.5;
 }
 .node strong {
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 .node b {
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: #c6acf4;
   margin-top: 3px;
 }
@@ -784,7 +784,7 @@ dialog::backdrop {
   margin-top: 16px;
 }
 .skin-heading h3 {
-  font-size: 24px;
+  font-size: 1.5rem;
   margin-top: 4px;
 }
 .skin-tabs {
@@ -803,7 +803,7 @@ dialog::backdrop {
   color: #bbc6ca;
   border-radius: 4px;
   padding: 9px 3px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .skin-tabs .ico {
   color: var(--glow);
@@ -823,7 +823,7 @@ dialog::backdrop {
 }
 .mode-picker legend {
   padding: 0 0 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 650;
 }
 .mode-picker > div {
@@ -843,18 +843,18 @@ dialog::backdrop {
   border: 1px solid transparent;
   border-radius: 5px;
   color: #b0c4c6;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .mode-picker input:checked + span { background: #193d39; border-color: #458f7e; color: #b1ffe5; }
 .mode-picker input:focus-visible + span { outline: 2px solid var(--mint); }
-.setting-note { font-size: 13px; line-height: 1.6; color: #a5babf; margin: 6px 0 16px; }
+.setting-note { font-size: 0.8125rem; line-height: 1.6; color: #a5babf; margin: 6px 0 16px; }
 .setting {
   position: relative;
   padding: 14px 0;
   min-height: 54px;
   border-bottom: 1px solid #273640;
   gap: 12px;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 .setting > span {
   flex: 1;
@@ -907,7 +907,7 @@ dialog::backdrop {
   accent-color: var(--mint);
 }
 .setting output {
-  font: 12px var(--mono);
+  font: 0.75rem var(--mono);
   min-width: 37px;
   text-align: right;
   color: #b9c8ce;
@@ -951,7 +951,7 @@ dialog::backdrop {
   border: 2px solid var(--edge);
   background: radial-gradient(ellipse at 0 0, #65502e, transparent 78%), #322a25;
 }
-.recipe-hint { font: 12px/1.5 var(--sans); color: #e2c793; }
+.recipe-hint { font: 0.75rem/1.5 var(--sans); color: #e2c793; }
 .draft-heading, .salvage-line { display: flex; align-items: center; gap: 8px; }
 .draft-heading { justify-content: space-between; }
 .draft-heading p { margin: 0; }
@@ -959,7 +959,7 @@ dialog::backdrop {
   color: #bfd6d6; border: 1px solid #365052; background: #17292e; border-radius: 6px;
   min-height: 44px; padding: 6px 13px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
 }
-.salvage-line { justify-content: center; font-size: 13px; color: #dfc598; flex-wrap: wrap; }
+.salvage-line { justify-content: center; font-size: 0.8125rem; color: #dfc598; flex-wrap: wrap; }
 .archive-entry {
   width: 100%; min-height: 78px; display: flex; align-items: center; gap: 12px;
   text-align: left; margin: 13px 0 0; padding: 7px 16px 7px 6px; border-radius: 9px;
@@ -969,13 +969,13 @@ dialog::backdrop {
 }
 .archive-entry canvas { width: 66px; height: 66px; image-rendering: pixelated; }
 .archive-entry span { display: grid; gap: 3px; flex: 1; }
-.archive-specimen small { color: #c3aa81; font-size: 12px; }
-.archive-entry strong { font-size: 18px; letter-spacing: .08em; }
-.archive-entry em { font: 13px/1.5 var(--sans); color: #c5cecb; }
+.archive-specimen small { color: #c3aa81; font-size: 0.75rem; }
+.archive-entry strong { font-size: 1.125rem; letter-spacing: .08em; }
+.archive-entry em { font: 0.8125rem/1.5 var(--sans); color: #c5cecb; }
 .archive-tabs { display: flex; gap: 5px; position: sticky; top: 0; z-index: 1; padding: 6px 0; background: #101e29; }
-.archive-tabs button { flex: 1; font-size: 14px; }
+.archive-tabs button { flex: 1; font-size: 0.875rem; }
 .archive-tabs button[aria-pressed="true"] { border-color: #dbbc82; background: #3a3329; color: #ffe5aa; }
-.folio-intro, .archive-specimen p, .archive-recipe p, .affix-note { font: 14px/1.6 var(--sans); color: #c2d0d1; }
+.folio-intro, .archive-specimen p, .archive-recipe p, .affix-note { font: 0.875rem/1.6 var(--sans); color: #c2d0d1; }
 .folio-intro { margin: 12px 0 14px; }
 dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 #dialog-body:has(.folio) { width: 100%; min-height: 0; display: flex; flex-direction: column; }
@@ -985,9 +985,9 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 }
 .archive-specimen { display: grid; grid-template-columns: 54px minmax(0,1fr); align-items: start; gap: 11px; }
 .archive-specimen canvas { width: 54px; height: 54px; image-rendering: pixelated; background: radial-gradient(circle, #344247 0, #111f2a 75%); border-radius: 6px; }
-.archive-specimen h3, .archive-recipe h3, .folio-heading { font-size: 17px; margin: 2px 0 5px; color: #e6eee9; }
+.archive-specimen h3, .archive-recipe h3, .folio-heading { font-size: 1.0625rem; margin: 2px 0 5px; color: #e6eee9; }
 .archive-specimen small, .archive-specimen .stage-list { color: var(--ink, #c3ba9c); }
-.archive-specimen .stage-list { font-size: 12px; margin: 0 0 4px; }
+.archive-specimen .stage-list { font-size: 0.75rem; margin: 0 0 4px; }
 .archive-specimen p, .archive-recipe p, .affix-note { margin: 0; }
 .folio-heading { margin: 12px 0 1px; }
 .affix-note b { margin-right: 8px; }
@@ -995,7 +995,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 .recipe-head, .ingredients { display: flex; align-items: center; gap: 7px; }
 .recipe-head { color: #f7ce83; margin-bottom: 5px; }
 .recipe-head h3 { margin: 0; flex: 1; }
-.recipe-head small, .ingredients { font: 12px/1.5 var(--sans); color: #e7cb9b; }
+.recipe-head small, .ingredients { font: 0.75rem/1.5 var(--sans); color: #e7cb9b; }
 .ingredients { margin-top: 8px; flex-wrap: wrap; }
 .ingredients span { padding: 3px 7px; border: 1px solid #625846; border-radius: 3px; }
 .card-slot.stellar {
@@ -1049,14 +1049,14 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 }
 .upgrade small {
   color: var(--up);
-  font: 12px var(--sans);
+  font: 0.75rem var(--sans);
 }
 .upgrade strong {
-  font-size: 17px;
+  font-size: 1.0625rem;
 }
 .upgrade em {
   color: #b6c3ca;
-  font: normal 13px/1.45 var(--sans);
+  font: normal 0.8125rem/1.45 var(--sans);
 }
 .upgrade > .ico {
   color: var(--up);
@@ -1077,10 +1077,10 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   gap: 3px;
 }
 .reward small {
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .reward strong {
-  font: 700 28px var(--mono);
+  font: 700 1.75rem var(--mono);
 }
 .result-grid {
   display: grid;
@@ -1092,7 +1092,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   gap: 9px;
 }
 .result-grid .stat strong {
-  font-size: 18px;
+  font-size: 1.125rem;
 }
 .result-actions {
   display: flex;
@@ -1116,7 +1116,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   transition:
     opacity 0.15s,
     transform 0.15s;
-  font-size: 13px;
+  font-size: 0.8125rem;
   white-space: nowrap;
 }
 #toast.shown {
@@ -1169,17 +1169,17 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 .hull b,
 .burst-text small {
   font:
-    10px var(--mono),
+    0.625rem var(--mono),
     var(--sans);
   color: #9ab8b7;
 }
 .wave-id small {
   color: var(--mint);
   letter-spacing: 1px;
-  font: 600 12px var(--sans);
+  font: 600 0.75rem var(--sans);
 }
 .wave-id strong {
-  font: 700 23px var(--mono);
+  font: 700 1.4375rem var(--mono);
 }
 .hull {
   flex: 1;
@@ -1194,12 +1194,12 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #bbcfcf;
 }
 .hull b {
   color: #b5e2d6;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .track {
   height: 4px;
@@ -1243,15 +1243,15 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   gap: 2px;
 }
 .burst-text strong {
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .burst-text small {
-  font: 12px var(--sans);
+  font: 0.75rem var(--sans);
   color: #92abae;
 }
 #hud-tide {
   margin-left: auto;
-  font: 700 21px var(--mono);
+  font: 700 1.3125rem var(--mono);
 }
 #tide-fill {
   position: absolute;
@@ -1291,7 +1291,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 #battle-signal {
   --signal: #8de6cc;
   color: var(--signal); border: 1px solid #375556; background: #0c2027;
-  border-radius: 4px; padding: 5px 8px; font: 600 12px var(--sans); white-space: nowrap;
+  border-radius: 4px; padding: 5px 8px; font: 600 0.75rem var(--sans); white-space: nowrap;
 }
 #battle-signal::before { content: ''; display: inline-block; vertical-align: 2px; width: 5px; height: 5px;
   margin-right: 5px; transform: rotate(45deg); background: var(--signal); }
@@ -1299,7 +1299,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 #battle-signal[data-scene='burst'] { --signal: #ffda96; }
 #field-chain {
   position: absolute; right: 15px; top: 10px; color: #ffe3a8;
-  font: 650 13px var(--sans); text-shadow: 0 1px 4px #000; pointer-events: none;
+  font: 650 0.8125rem var(--sans); text-shadow: 0 1px 4px #000; pointer-events: none;
 }
 .combat-side {
   width: 175px;
@@ -1308,18 +1308,18 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 }
 .combat-side h2 {
   margin: 7px 0;
-  font-size: 27px;
+  font-size: 1.6875rem;
   letter-spacing: 0.08em;
 }
 .combat-side > p {
   color: #90a5b0;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .side-title {
   display: block;
   letter-spacing: 1.4px;
   color: #abbec7;
-  font-size: 13px;
+  font-size: 0.8125rem;
   border-bottom: 1px solid #32424c;
   padding-bottom: 10px;
   margin-bottom: 6px;
@@ -1350,11 +1350,11 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   justify-content: space-between;
   padding: 8px 0;
   color: #9bafb8;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .readout b {
   color: #cfe4df;
-  font: 600 14px var(--mono);
+  font: 600 0.875rem var(--mono);
 }
 #loadout {
   display: flex;
@@ -1366,13 +1366,13 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 }
 #loadout span {
   padding: 4px 6px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   border: 1px solid #30433e;
   border-radius: 3px;
   color: #b4d9cd;
 }
 #loadout p {
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .boss-title {
   margin-top: 34px;
@@ -1411,10 +1411,10 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     padding-left: 9px;
   }
   .module-copy > span {
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
   .module-copy small {
-    font-size: 9px;
+    font-size: 0.5625rem;
   }
   .card-art {
     width: 46%;
@@ -1423,7 +1423,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     width: 145px;
   }
 }
-@media (max-width: 760px) {
+@media all {
   .top-inner,
   .deck-wrap {
     width: calc(100% - 32px);
@@ -1439,7 +1439,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     display: none;
   }
   .identity strong {
-    font-size: 18px;
+    font-size: 1.125rem;
   }
   .brand-mark {
     width: 28px;
@@ -1469,7 +1469,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     background-position: 60% center;
   }
   .hero h1 {
-    font-size: 50px;
+    font-size: 3.125rem;
   }
   .hero-copy {
     padding: 25px;
@@ -1496,7 +1496,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     width: 18px;
   }
   .stat strong {
-    font-size: 19px;
+    font-size: 1.1875rem;
   }
   .module-grid {
     grid-template-columns: 1fr;
@@ -1508,14 +1508,14 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     padding: 13px 14px;
   }
   .module-copy strong {
-    font-size: 20px;
+    font-size: 1.25rem;
     margin: 3px 0;
   }
   .module-copy small {
-    font-size: 10px;
+    font-size: 0.625rem;
   }
   .module-copy > span {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .card-art {
     width: 125px;
@@ -1525,7 +1525,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     margin-top: 21px;
   }
   .section-title h2 {
-    font-size: 18px;
+    font-size: 1.125rem;
   }
   .module-grid {
     gap: 9px;
@@ -1553,7 +1553,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   .thumb-bar { padding: 8px max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
   .tools .iconbtn, .modal-head .iconbtn { width: 44px; height: 44px; }
 }
-@media (max-width: 520px) {
+@media all {
   .top-inner {
     width: calc(100% - 26px);
   }
@@ -1582,24 +1582,24 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     padding: 0 19px 22px;
   }
   .hero h1 {
-    font-size: clamp(36px, 10.8vw, 53px);
+    font-size: clamp(2.25rem, 10.8vw, 3.3125rem);
     margin-top: 14px;
     letter-spacing: 0.02em;
     text-shadow: 2px 3px 0 #15333d;
   }
   .genre {
-    font-size: 9px;
+    font-size: 0.5625rem;
     letter-spacing: 0.7px;
     padding: 4px 7px;
     gap: 6px;
   }
   .wordmark {
-    font-size: 16px;
+    font-size: 1rem;
     letter-spacing: 0.22em;
     margin: 6px 0 12px;
   }
   .hero p {
-    font-size: 13px;
+    font-size: 0.8125rem;
     line-height: 1.65;
     letter-spacing: 0.025em;
   }
@@ -1608,7 +1608,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     gap: 9px;
   }
   .hero-actions button {
-    font-size: 14px;
+    font-size: 0.875rem;
     min-height: 42px;
   }
   .record {
@@ -1629,13 +1629,13 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     width: 18px;
   }
   .record .stat span {
-    font-size: 10px;
+    font-size: 0.625rem;
   }
   .record .stat strong {
-    font-size: 18px;
+    font-size: 1.125rem;
   }
   .section-title > span {
-    font-size: 9px;
+    font-size: 0.5625rem;
     margin-left: 0;
     letter-spacing: 1.2px;
   }
@@ -1653,7 +1653,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     margin: 17px 0 2px;
   }
   .modal-head h2 {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
   #dialog-body {
     padding: 19px;
@@ -1673,13 +1673,13 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     width: calc(100% - 18px);
   }
   .identity strong {
-    font-size: 16px;
+    font-size: 1rem;
   }
   .hero-copy {
     padding-left: 15px;
   }
   .hero-actions button {
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .hero-actions .primary,
   .hero-actions .secondary {
@@ -1692,7 +1692,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     display: none;
   }
   .section-title > span {
-    font-size: 8px;
+    font-size: 0.5rem;
   }
   .card-art {
     width: 105px;

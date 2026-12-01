@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#080e17" />
     <meta name="description" content="拖曳光核，守住星海中的孤燈。原創單手星潮生存防衛遊戲。" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -10,6 +10,16 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>星潮守夜人 · Tidewarden</title>
+    <style>
+      html,body{margin:0;background:#08131e}
+      #ignition{position:fixed;inset:0;z-index:100;display:grid;place-content:center;justify-items:center;gap:16px;background:radial-gradient(ellipse at 50% 43%,#193b49,#0a1826 47%,#070e17 83%);color:#f3ebd8;font:600 16px system-ui,sans-serif}
+      #ignition strong{font-size:28px;letter-spacing:.12em}#ignition span{font-size:14px;color:#b6d5d0}
+      .beacon-dial{width:96px;height:96px;position:relative;border:1px dashed #719493;border-radius:50%;display:grid;place-items:center;margin-bottom:7px}
+      .beacon-dial:before{content:'';position:absolute;inset:9px;border:2px solid #476263;border-top-color:#fbd390;border-radius:50%}
+      .beacon-dial:after{content:'';width:16px;height:28px;transform:rotate(35deg) skew(-18deg);background:linear-gradient(110deg,#fce7b3 50%,#b99154 50%);box-shadow:0 0 24px #fee3a14a}
+      #ignition button{padding:12px 20px;color:#10282a;background:#a9e8d4;border:0;border-radius:6px;font:inherit}
+      @media(prefers-reduced-motion:no-preference){#ignition.waking .beacon-dial:before{animation:signal-acquire 2.8s linear infinite}@keyframes signal-acquire{to{transform:rotate(360deg)}}}
+    </style>
   </head>
-  <body><div id="app"></div><script type="module" src="/src/boot.ts"></script></body>
+  <body><div id="ignition" role="status"><div class="beacon-dial" aria-hidden="true"></div><strong>星潮守夜人</strong><span>正在點亮漂流燈塔…</span></div><div id="app"></div><script type="module" src="/src/boot.ts"></script></body>
 </html>

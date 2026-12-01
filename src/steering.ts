@@ -1,0 +1,90 @@
+import { CX, CY } from './space'
+import type { Game } from './game'
+import type { Renderer } from './render'
+
+export function bindSteering(canvas: HTMLCanvasElement, game: Game, paint: Renderer,
+  enabled: () => boolean, onBurst: () => void, onDrag?: () => void) {
+  const save = game.save
+  let pointer: number | undefined,
+    downX = 0,
+    downY = 0,
+    downTime = 0,
+    moved = false,
+    lastX = 0, lastY = 0, aimX = 0, aimY = 0
+  let lastTap = 0, lastTapX = 0, lastTapY = 0
+  const reset = () => {
+    const id = pointer
+    pointer = undefined
+    if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id)
+    game.aiming = false
+    lastTap = 0
+  }
+  const move = (e: PointerEvent) => {
+    if (save.control === 'relative') {
+      aimX += paint.dragDistance(e.clientX - lastX) * 1.35
+      aimY += paint.dragDistance(e.clientY - lastY) * 1.35
+      const radius = Math.hypot(aimX, aimY)
+      if (radius > 151) {
+        aimX *= 151 / radius
+        aimY *= 151 / radius
+      }
+      game.move(CX + aimX, CY + aimY)
+    } else {
+      const offset = save.control === 'offset'
+      const p = paint.point(e.clientX + (offset ? (save.hand === 'left' ? 18 : -18) : 0), e.clientY - (offset ? 58 : 0))
+      game.move(p.x, p.y)
+    }
+    lastX = e.clientX
+    lastY = e.clientY
+  }
+  canvas.onpointerdown = (e) => {
+    if (!enabled() || pointer !== undefined || e.button !== 0) return
+    pointer = e.pointerId
+    canvas.setPointerCapture(pointer)
+    downX = lastX = e.clientX
+    downY = lastY = e.clientY
+    aimX = Math.cos(game.targetAngle) * game.targetRadius
+    aimY = Math.sin(game.targetAngle) * game.targetRadius
+    game.aiming = true
+    downTime = performance.now()
+    moved = false
+    move(e)
+  }
+  canvas.onpointermove = (e) => {
+    if (e.pointerId === pointer && enabled()) {
+      moved ||= Math.hypot(e.clientX - downX, e.clientY - downY) > 13
+      move(e)
+      if (moved) onDrag?.()
+    }
+  }
+  canvas.onpointerup = (e) => {
+    if (e.pointerId !== pointer) return
+    pointer = undefined
+    game.aiming = false
+    const now = performance.now()
+    if (!moved && enabled() && now - downTime < 300) {
+      if (lastTap > 0 && now - lastTap < 350 && Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < 36) {
+        onBurst()
+        lastTap = 0
+      } else {
+        lastTap = now
+        lastTapX = e.clientX
+        lastTapY = e.clientY
+      }
+    } else lastTap = 0
+  }
+  canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
+    if (e.pointerId === pointer) reset()
+  }
+  return reset
+}
+
+export function steerKey(e: KeyboardEvent, game: Game) {
+  if (e.key.startsWith('Arrow')) {
+    e.preventDefault()
+    if (e.key === 'ArrowLeft') game.targetAngle -= 0.14
+    if (e.key === 'ArrowRight') game.targetAngle += 0.14
+    if (e.key === 'ArrowUp') game.targetRadius = Math.min(151, game.targetRadius + 8)
+    if (e.key === 'ArrowDown') game.targetRadius = Math.max(46, game.targetRadius - 8)
+  }
+}

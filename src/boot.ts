@@ -7,12 +7,38 @@ const PHONE_H = 932
 const params = new URLSearchParams(location.search)
 const embedded = window.self !== window.top
 const standalone = matchMedia('(display-mode: standalone)').matches
-const wide = innerWidth >= 600 && innerWidth > innerHeight * 0.75
+const handset = matchMedia('(pointer: coarse)').matches && Math.min(screen.width,screen.height) < 600
+const wide = !handset && innerWidth >= 600 && innerWidth > innerHeight * 0.75
 
 if (!embedded && !standalone && wide && params.get('phone') !== '0') {
+  document.getElementById('ignition')?.remove()
   mountPhoneShell()
 } else {
-  void import('./main')
+  void ignite()
+}
+
+async function ignite() {
+  const splash = document.getElementById('ignition')!
+  let quiet = matchMedia('(prefers-reduced-motion: reduce)').matches
+  try {
+    quiet ||= JSON.parse(localStorage.getItem('tidewarden.harbor.v1') || '{}')?.quietLight === true
+  } catch { /* Storage may be unavailable during first paint. */ }
+  if (!quiet) splash.classList.add('waking')
+  try {
+    await import('./main')
+    if (!quiet && splash.animate) {
+      splash.style.pointerEvents = 'none'
+      await splash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' }).finished
+    }
+    splash.remove()
+  } catch {
+    splash.classList.remove('waking')
+    splash.querySelector('span')!.textContent = '未能載入遊戲，請重新連線後再試。'
+    const retry = document.createElement('button')
+    retry.textContent = '重新載入'
+    retry.onclick = () => location.reload()
+    splash.append(retry)
+  }
 }
 
 function mountPhoneShell() {
@@ -20,7 +46,7 @@ function mountPhoneShell() {
   style.textContent = `
     html, body { margin: 0; height: 100%; overflow: hidden; background: #04070d; }
     body {
-      display: grid; place-items: center;
+      display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items: center;
       background:
         radial-gradient(60% 50% at 50% 40%, rgba(64, 196, 190, 0.16), transparent 70%),
         radial-gradient(40% 40% at 80% 90%, rgba(120, 90, 220, 0.12), transparent 70%),
@@ -35,7 +61,6 @@ function mountPhoneShell() {
     }
     .phone-bezel iframe { display: block; border: 0; border-radius: 40px; background: #080e17; }
     .phone-caption { color: rgba(190, 225, 230, 0.55); font-size: 13px; letter-spacing: 0.08em; }
-    .phone-caption a { color: rgba(120, 230, 220, 0.8); text-decoration: none; }
   `
   document.head.append(style)
 
@@ -51,7 +76,7 @@ function mountPhoneShell() {
   frame.src = location.pathname + '?' + inner.toString() + location.hash
   const caption = document.createElement('div')
   caption.className = 'phone-caption'
-  caption.innerHTML = '手機直式模式 · 用手機開啟體驗最佳 · <a href="?phone=0">寬螢幕版</a>'
+  caption.textContent = '星潮守夜人　／　單手直式航行'
   bezel.append(frame)
   shell.append(bezel, caption)
   document.getElementById('app')?.remove()
@@ -59,10 +84,12 @@ function mountPhoneShell() {
 
   const fit = () => {
     // 高度塞滿視窗（留邊框和說明文字空間），寬度照手機比例。
-    const h = Math.max(480, Math.min(PHONE_H, innerHeight - 24 - 40 - 24))
-    const w = Math.round((h * PHONE_W) / PHONE_H)
+    const available = Math.max(1, innerHeight - 88)
+    const h = Math.max(640, Math.min(PHONE_H, available))
+    const w = Math.max(360, Math.round((h * PHONE_W) / PHONE_H))
     frame.style.width = w + 'px'
     frame.style.height = h + 'px'
+    shell.style.transform = 'scale(' + Math.min(1, available / h, innerWidth / (w + 32)) + ')'
   }
   fit()
   addEventListener('resize', fit)

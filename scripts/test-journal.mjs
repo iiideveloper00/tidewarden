@@ -29,6 +29,33 @@ try {
   }
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, a + ' ≠ ' + b)
 
+  check('首航訓練與無障礙設定可往返存讀，舊玩家保留操作與航報', () => {
+    storage = null
+    const first = readSave()
+    assert.equal(first.training, 'new')
+    assert.equal(first.control, 'relative')
+    assert.equal(first.typeSize, 'standard')
+    window.matchMedia = () => ({ matches: true })
+    assert.equal(readSave().quietLight, true)
+    const veteran = { dust: 54, best: 3, kills: 9, runs: 2, talents: { armor: 1 }, intensity: .5 }
+    storage = JSON.stringify(veteran)
+    const s = readSave()
+    assert.equal(s.training, 'skipped')
+    assert.equal(s.control, 'direct')
+    assert.equal(s.intensity, .5)
+    Object.assign(s, { training: 'complete', colorAssist: true, quietLight: false, typeSize: 'larger' })
+    persist(s)
+    assert.deepEqual(readSave(), s)
+    storage = JSON.stringify({ ...veteran, training: 'broken', typeSize: 17, colorAssist: 'yes' })
+    const repaired = readSave()
+    assert.equal(repaired.dust, 54)
+    assert.equal(repaired.talents.armor, 1)
+    assert.equal(repaired.training, 'skipped')
+    assert.equal(repaired.typeSize, 'standard')
+    assert.equal(repaired.colorAssist, false)
+    window.matchMedia = () => ({ matches: false })
+  })
+
   check('58 枚成就與兩款外型可達成，舊檔戰績補授，存讀後不重發', () => {
     const old = {
       dust: 71,

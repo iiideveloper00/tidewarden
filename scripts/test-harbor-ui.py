@@ -1,0 +1,94 @@
+"""Exercise first launch, paused replay and PNG export with real Chromium touch events."""
+import argparse
+import struct
+from playwright.sync_api import sync_playwright
+
+
+def drag(session, x, y, dx, dy):
+    def touch(kind, points):
+        session.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+    touch("touchStart", [{"x": x, "y": y}])
+    for step in range(1, 11):
+        touch("touchMove", [{"x": x + dx * step / 10, "y": y + dy * step / 10}])
+    touch("touchEnd", [])
+
+
+def complete_lesson(page, session):
+    field = page.locator(".lesson-field canvas").bounding_box()
+    x = field["x"] + field["width"] * .64
+    y = field["y"] + field["height"] * .72
+    drag(session, x, y, -58, 0)
+    page.locator('[data-lesson="1"] .lesson-field').wait_for()
+    drag(session, x, y, 0, -min(110, field["height"] * .36))
+    page.locator('[data-pick="split"]').tap()
+    page.locator('[data-lesson="burst"]').tap()
+    page.locator('[data-lesson="4"] [data-lesson="exit"]').tap()
+
+
+def profile(page):
+    return page.evaluate("JSON.parse(localStorage.getItem('tidewarden.harbor.v1'))")
+
+
+def verify(browser, url):
+    context = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2,
+                                  has_touch=True, is_mobile=True, accept_downloads=True)
+    page = context.new_page()
+    session = context.new_cdp_session(page)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def tap(action):
+        scope = page.locator("dialog[open]") if page.locator("dialog[open]").count() else page
+        scope.locator(f'[data-action="{action}"]:visible').first.tap()
+
+    page.goto(url)
+    tap("map")
+    tap("campaign-start")
+    complete_lesson(page, session)
+    tap("pause")
+    before = profile(page)
+    assert before["training"] == "complete" and before["runs"] == 0
+    tap("settings")
+    page.locator('[data-setting="typeSize"][value="larger"]').check()
+    page.locator('[data-setting="quietLight"]').check()
+    page.locator('[data-setting="colorAssist"]').check()
+    tap("practice")
+    complete_lesson(page, session)
+    assert profile(page)["journal"] == before["journal"]
+    page.locator(".sheet-return button").tap()
+    tap("resume")
+    tap("pause")
+    tap("retire")
+    tap("share-card")
+    with page.expect_download() as response:
+        tap("download")
+    with response.value.path().open("rb") as image:
+        header = image.read(24)
+    assert header[:8] == b"\x89PNG\r\n\x1a\n"
+    assert struct.unpack(">II", header[16:24]) == (1080, 1350)
+    tap("back")
+    tap("home")
+    page.reload()
+    restored = profile(page)
+    assert restored["runs"] == 1 and restored["typeSize"] == "larger"
+    assert restored["quietLight"] and restored["colorAssist"]
+    tap("start")
+    page.locator("#arena").wait_for()
+    assert not page.locator("dialog[open]").count()
+    assert not errors, errors
+    context.close()
+    print("通過首航教學、暫停重練、戰報下載、存檔重讀與再次出航")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", default="http://localhost:4173/")
+    parser.add_argument("--channel", help="可指定已安裝的瀏覽器，例如 chrome")
+    args = parser.parse_args()
+    with sync_playwright() as automation:
+        chromium = automation.chromium.launch(channel=args.channel)
+        try:
+            verify(chromium, args.url)
+        finally:
+            chromium.close()
