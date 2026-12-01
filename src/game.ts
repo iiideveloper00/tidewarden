@@ -288,6 +288,8 @@ export class Game {
   radius = 87
   targetRadius = 87
   offers: Card[] = []
+  private draftBase: Card[] = []
+  private beforeSupply?: { cards: Card[]; track?: string }
   boss: Enemy | undefined
   private echoTime = -1
   constructor(
@@ -385,6 +387,7 @@ export class Game {
     if (this.salvage) this.acceptedSignals++
     this.takeSignal = false
     this.resupplied = undefined
+    this.beforeSupply = undefined
     this.waveStartKills = this.kills
     this.waveStartBlocks = this.blocks
     this.waveStartOverdrives = this.overdrives
@@ -1329,9 +1332,7 @@ export class Game {
       for (const c of deck.filter(c => (this.trial?.beam ? ['power','tempo','mass'] : ['power','hull','repair']).includes(c.id)))
         if (!choices.includes(c)) choices.push(c)
     const recipes = this.recipes
-    const tracked = recipes.find(e => e.id === this.trackedRecipe && !this.lv(e.id))
     const ready = recipes.filter(e => this.lv(e.base) >= 5 && this.lv(e.partner) && !this.lv(e.id) && e.id !== reserved?.id)
-    if (tracked && ready.includes(tracked)) ready.splice(0, 0, ...ready.splice(ready.indexOf(tracked), 1))
     this.offers = reserved ? [reserved, ...ready.slice(0, 2)] : ready.slice(0, 3)
     // One slot follows the player's most developed recipe. The other slots still explore the full deck.
     const paths = recipes.filter(e => !this.lv(e.id) && !this.offers.includes(e))
@@ -1339,14 +1340,14 @@ export class Game {
     const focus = paths.filter(e => this.lv(e.base) === priority)
     if (!reserved && focus.length && this.offers.length < 3) {
       const recipe = focus[Math.floor(this.draftRandom() * focus.length)]
-      const wanted = tracked && !ready.includes(tracked)
-        ? (this.lv(tracked.base) < 5 ? tracked.base : tracked.partner)
-        : priority >= 3 && !this.lv(recipe.partner) ? recipe.partner : recipe.base
+      const wanted = priority >= 3 && !this.lv(recipe.partner) ? recipe.partner : recipe.base
       const index = choices.findIndex(c => c.id === wanted)
       if (index >= 0) this.offers.push(...choices.splice(index, 1))
     }
     while (this.offers.length < 3 && choices.length)
       this.offers.push(...choices.splice(Math.floor(this.draftRandom() * choices.length), 1))
+    this.draftBase = [...this.offers]
+    if (this.mode === 'standard') this.applyDraftTrack()
     this.audio.setScene('pause')
     this.audio.play(this.waveCleanTide > 0 || this.waveCleanReserve > 0 || this.waveSurgeDust ? 'cleanTide' : 'upgrade')
   }
@@ -1357,30 +1358,61 @@ export class Game {
     return CARDS.find(c => c.id === (this.lv(e.base) < 5 ? e.base : e.partner))
   }
   get wickDust() { return this.wicks * WICK_DUST }
+  get activeRecipe() {
+    return this.recipes.find(e => e.id === this.trackedRecipe && !this.lv(e.id))
+  }
   get trackedPart() {
-    const e = this.recipes.find(e => e.id === this.trackedRecipe)
-    if (!e || this.lv(e.id)) return
+    const e = this.activeRecipe
+    if (!e) return
     return this.lv(e.base) < 5 ? e.base : !this.lv(e.partner) ? e.partner : e.id
+  }
+  private applyDraftTrack() {
+    this.offers = [...this.draftBase]
+    const wanted = this.trackedPart
+    if (!wanted || this.offers.some(c => c.id === wanted)) return
+    const card = this.recipes.find(e => e.id === wanted) ?? CARDS.find(c => c.id === wanted)
+    const replaceable = this.offers.slice().reverse().find(c => c.rarity !== 'evolved')
+    const slot = replaceable ? this.offers.indexOf(replaceable) : -1
+    if (card && slot >= 0) this.offers[slot] = card
   }
   trackRecipe(id: string) {
     if (this.phase !== 'upgrade' || this.mode !== 'standard') return false
     if (id && !this.recipes.some(e => e.id === id && !this.lv(e.id))) return false
     this.trackedRecipe = id || undefined
+    if (!this.resupplied) this.applyDraftTrack()
     return true
   }
-  supplyOptions(family: Family) {
-    return CARDS.filter(c => c.family === family && this.lv(c.id) < 5 && !this.offers.some(o => o.id === c.id))
+  supplyPlan(family: Family) {
+    const pool = CARDS.filter(c => c.family === family && this.lv(c.id) < 5 && !this.offers.some(o => o.id === c.id))
+    const protectedPart = this.trackedPart
+    // Shopping uses a separate stream, preserving future drafts and encounters.
+    const rng = random(this.seed ^ Math.imul(this.wave, 0x5139a) ^ family.charCodeAt(0))
+    return this.offers.flatMap((card, slot) =>
+      card.rarity === 'evolved' || card.id === protectedPart || !pool.length
+        ? [] : [{ slot, outgoing: card, incoming: pool.splice(Math.floor(rng() * pool.length), 1)[0] }])
+  }
+  isSuppliedCard(id: string) {
+    return !!this.beforeSupply && !this.beforeSupply.cards.some(c => c.id === id)
   }
   resupply(family: Family) {
     if (this.phase !== 'upgrade' || this.mode !== 'standard' || this.vouchers < 1 || this.resupplied) return false
-    const pool = this.supplyOptions(family)
-    if (!pool.length || this.offers.every(c => c.rarity === 'evolved')) return false
-    // Separate stream so shopping never changes future regular drafts or enemy waves.
-    const rng = random(this.seed ^ Math.imul(this.wave, 0x5139a) ^ family.charCodeAt(0))
-    this.offers = this.offers.map(c => c.rarity === 'evolved' || !pool.length ? c : pool.splice(Math.floor(rng() * pool.length), 1)[0])
+    const plan = this.supplyPlan(family)
+    if (!plan.length) return false
+    this.beforeSupply = { cards: [...this.offers], track: this.trackedRecipe }
+    for (const { slot, incoming } of plan) this.offers[slot] = incoming
     this.vouchers--
     this.resupplied = family
     this.audio.play('equip')
+    return true
+  }
+  undoSupply() {
+    if (this.phase !== 'upgrade' || !this.resupplied || !this.beforeSupply) return false
+    const { cards, track } = this.beforeSupply
+    this.offers = cards
+    this.beforeSupply = undefined
+    this.resupplied = undefined
+    this.vouchers++
+    if (track !== this.trackedRecipe) this.applyDraftTrack()
     return true
   }
   private workSignal(dt: number) {

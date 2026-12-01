@@ -29,6 +29,51 @@ def clear_wave(page, steer, use_burst=True):
     expect(page.locator('dialog')).to_have_attribute('data-page', 'upgrade')
 
 
+def check_supply(page, cards):
+    def ids():
+        return cards.evaluate_all('cards => cards.map(card => card.dataset.id)')
+
+    def track(recipe):
+        button(page, 'recipes').tap()
+        page.locator('#recipe-track').select_option(recipe)
+        page.locator('.sheet-return button').tap()
+
+    original = ids()
+    recipe, part = next((recipe, part) for recipe, part in
+                        [('prism', 'split'), ('return', 'pierce'), ('quake', 'blast'), ('storm', 'arc')]
+                        if part not in original)
+    track(recipe)
+    tracked = ids()
+    assert part in tracked and len(set(tracked)) == 3 and tracked[:2] == original[:2]
+    expect(page.locator('.draft-track-line')).to_contain_text('本波已供應')
+    expect(cards.filter(has=page.locator('.tracked-part'))).to_have_attribute('data-id', part)
+    shop = page.locator('.supply-shop')
+    shop.locator('summary').tap()
+    family = button(page, 'resupply')
+    family.scroll_into_view_if_needed()
+    expect(family).to_be_in_viewport(ratio=1)
+    preview = family.locator('small b').all_text_contents()
+    assert preview and family.bounding_box()['height'] >= 44
+    family.tap()
+    assert part in ids()
+    names = cards.locator('.card-copy strong').all_text_contents()
+    assert all(name in names for name in preview), (preview, names)
+    expect(cards.locator('.supplied-part')).to_have_count(len(preview))
+    undo = button(page, 'undo-supply')
+    undo.scroll_into_view_if_needed()
+    expect(undo).to_be_in_viewport(ratio=1)
+    assert undo.bounding_box()['height'] >= 44
+    undo.tap()
+    assert ids() == tracked
+    expect(shop.locator('summary')).to_contain_text('1 張券')
+    expect(shop).to_have_attribute('open', '')
+    track('')
+    assert ids() == original
+    expect(page.locator('.draft-track-line')).to_have_count(0)
+    if page.evaluate("document.querySelector('dialog').scrollWidth > document.querySelector('dialog').clientWidth"):
+        raise AssertionError('補給頁超出手機寬度')
+
+
 def endless(page, relative, crossfire=False, use_guard=False):
     button(page, 'start').tap()
     if page.locator('[data-lesson="exit"]:visible').count():
@@ -41,6 +86,7 @@ def endless(page, relative, crossfire=False, use_guard=False):
     expect(page.locator('#hud-wave')).to_have_text('01')
     expect(page.locator('.watch-recap')).to_contain_text('本波')
     assert button(page, 'surge').count() == 0
+    check_supply(page, cards)
     panel = page.locator('.opening-brief')
     panel.locator('summary').tap()
     rush = panel.locator('[data-id="rush"]')

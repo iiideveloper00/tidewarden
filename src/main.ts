@@ -199,7 +199,7 @@ function recipesPanel() {
   if (!g) return
   const canTrack = g.mode === 'standard'
   const recipes = g.recipes.filter(e => canTrack || g.lv(e.base) || g.lv(e.partner))
-  const tracker = canTrack ? `<label class="recipe-track"><strong>指定進化航向</strong><small>從下次補給起，原始牌面會提供缺少的主武器、搭配或黃金進化。定向換補仍可替換一般卡。</small>
+  const tracker = canTrack ? `<label class="recipe-track"><strong>指定進化航向</strong><small>${g.resupplied ? '撤回換補後可立即調整牌面，或從下次補給起採用新航向。' : '將下一件所需零件排入本波牌面。黃金進化優先保留。'}</small>
     <select id="recipe-track"><option value="">依現有裝配自動推薦</option>${recipes.filter(e => !g.lv(e.id)).map(e =>
       '<option value="'+e.id+'"'+(e.id === g.trackedRecipe ? ' selected' : '')+'>'+cardName(e.base)+' ＋ '+cardName(e.partner)+'</option>').join('')}</select></label>` : ''
   const damage = (g.baseShotDamage() * g.mainShotShare(g.lv('split'))).toFixed(1)
@@ -210,7 +210,7 @@ function recipesPanel() {
     <div><dt>剩餘護盾</dt><dd>${g.shield} 格</dd></div>
     <div><dt>可用潮汐</dt><dd>${Math.floor(g.tide)}%</dd></div>
     </dl><div class="draft-gear-items">${loadoutMarkup(g)}</div></section>`
-  modal('recipes','第 '+pad(g.wave)+' 波補給','裝配與配方', '<div class="folio">'+gear+'<p class="folio-intro">主武器五級、搭配一級即可在清場後選取進化。</p>'+tracker+(recipes.map(e => {
+  modal('recipes','第 '+pad(g.wave)+' 波補給','裝配與配方', '<div class="folio">'+tracker+gear+'<p class="folio-intro">主武器五級、搭配一級即可在清場後選取進化。</p>'+(recipes.map(e => {
     const known = e.id === g.signature?.id || save.journal.seen.includes('evo/'+e.id)
     return `<article class="archive-recipe"><div class="recipe-head">${icon(e.icon)}<h3>${known ? e.name : '待辨識進化'}</h3><small>${g.lv(e.id) ? '已進化' : '配方'}</small></div><div class="ingredients"><span>${cardName(e.base)} <b>${Math.min(5,g.lv(e.base))}/5</b></span><span>${cardName(e.partner)} <b>${Math.min(1,g.lv(e.partner))}/1</b></span></div></article>`
   }).join('') || '<p class="muted">裝配第一張主武器或搭配裝備後，這裡會出現線索。</p>')+'</div>')
@@ -423,6 +423,15 @@ function upgrades(reforged = false) {
   const g = game
   const previousView = page === 'upgrade' ? readDraftView() : undefined
   const trackedPart = g.trackedPart
+  const recipe = g.activeRecipe
+  let trackLine = ''
+  if (recipe) {
+    const supply = g.offers.some(c => c.id === trackedPart) ? '本波已供應' : '等候下波補給'
+    const remaining = Math.max(0, 5 - g.lv(recipe.base)) + Number(!g.lv(recipe.partner))
+    const progress = remaining ? '離進化還差 '+remaining+' 次裝配' : '進化就緒'
+    trackLine = `<p class="draft-track-line"><b>${cardName(recipe.base)} ＋ ${cardName(recipe.partner)}</b>
+      <span>${supply} · ${progress}</span></p>`
+  }
   const duty = g.dailyKey ? orderSignal(g, save.records.dailyOrders[g.dailyKey] ?? 0) : undefined
   const draftNote = g.trial?.beam ? '本週僅提供光束升級。' : ''
   const time=g.splits.at(-1), best=save.records.boards.rush?.[0]?.splits?.[g.wave-1]
@@ -432,14 +441,14 @@ function upgrades(reforged = false) {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `${split}<div class="draft-controls">${forgeBench(g)}${watchRecap(g)}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${openingBriefing(g)}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+    `${split}<div class="draft-controls">${forgeBench(g)}${watchRecap(g)}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${openingBriefing(g)}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
       const recipe = g.recipes.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
         '進化 ' + Math.min(5, g.lv(recipe.base) + 1) + '／5 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : ' 未裝配')) : ''
       return `<button class="card-slot ${c.rarity}" data-action="choose" data-id="${c.id}" ${reforged ? '' : 'disabled'} style="--delay:${i * 75}ms"><span class="card-turn">
       <span class="card-back" aria-hidden="true">${logo}</span>
       <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
-      <small><b>${RARITIES[c.rarity]}</b> · ${i === 0 && g.signatureCard?.id === c.id ? '專武補給' : FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) ? g.lv(c.id) + ' → ' : '') + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em class="draft-preview">${draftPreview(g, c)}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}${trackedPart === c.id ? '<span class="recipe-hint tracked-part">指定進化零件</span>' : ''}
+      <small><b>${RARITIES[c.rarity]}</b> · ${i === 0 && g.signatureCard?.id === c.id ? '專武補給' : FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) ? g.lv(c.id) + ' → ' : '') + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em class="draft-preview">${draftPreview(g, c)}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}${trackedPart === c.id ? '<span class="recipe-hint tracked-part">指定進化零件</span>' : ''}${g.isSuppliedCard(c.id) ? '<span class="recipe-hint supplied-part">本次換入</span>' : ''}
     </span>${icon('chevron', 14)}</span></span></button>`}).join('')}</div>${forgeDock(g)}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div></div>`,
     false,
   )
@@ -1105,7 +1114,17 @@ document.addEventListener('click', async (e) => {
     case 'resupply':
       if (page === 'upgrade' && (id === 'beam' || id === 'field' || id === 'hull') && game?.resupply(id)) {
         upgrades(true)
-        body.querySelector<HTMLButtonElement>('[data-action="choose"]')?.focus({preventScroll:true})
+        const incoming = body.querySelector<HTMLButtonElement>('.card-slot:has(.supplied-part)')
+        incoming?.focus({ preventScroll: true })
+        incoming?.scrollIntoView({ block: 'nearest' })
+      }
+      break
+    case 'undo-supply':
+      if (page === 'upgrade' && game?.undoSupply()) {
+        upgrades(true)
+        const shop = body.querySelector<HTMLDetailsElement>('.supply-shop')
+        if (shop) shop.open = true
+        shop?.querySelector('summary')?.focus({ preventScroll: true })
       }
       break
     case 'forge':
@@ -1128,7 +1147,10 @@ document.addEventListener('change', e => {
   const input = e.target as HTMLSelectElement
   if (input.id === 'recipe-track' && page === 'recipes' && game?.trackRecipe(input.value)) {
     sound.play('equip')
-    toast(input.value ? '已設定，下次補給開始供應' : '已恢復自動推薦')
+    const part = game.trackedPart
+    if (game.resupplied) toast('已更新航向 · 撤回換補可立即套用')
+    else if (!part) toast('已恢復自動推薦')
+    else toast(game.offers.some(c => c.id === part) ? '指定零件已排入補給' : '已指定航向 · 等候下波補給')
   }
   if (input.id === 'board-select') {
     boards(input.value)

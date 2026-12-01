@@ -41,11 +41,15 @@
 .supply-shop summary b { color:#c8decf; font-weight:500; }
 .supply-shop summary span,.supply-note b { margin-left:auto; }
 .supply-shop p { margin:0 10px 7px; color:#c9ddd4; }
-.supply-shop>div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:0 8px 8px; }
+.supply-shop>div { display:grid; gap:6px; padding:0 8px 8px; }
 .supply-shop button { display:grid; gap:1px; min-height:48px; place-content:center; padding:4px; border-radius:5px;
   border:1px solid #61857d; color:#e1f9eb; background:#264346; font-weight:700; }
 .supply-shop button small { font-weight:400; color:#c3d9d2; }
 .supply-note { margin:3px 0; color:#b9d8cd; min-height:36px; }
+.supply-shop .supply-plans button { justify-content:stretch; text-align:left; gap:3px; padding:8px 10px; }
+.supplied-part { color:#a6f5d6; }
+.supply-undo { flex-wrap:wrap; }
+.supply-undo button { min-height:44px; margin-left:auto; padding:4px 10px; border:1px solid #567d79; border-radius:7px; background:#1a3337; color:#d9f5e9; font:inherit; }
 .find-collection { margin:12px 0; padding:11px; background:#162b32; border:1px solid #4b6261; border-radius:9px; }
 .find-collection header { flex-wrap:wrap; justify-content:space-between; margin-bottom:8px; color:#e4eee2; font-size:.92rem; }
 .find-collection header span,.find-collection small { font-size:.78rem; color:#c2d4d0; }

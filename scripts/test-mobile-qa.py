@@ -1,5 +1,6 @@
 """Walk the release UI with touch input in two engines, using isolated browser profiles."""
 import argparse
+import json
 from pathlib import Path
 import re
 from playwright.sync_api import expect, sync_playwright
@@ -295,6 +296,10 @@ def sail(pilot, engine):
     page.locator('.supply-shop summary').tap()
     tap('resupply', 'hull')
     expect(page.locator('.supply-note')).to_contain_text('已換入守備')
+    tap('undo-supply')
+    expect(page.locator('.supply-shop summary')).to_contain_text('1 張券')
+    tap('resupply', 'hull')
+    expect(page.locator('.supply-note')).to_contain_text('已換入守備')
     tap('draft-retire')
     pilot.view('draft-return')
     tap('back')
@@ -347,6 +352,8 @@ def boot(browser, url):
     page.unroute('**/assets/main-*.js')
     retry.tap()
     expect(page.locator('.hero')).to_be_visible()
+    version = json.loads((Path(__file__).resolve().parents[1] / 'package.json').read_text(encoding='utf8'))['version']
+    expect(page.locator('.deck-wrap footer')).to_contain_text('v' + version)
     assert not page.frames[1:]
     mobile.close()
     desktop = browser.new_context(viewport={'width': 1280, 'height': 900})

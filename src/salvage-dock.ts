@@ -22,12 +22,14 @@ function signalOrder(g: Game) {
 }
 export function supplyDock(g: Game) {
   if (g.mode !== 'standard') return ''
-  const slots = g.offers.filter(c => c.rarity !== 'evolved').length
-  const families = (Object.keys(FAMILIES) as Family[]).map(id => ({ id, count:Math.min(slots, g.supplyOptions(id).length) }))
-  const canShop = !g.resupplied && g.vouchers > 0 && families.some(f => f.count)
-  const shop = canShop ? `<details class="supply-shop"><summary>${icon('layers',18)}定向換補 <b>${g.vouchers} 張券</b><span>選類別 ▾</span></summary>
-    <p>每波可花一券換入同系新卡。黃金進化保留。</p><div>${families.map(f => `<button data-action="resupply" data-id="${f.id}" ${f.count ? '' : 'disabled'}>${FAMILIES[f.id]}<small>可換 ${f.count} 張</small></button>`).join('')}</div></details>` :
-    '<p class="supply-note">'+icon('layers',16)+(g.resupplied ? '已換入'+FAMILIES[g.resupplied]+'補給，請選卡' : g.vouchers ? '目前沒有可換入的新卡' : '完成打撈可再取得換補券')+'<b>餘 '+g.vouchers+' 券</b></p>'
+  const families = g.vouchers && !g.resupplied
+    ? (Object.keys(FAMILIES) as Family[]).map(id => ({ id, plan: g.supplyPlan(id) })).filter(f => f.plan.length)
+    : []
+  const shop = g.resupplied
+    ? `<div class="supply-note supply-undo" role="group" aria-label="已換補">${icon('layers',16)}<span>已換入${FAMILIES[g.resupplied]}補給 · 餘 ${g.vouchers} 券</span><button data-action="undo-supply">撤回並退券</button></div>`
+    : families.length ? `<details class="supply-shop"><summary>${icon('layers',18)}定向換補 <b>${g.vouchers} 張券</b><span>預覽 ▾</span></summary>
+    <p>每波一券。保留指定零件與黃金進化，出航前可撤回。</p><div class="supply-plans">${families.map(f => `<button data-action="resupply" data-id="${f.id}"><strong>${FAMILIES[f.id]} · 換 ${f.plan.length} 張</strong>${f.plan.map(({ outgoing, incoming }) => `<small>${outgoing.name} → <b>${incoming.name}</b></small>`).join('')}</button>`).join('')}</div></details>` :
+    '<p class="supply-note">'+icon('layers',16)+(g.vouchers ? '目前沒有可換入的新卡' : '完成打撈可再取得換補券')+'<b>餘 '+g.vouchers+' 券</b></p>'
   const surge = g.surgeOffer ? `<div class="surge-choices" role="group" aria-label="第 ${g.wave+1} 波接戰">
     <header>第 ${g.wave+1} 波接戰 <small>選擇挑戰或照常出航</small></header>
     ${([

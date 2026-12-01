@@ -20,6 +20,8 @@
 .tide-brief p { margin: 4px 0 6px; }
 .recipe-track { display: grid; gap: 6px; padding: 10px; margin-block: 8px 12px; }
 .recipe-track small { color: #b7cfd1; }
+.draft-track-line { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 10px; margin:0; padding:7px 9px; border-left:2px solid #eac384; background:#252d38; color:#ffe0a1; font:500 .8rem/1.45 var(--sans); }
+.draft-track-line span { color:#d8e6e9; }
 .recipe-track select { width: 100%; min-height: 44px; font: inherit; color: inherit; border-radius: 8px; border: 1px solid #527481; background: #142e3a; padding-inline: 8px; }
 .daily-strip { --accent: #ffd28d; }
 .opening-brief {

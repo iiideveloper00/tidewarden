@@ -52,6 +52,7 @@ def run(browser, url, engine, screens):
             page.wait_for_timeout(350)
             assert strip.inner_text() == frozen
             button('resume').tap()
+            expect(page.locator('#rejoin-signal')).to_be_hidden()
             capture(kind)
             last = ''
             start = time.monotonic()
@@ -110,6 +111,7 @@ def run(browser, url, engine, screens):
             ids = choices.evaluate_all('xs=>xs.map(x=>x.dataset.id)')
             page.locator('.supply-shop summary').tap()
             family = page.locator('[data-action="resupply"][data-id="field"]')
+            family.scroll_into_view_if_needed()
             expect(family).to_be_in_viewport(ratio=1)
             box = family.bounding_box()
             assert box['height'] >= 44 and box['y'] + box['height'] <= (810 if engine == 'chromium' else 844)

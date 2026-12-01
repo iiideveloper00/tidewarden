@@ -38,7 +38,11 @@ try {
     assert.equal(g.trackRecipe('unknown'),false)
     const original = [...g.offers]
     assert.equal(g.trackRecipe(recipe.id),true)
+    assert.ok(g.offers.some(c=>c.id===g.trackedPart))
+    assert.equal(new Set(g.offers.map(c=>c.id)).size, 3)
+    assert.equal(g.trackRecipe(''),true)
     assert.deepEqual(g.offers,original)
+    assert.equal(g.trackRecipe(recipe.id),true)
     while (!g.lv(recipe.id)) {
       const wanted = g.trackedPart
       g.choose(g.offers.some(c=>c.id===wanted) ? wanted : g.offers[0].id)
@@ -50,6 +54,50 @@ try {
     assert.equal(g.trackRecipe(recipe.id),false)
     assert.equal(g.trackedPart,undefined)
   }
+  const shopper = make()
+  clear(shopper)
+  const [firstRecipe, secondRecipe] = EVOLUTIONS
+  shopper.trackRecipe(firstRecipe.id)
+  const before = [...shopper.offers]
+  const voucher = shopper.vouchers
+  const family = 'field'
+  const plan = shopper.supplyPlan(family)
+  assert.ok(plan.length)
+  assert.ok(plan.every(change => change.outgoing.id !== shopper.trackedPart))
+  assert.deepEqual(shopper.offers, before)
+  assert.equal(shopper.vouchers, voucher)
+  assert.equal(shopper.resupply(family), true)
+  assert.equal(shopper.vouchers, voucher - 1)
+  for (const {slot, incoming} of plan) assert.equal(shopper.offers[slot], incoming)
+  assert.equal(shopper.undoSupply(), true)
+  assert.deepEqual(shopper.offers, before)
+  assert.equal(shopper.vouchers, voucher)
+  assert.equal(shopper.undoSupply(), false)
+  assert.deepEqual(shopper.supplyPlan(family), plan)
+  assert.equal(shopper.resupply(family), true)
+  const purchased = [...shopper.offers]
+  shopper.trackRecipe(secondRecipe.id)
+  assert.deepEqual(shopper.offers, purchased)
+  assert.equal(shopper.undoSupply(), true)
+  assert.ok(shopper.offers.some(c=>c.id===shopper.trackedPart))
+  assert.equal(shopper.resupply(family), true)
+  shopper.choose(shopper.trackedPart)
+  assert.equal(shopper.undoSupply(), false)
+  assert.equal(shopper.vouchers, voucher - 1)
+  const trialShopper = make()
+  const untouched = make()
+  clear(trialShopper)
+  clear(untouched)
+  trialShopper.trackRecipe(firstRecipe.id)
+  assert.equal(trialShopper.resupply(family), true)
+  assert.equal(trialShopper.undoSupply(), true)
+  trialShopper.trackRecipe('')
+  for (const g of [trialShopper, untouched]) {
+    assert.equal(g.choose(untouched.offers[0].id), true)
+    clear(g)
+  }
+  assert.deepEqual(trialShopper.offers, untouched.offers)
+  assert.equal(trialShopper.vouchers, untouched.vouchers)
   for (const mode of ['daily','weekly','rush',{sector:0,depth:0}]) {
     const g = make(mode)
     clear(g)
