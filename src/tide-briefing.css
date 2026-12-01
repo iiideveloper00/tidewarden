@@ -1,0 +1,28 @@
+.tide-orders { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 6px; }
+.tide-orders li, .tide-brief, .recipe-track {
+  border: 1px solid #345262; border-radius: 10px; background: #10212b; color: #d8ebe9;
+}
+.tide-orders li { padding: 8px 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.tide-orders li > div { display: grid; gap: 3px; align-content: center; }
+.tide-orders li > div:last-child { text-align: end; }
+.tide-orders span, .tide-orders small { color: #acc8cd; font-size: .78em; }
+.tide-orders b, .tracked-part { color: #ffe0a1; }
+.tide-orders .banked { border-color: #517769; background: #132c2f; }
+.tide-orders .banked small { color: #aee4be; }
+.tide-orders progress { grid-column: 1 / -1; width: 100%; height: 4px; accent-color: #ffd28d; }
+.tide-orders .banked progress { accent-color: #a4dcb4; }
+.tide-brief { margin-block: 6px 8px; }
+.tide-brief summary { min-height: 44px; padding: 6px 10px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.tide-brief summary::after { content: '⌄'; margin-inline-start: auto; }
+.tide-brief[open] summary::after { content: '⌃'; }
+.tide-brief > div { padding: 0 12px 8px; font-size: .88em; color: #c0d9db; }
+.tide-brief > .tide-orders { margin: 0 8px 8px; }
+.tide-brief p { margin: 4px 0 6px; }
+.recipe-track { display: grid; gap: 6px; padding: 10px; margin-block: 8px 12px; }
+.recipe-track small { color: #b7cfd1; }
+.recipe-track select { width: 100%; min-height: 44px; font: inherit; color: inherit; border-radius: 8px; border: 1px solid #527481; background: #142e3a; padding-inline: 8px; }
+.daily-strip { --accent: #ffd28d; }
+.endless-draft .tide-brief { flex: none; }
+@media (min-height: 610px) {
+  .endless-draft .tide-brief > div { max-height: 88px; overflow-y: auto; overscroll-behavior: contain; }
+}

@@ -1,13 +1,13 @@
 {
   "name": "tidewarden",
-  "version": "1.11.0",
+  "version": "1.13.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "check": "tsc --noEmit",
     "sim": "node scripts/sim.mjs",
-    "test": "node scripts/test-combat.mjs && node scripts/test-campaign.mjs && node scripts/test-journal.mjs && node scripts/test-sim.mjs && node scripts/test-sound.mjs && node scripts/test-voyages.mjs",
+    "test": "node scripts/test-combat.mjs && node scripts/test-campaign.mjs && node scripts/test-journal.mjs && node scripts/test-sim.mjs && node scripts/test-sound.mjs && node scripts/test-voyages.mjs && node scripts/test-salvage.mjs && node scripts/test-tide-orders.mjs",
     "build": "tsc --noEmit && node scripts/build-worker.mjs",
     "preview": "vite preview --host 0.0.0.0"
   },

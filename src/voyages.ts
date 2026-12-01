@@ -2,6 +2,8 @@ import { dateKey, random } from './calendar'
 import { CAPTAINS, ROTATION } from './encounters'
 import { periodKey } from './journal'
 import { SECTORS, type Passage } from './campaign'
+import { FIND_ORDER, type SalvageKind } from './salvage'
+import { readOrderLedger, type OrderLedger } from './daily-orders'
 
 export type Special = 'rush' | 'weekly' | 'zen'
 export type Voyage = 'standard' | 'daily' | Special | Passage
@@ -41,8 +43,15 @@ export function stopwatch(ms: number) {
   return Math.floor(centis/6000) + ':' + String(Math.floor(centis/100)%60).padStart(2,'0') + '.' + String(centis%100).padStart(2,'0')
 }
 export interface Entry { ms:number; waves:number; kills:number; day:string; cleared:boolean; splits?:number[] }
-export interface Records { boards:Record<string,Entry[]>; rushProgress:number; zenVisits:number }
-export const emptyRecords = (): Records => ({ boards:{}, rushProgress:0, zenVisits:0 })
+export interface Records {
+  boards: Record<string,Entry[]>
+  rushProgress: number
+  zenVisits: number
+  bestWatch: number
+  finds: Record<SalvageKind, number>
+  dailyOrders: OrderLedger
+}
+export const emptyRecords = (): Records => ({ boards:{}, rushProgress:0, zenVisits:0, bestWatch:0, finds:{net:0, spool:0, ray:0}, dailyOrders:{} })
 const validKey = /^(rush|zen|standard|(daily|weekly)\/\d{4}-\d{2}-\d{2}|map\/[0-4]\/(10|[0-9]))$/
 const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 function compare(key: string, a: Entry, b: Entry) {
@@ -52,7 +61,13 @@ function compare(key: string, a: Entry, b: Entry) {
 }
 export function readRecords(raw?: Partial<Records> | null) {
   const r = emptyRecords()
+  r.dailyOrders = readOrderLedger(raw?.dailyOrders)
   if (whole(raw?.zenVisits)) r.zenVisits = raw.zenVisits
+  if (whole(raw?.bestWatch)) r.bestWatch = raw.bestWatch
+  for (const kind of FIND_ORDER) {
+    const n = raw?.finds?.[kind]
+    if (whole(n)) r.finds[kind] = n
+  }
   if (whole(raw?.rushProgress)) r.rushProgress = Math.min(ROTATION.length,raw.rushProgress)
   for (const [key,rows] of Object.entries(raw?.boards ?? {})) {
     if (!validKey.test(key) || !Array.isArray(rows)) continue

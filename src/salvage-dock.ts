@@ -1,0 +1,55 @@
+import { FAMILIES, type Family } from './data'
+import type { Game } from './game'
+import { icon } from './icons'
+import { FIND_DUST, FIND_ORDER, FINDS, type SalvageKind } from './salvage'
+
+// Each silhouette is the actual find, used both on the radio order and in the collection.
+function findMark(kind: SalvageKind) {
+  const shape = {
+    net: '<path d="m8 18 13-7 18 5-13 8zM8 18v13l18 7 13-9V16M26 24v14M14 15l18 6v12M19 13l17 6M9 24l16 6M14 22v10"/><path d="m22 25 4 2 4-2v5l-4 2-4-2z"/>',
+    spool: '<g transform="rotate(-32 24 24)"><path d="M10 17h27v14H10l-4-7zM13 17v14M29 17v14M33 16v16M18 22h7m-7 4h4"/><path d="M37 20q9-5 5 3t-5 5"/></g>',
+    ray: '<path d="M24 9q5 8 17 6-2 12-14 15l-4 10-2-11Q9 26 6 15q12 2 18-6z"/><path d="m10 18 11 7 3-12 3 13 10-8M24 20v8"/>',
+  }
+  return '<svg class="find-mark" viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+shape[kind]+'</svg>'
+}
+
+function signalOrder(g: Game) {
+  const kind = g.signalOffer
+  return kind ? `<button class="signal-order" data-action="signal" aria-pressed="${g.takeSignal}" style="--ink:${FINDS[kind].ink}">
+    ${findMark(kind)}<span><small>第 ${g.wave+1} 波打撈 · 星塵 ＋${FIND_DUST}、換補券 ＋1</small><strong>${FINDS[kind].name}</strong><em>${FINDS[kind].hint}</em></span>
+    <b>${g.takeSignal ? '已接單 ✓' : '接單'}</b></button>` : ''
+}
+export function supplyDock(g: Game) {
+  if (g.mode !== 'standard') return ''
+  const slots = g.offers.filter(c => c.rarity !== 'evolved').length
+  const families = (Object.keys(FAMILIES) as Family[]).map(id => ({ id, count:Math.min(slots, g.supplyOptions(id).length) }))
+  const canShop = !g.resupplied && g.vouchers > 0 && families.some(f => f.count)
+  const shop = canShop ? `<details class="supply-shop"><summary>${icon('layers',18)}定向換補 <b>${g.vouchers} 張券</b><span>選類別 ▾</span></summary>
+    <p>每波可花一券換入同系新卡。黃金進化保留。</p><div>${families.map(f => `<button data-action="resupply" data-id="${f.id}" ${f.count ? '' : 'disabled'}>${FAMILIES[f.id]}<small>可換 ${f.count} 張</small></button>`).join('')}</div></details>` :
+    '<p class="supply-note">'+icon('layers',16)+(g.resupplied ? '已換入'+FAMILIES[g.resupplied]+'補給，請選卡' : g.vouchers ? '目前沒有可換入的新卡' : '完成打撈可再取得換補券')+'<b>餘 '+g.vouchers+' 券</b></p>'
+  return '<div class="salvage-dock">'+signalOrder(g)+shop+'</div>'
+}
+
+export function watchRecap(g: Game) {
+  if (g.mode !== 'standard') return ''
+  const s = g.salvage
+  const haul = s ? '<span class="haul-outcome">'+(s.stage === 'landed' ? FINDS[s.kind].find+'入艙 · ＋1 券' : '錯過'+FINDS[s.kind].find)+'</span>' : ''
+  return `<div class="watch-recap">${icon(g.hullLoss ? 'wave' : 'shield',16)}<b>${g.hullLoss ? '塔損 '+g.hullLoss : '連續無損 '+g.cleanStreak+' 波'}</b><span>擊破 ${g.waveKills} · 攔彈 ${g.waveBlocks}</span>${haul}</div>`
+}
+
+export function salvageCollection(finds: Record<SalvageKind, number>, best: number) {
+  return `<section class="find-collection"><header><strong>無盡打撈簿</strong><span>最長連續無損 <b>${best}</b> 波</span></header>
+    <div>${FIND_ORDER.map(k => `<article class="${finds[k] ? 'found' : ''}" style="--ink:${FINDS[k].ink}">${findMark(k)}<strong>${FINDS[k].find}</strong><small>${finds[k] ? '已入艙 ×'+finds[k] : '尚待打撈'}</small></article>`).join('')}</div></section>`
+}
+
+export function signalLine(g: Game) {
+  const s = g.salvage
+  if (!s) return [
+    g.hullLoss ? '本波塔損 '+g.hullLoss : '本波無損',
+    g.budget ? '來潮 '+g.spawned+'／'+g.total : '最後一批已抵達',
+  ]
+  if (s.stage !== 'working') return [FINDS[s.kind].find, s.stage === 'landed' ? '已入艙 · 換補券 ＋1' : '已漂離 · 繼續守塔']
+  const progress = s.kind === 'ray' ? Math.floor(s.progress * 10) / 10+'／2 秒' : s.progress+'／2'
+  const action = s.kind === 'net' ? '切繩' : s.kind === 'ray' ? '伴游' : s.close ? '已接住' : '接信'
+  return [s.bearing+'方'+action+' '+progress, '打撈剩 '+Math.ceil(s.remaining)+' 秒']
+}

@@ -10,14 +10,7 @@ KEY = 'tidewarden.harbor.v1'
 DIRECTIONS = ['東', '東南', '南', '西南', '西', '西北', '北', '東北']
 
 
-def run_route(page, relative=False, screens=None, retire_after_rescue=False):
-    def button(action):
-        return page.locator(f'[data-action="{action}"]:visible').first
-
-    def capture(name):
-        if screens:
-            page.screenshot(path=str(screens / (name + '.png')), animations='disabled')
-
+def make_helm(page, relative=False):
     session = page.context.new_cdp_session(page) if relative else None
     thumb = [87 * math.cos(-math.pi * .22), 87 * math.sin(-math.pi * .22)]
 
@@ -46,6 +39,18 @@ def run_route(page, relative=False, screens=None, retire_after_rescue=False):
             page.touchscreen.tap(rect['x']+rect['width']/2+dx*k, rect['y']+rect['height']/2+(6.2+dy)*k)
         thumb[:] = [dx, dy]
 
+    return move
+
+
+def run_route(page, relative=False, screens=None, retire_after_rescue=False):
+    def button(action):
+        return page.locator(f'[data-action="{action}"]:visible').first
+
+    def capture(name):
+        if screens:
+            page.screenshot(path=str(screens / (name + '.png')), animations='disabled')
+
+    move = make_helm(page, relative)
     button('map').tap()
     page.locator('[data-action="sector"][data-id="0"]').tap()
     button('depths').tap()

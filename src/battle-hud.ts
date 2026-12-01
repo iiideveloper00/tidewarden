@@ -7,6 +7,8 @@ import { rules, specialModes } from './voyage-dock'
 import { names, TRIAL_WAVES, stopwatch, type Special } from './voyages'
 import { format } from './harbor'
 import { PILOT_BOATS } from './pilot-lights'
+import { signalLine } from './salvage-dock'
+import { orderSignal } from './tide-briefing'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 export const pad = (n: number) => String(n).padStart(2, '0')
@@ -16,6 +18,8 @@ export function battleMarkup(game: Game) {
   const m = game.mode
   return `<div class="combat-layout"><aside class="combat-side"><small class="micro">ORBITAL DEFENSE</small><h2>${m === 'daily' ? '每日挑戰' : '守夜航行'}</h2><p>${m === 'daily' ? daily(game.dailyKey).name : '漂流燈塔防衛線'}</p><div class="radar"><i></i>${logo}</div><span class="side-title">守夜數據</span><div class="readout">擊破暗潮<b id="hud-kills"></b></div><div class="readout">連擊<b id="hud-combo"></b></div><div class="readout">守夜時間<b id="hud-time"></b></div><div class="readout">護盾格數<b id="hud-shield"></b></div></aside>
    <div class="arena-shell"><div class="arena-head"><div class="wave-id"><small>${game.sea?'拾燈':m==='rush'?'席次':'波次'}</small><strong id="hud-wave"></strong></div><div class="hull"><div><span>${icon(game.sea?'sun':'shield', 13)}${game.sea?'塔燈':'燈塔耐久'}</span><b id="hud-hp"></b></div><div class="track"><i id="hull-fill"></i></div></div><b id="battle-signal"></b></div>
+    ${m==='standard' ? '<div class="sailing-strip watch-strip"><span></span><strong></strong></div>' : ''}
+    ${m==='daily' ? '<div class="sailing-strip daily-strip"><span></span><strong></strong></div>' : ''}
     ${typeof m==='string' && specialModes.includes(m as Special) ? '<div class="sailing-strip mode-strip"><span>'+names[m]+'</span><strong id="mode-signal">'+(game.trial ? rules(game.trial).map(([name])=>name).join(' · ') : '')+'</strong></div>' : ''}
     ${game.weather ? `<div class="sailing-strip" style="--accent:${game.weather.sector.color}"><span>${game.weather.sector.name} · 深潮 ${game.depth}</span><strong id="weather-signal"></strong></div>` : ''}
     <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，雙擊施放星潮爆發。"></canvas><span id="field-chain"></span>${game.passage ? '<div id="pilot-signal" hidden>'+icon('flag',18)+'<div><small>'+PILOT_BOATS[game.passage.sector]+'</small><span role="status"></span></div><b></b></div>' : ''}</div>
@@ -33,7 +37,7 @@ export function loadoutMarkup(g: Game) {
     : '<p class="muted">通過第一波後選擇升級。</p>'
 }
 
-export function updateHud(g: Game, lastHud: string, force: boolean) {
+export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0) {
   const key = [
     g.wave,
     g.kills,
@@ -50,8 +54,23 @@ export function updateHud(g: Game, lastHud: string, force: boolean) {
     g.mode==='rush' ? Math.floor(g.time*10) : '',
     g.sea?.count,
     g.pilot?.stage, g.pilot && Math.ceil(g.pilot.remaining), g.pilot?.farewell === 1,
+    g.hullLoss, g.salvage?.stage, g.salvage?.bearing, g.salvage?.close,
+    g.salvage && Math.ceil(g.salvage.remaining), g.salvage && Math.floor(g.salvage.progress * 10),
+    g.dailyKey && [g.waves, g.bestClean, g.bestCombo, g.blocks, g.bursts, paidOrders].join(','),
   ].join('/')
   if (!force && key === lastHud) return lastHud
+  if (g.mode === 'standard') {
+    const strip = $('.watch-strip'), [left, right] = signalLine(g)
+    strip.dataset.kind = g.salvage?.kind ?? ''
+    strip.dataset.stage = g.salvage?.stage ?? ''
+    strip.firstElementChild!.textContent = left
+    strip.lastElementChild!.textContent = right
+  }
+  if (g.dailyKey) {
+    const strip = $('.daily-strip'), [left, right] = orderSignal(g, paidOrders)
+    if (strip.firstElementChild!.textContent !== left) strip.firstElementChild!.textContent = left
+    if (strip.lastElementChild!.textContent !== right) strip.lastElementChild!.textContent = right
+  }
   $('#hud-wave').textContent = g.sea ? String(g.sea.count) : pad(g.wave) + (g.passage ? '／'+FINAL_WAVE : g.mode==='rush' ? '／8' : g.trial ? '／'+TRIAL_WAVES : '')
   if (g.mode==='rush') $('#mode-signal').textContent=stopwatch(g.splits.length===8 ? g.splits[7] : Math.round(g.time*1000))
   else if (g.sea) $('#mode-signal').textContent=clock(g.time)

@@ -1,0 +1,57 @@
+.watch-strip { font-size:.82rem; font-variant-numeric:tabular-nums; }
+.watch-strip strong { color:#a2e4d5; }
+.watch-strip[data-stage="working"] { background:#202e38; border-bottom-color:#78827b; }
+.watch-strip[data-stage="working"] span { font-weight:700; color:#fff0c4; }
+.watch-strip[data-kind="ray"] span { color:#e1cdff; }
+.watch-strip[data-stage="lost"] { color:#c5cacf; }
+.watch-recap,.find-collection header,.supply-shop summary,.supply-note { display:flex; align-items:center; gap:7px; }
+.watch-recap { flex-wrap:wrap; color:#c5dbd5; font-size:.82rem; margin:0 0 10px; }
+.watch-recap .ico { color:#9ce7ca; }
+.watch-recap>span:not(.haul-outcome) { margin-left:auto; }
+.haul-outcome { flex-basis:100%; color:#f1d59e; }
+.signal-order {
+  width:100%; display:flex; align-items:center; gap:9px; text-align:left; margin:0 0 10px;
+  padding:9px 10px; border:1px solid #8c8063; border-left:3px solid var(--ink); border-radius:7px;
+  background:linear-gradient(110deg,#303a38,#1c3036 68%); color:#f7edda;
+}
+.signal-order[aria-pressed="true"] { border-color:var(--ink); background:linear-gradient(110deg,#3d453e,#233c40); }
+.find-mark { display:block; width:40px; height:40px; color:var(--ink); flex:none; }
+.signal-order>span { display:grid; gap:1px; flex:1; min-width:0; }
+.signal-order small,.signal-order em,.supply-shop p,.supply-note { font:500 .8rem/1.45 var(--sans); }
+.signal-order small { color:#e0d4b7; }
+.signal-order strong { color:var(--ink); font-size:1rem; }
+.signal-order em { color:#ebeee4; }
+.signal-order>b { font:700 .84rem var(--sans); border:1px solid #9e997f; padding:5px 6px; border-radius:5px; color:var(--ink); }
+.salvage-dock { margin-top:10px; }
+.supply-shop { border:1px solid #567d79; border-radius:7px; background:#1a3337; color:#d9f5e9; }
+.supply-shop summary { min-height:44px; padding:6px 10px; list-style:none; cursor:pointer; font-weight:700; }
+.supply-shop summary::-webkit-details-marker { display:none; }
+.supply-shop summary b,.supply-shop summary span,.supply-shop button small,.supply-note b { font-size:.8rem; }
+.supply-shop summary b { color:#c8decf; font-weight:500; }
+.supply-shop summary span,.supply-note b { margin-left:auto; }
+.supply-shop p { margin:0 10px 7px; color:#c9ddd4; }
+.supply-shop>div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:0 8px 8px; }
+.supply-shop button { display:grid; gap:1px; min-height:48px; place-content:center; padding:4px; border-radius:5px;
+  border:1px solid #61857d; color:#e1f9eb; background:#264346; font-weight:700; }
+.supply-shop button small { font-weight:400; color:#c3d9d2; }
+.supply-note { margin:3px 0; color:#b9d8cd; min-height:36px; }
+.find-collection { margin:12px 0; padding:11px; background:#162b32; border:1px solid #4b6261; border-radius:9px; }
+.find-collection header { flex-wrap:wrap; justify-content:space-between; margin-bottom:8px; color:#e4eee2; font-size:.92rem; }
+.find-collection header span,.find-collection small { font-size:.78rem; color:#c2d4d0; }
+.find-collection>div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; }
+.find-collection article { display:grid; justify-items:center; align-content:start; gap:3px; padding:6px 1px; text-align:center;
+  background:#17272f; border:1px dashed #566969; border-radius:5px; color:#b2c2c1; }
+.find-collection article.found { border:1px solid #777d71; background:linear-gradient(150deg,#303c3f,#192e34); color:var(--ink); }
+.find-collection article:not(.found) .find-mark { color:#859a9a; }
+.find-collection article strong { font-size:.84rem; }
+.haul-summary,.pause-order { color:#e8dcbd; font-size:.9rem; line-height:1.55; }
+@media (min-height:610px) {
+  .sheet:has(.endless-draft) { overflow:hidden; }
+  .sheet:has(.endless-draft) #dialog-body {
+    display:flex; flex-direction:column; max-height:calc(100dvh - max(12px,env(safe-area-inset-top)) - 2px);
+  }
+  .endless-draft { display:flex; flex-direction:column; min-height:0; }
+  .endless-draft .watch-recap,.endless-draft .draft-heading,.endless-draft .salvage-dock { flex:none; }
+  .endless-draft .upgrade-list { overflow-y:auto; overscroll-behavior:contain; min-height:0; padding:2px; margin-inline:-2px; }
+  .endless-draft .signal-order { margin-bottom:6px; }
+}

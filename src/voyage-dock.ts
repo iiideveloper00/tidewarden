@@ -4,6 +4,7 @@ import { icon } from './icons'
 import type { Save } from './data'
 import type { Sprites } from './sprites'
 import { lantern } from './lanterns'
+import { salvageCollection } from './salvage-dock'
 import { names, boardKey, boardName, stopwatch, weeklyTrial, type Entry, type Special, type Trial } from './voyages'
 
 export const specialModes:Special[] = ['rush','weekly','zen']
@@ -67,6 +68,7 @@ export function boardMarkup(key:string,save:Save) {
   const rule=key==='rush' ? '八席全破列入排名，用時越短越前。' : key==='zen' ? '依停留時間排列，同時長以拾燈數排序。' : '從通關、清場波數、擊破數依序比較，同成績以用時較短者優先。'
   return `<label class="board-picker">航線與期別<select id="board-select">${[...keys].map(k=>`<option value="${k}" ${k===key?'selected':''}>${boardName(k)}</option>`).join('')}</select></label>
     <div class="personal-line"><span>${key==='zen'?'最長停留':'個人最佳'}</span><b>${rows.length ? entryValue(key,rows[0]) : '尚無紀錄'}</b></div>
+    ${key==='standard' ? salvageCollection(save.records.finds, save.records.bestWatch) : ''}
     <p class="mode-note">${rule}保留前十次。</p>
     ${rows.length ? '<ol class="ranking">'+rows.map((r,i)=>`<li><b>${String(i+1).padStart(2,'0')}</b><div><strong>${entryValue(key,r)}</strong><small>${r.day}　·　${key==='zen'?r.kills+' 盞漂燈':key==='rush'?'八席全破':stopwatch(r.ms)}</small></div></li>`).join('')+'</ol>' : '<p class="blank-rank">'+(key==='rush'?'目前最多擊破 '+save.records.rushProgress+'／8 席。全數擊破後會留下完賽時間。':'完成一次航行後，可在這裡和自己的紀錄比較。')+'</p>'}
     <button class="secondary wide" data-action="latest-clip">${icon('play',16)}上一航次回放</button>`

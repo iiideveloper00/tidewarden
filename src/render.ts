@@ -1,5 +1,6 @@
 import { CORES, TAU } from './data'
 import { drawPilotLights } from './pilot-lights'
+import { drawSalvage } from './salvage'
 import { AFFIXES, CAPTAINS, frontAt, Kind, SPECIES } from './encounters'
 import { Game, type Enemy } from './game'
 import { CX, CY, H, W, clamp } from './space'
@@ -594,6 +595,7 @@ export class Renderer {
     c.globalAlpha = 1
     this.wake(col)
     if (g.pilot) drawPilotLights(c, g.pilot, g.time, g.save.quietLight, g.weather!.sector.color)
+    if (g.salvage) drawSalvage(c, g.salvage)
     if (g.aiming) {
       const x = CX + Math.cos(g.targetAngle) * g.targetRadius,
         y = CY + Math.sin(g.targetAngle) * g.targetRadius

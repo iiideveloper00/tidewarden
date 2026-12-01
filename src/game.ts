@@ -1,5 +1,5 @@
 import type { Battery, Report, Weapon } from './journal'
-import { CARDS, EVOLUTIONS, daily, random, TAU, type Card, type Evolution, type Save } from './data'
+import { CARDS, EVOLUTIONS, daily, random, TAU, type Card, type Evolution, type Family, type Save } from './data'
 import { AFFIXES, AFFIX_IDS, bossAt, ROTATION, frontAt, Kind, SPECIES } from './encounters'
 import { enemy, stepEnemy, type Enemy } from './enemy-behavior'
 import { center, clamp, CX, CY, d2, Grid, H, Pool, W, type Point } from './space'
@@ -12,6 +12,7 @@ import { weeklyTrial, TRIAL_WAVES, type Trial, type Voyage } from './voyages'
 import { LanternSea } from './lanterns'
 import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
+import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
 export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
@@ -104,6 +105,22 @@ export class Game {
   escorted = 0
   wicks = 0
   forgedPart?: Card
+  salvage?: Salvage
+  trackedRecipe?: string
+  takeSignal = false
+  acceptedSignals = 0
+  readonly finds = { net: 0, spool: 0, ray: 0 }
+  vouchers = 0
+  resupplied?: Family
+  hullLoss = 0
+  cleanStreak = 0
+  bestClean = 0
+  private waveStartKills = 0
+  private waveStartBlocks = 0
+  get waveKills() { return this.kills - this.waveStartKills }
+  get waveBlocks() { return this.blocks - this.waveStartBlocks }
+  get findsTotal() { return this.finds.net + this.finds.spool + this.finds.ray }
+  get signalOffer() { return this.mode === 'standard' ? offerFor(this.wave + 1) : undefined }
   readonly depth: number
   readonly rand: () => number
   private draftRandom: () => number
@@ -201,6 +218,7 @@ export class Game {
     if (this.passage) this.signature = EVOLUTIONS.find(e => e.base === this.keeper?.weapon)
     this.talents = equipped ? { ...save.talents } : {}
     this.skin = save.skin
+    this.vouchers = mode === 'standard' ? 1 : 0
     this.variant = this.dailyKey ? day : this.passage ? {
       fire: 1, speed: this.depth >= 1 ? 1.12 : 1, hull: this.depth >= 6 ? 0.82 : 1,
       tide: this.depth >= 4 ? 0.8 : 1, count: (1 + this.passage.sector * 0.07) * (this.depth >= 3 ? 1.18 : 1),
@@ -243,7 +261,15 @@ export class Game {
     this.targetRadius = clamp(radius, 46, 151)
   }
   startWave() {
+    const signal = this.takeSignal && this.signalOffer
     this.wave++
+    this.salvage = signal ? new Salvage(signal, this.seed, this.wave, this.cores[0]) : undefined
+    if (this.salvage) this.acceptedSignals++
+    this.takeSignal = false
+    this.resupplied = undefined
+    this.waveStartKills = this.kills
+    this.waveStartBlocks = this.blocks
+    this.hullLoss = 0
     this.forgedPart = undefined
     this.pilot = this.passage && (this.wave === 1 || this.wave === 3)
       ? new PilotLights(this.seed, this.passage.sector, this.wave) : undefined
@@ -253,7 +279,7 @@ export class Game {
     this.spawned = 0
     this.weather?.reset()
     this.boss = undefined
-    this.encounters = random(this.seed ^ Math.imul(this.wave, 0x45d9f3b))
+    this.encounters = this.waveRandom(this.wave)
     this.frontAngle = frontAt(this.wave) ? this.encounters() * TAU : 0
     this.frontRank = 0
     this.total = Math.min(142, Math.round((8 + this.wave * 2.4) * this.variant.count))
@@ -272,14 +298,40 @@ export class Game {
     this.pulses.clear()
     this.echoTime = -1
     this.grid.rebuild(this.enemies.items)
-    const captain = this.mode === 'rush' ? ROTATION[this.wave-1] :
-      this.wave % 5 === 0 ? this.trial?.boss ?? this.weather?.sector.boss ?? bossAt(this.wave) : undefined
+    const captain = this.captainAt(this.wave)
     this.audio.play(captain !== undefined ? 'boss' : 'wave')
     if (captain !== undefined) {
       this.boss = this.spawn(0, captain)
       if (this.boss?.boss === 5) this.spawnTime = 1.6
     }
     this.updateScore(0)
+  }
+  captainAt(wave: number) {
+    return this.mode === 'rush' ? ROTATION[wave - 1] :
+      wave % 5 === 0 ? this.trial?.boss ?? this.weather?.sector.boss ?? bossAt(wave) : undefined
+  }
+  private waveRandom(wave: number) {
+    return random(this.seed ^ Math.imul(wave, 0x45d9f3b))
+  }
+  private rosterAt(wave: number) {
+    const roster = this.weather?.sector.kinds
+    const pool = roster ? roster.slice(0, wave + 1) : SPECIES.flatMap((s, k) => s.wave <= wave ? [k] : [])
+    const debut = roster
+      ? wave + 1 <= roster.length ? pool.at(-1) ?? -1 : -1
+      : SPECIES.findIndex((s, k) => k >= Kind.Brood && s.wave === wave)
+    return { pool, debut }
+  }
+  get nextThreat() {
+    const wave = this.wave + 1
+    const front = this.mode === 'rush' ? undefined : frontAt(wave)
+    return {
+      wave,
+      captain: this.captainAt(wave),
+      front,
+      bearing: front ? Math.round(this.waveRandom(wave)() * 8) % 8 : undefined,
+      debut: this.mode === 'rush' ? -1 : this.rosterAt(wave).debut,
+      elite: this.mode !== 'rush' && (this.depth >= 7 || wave >= 4),
+    }
   }
   get musicScene() {
     if (this.sea) return 'zen'
@@ -400,10 +452,9 @@ export class Game {
   }
   private spawnGroup() {
     const first = this.spawned === 0
-    const roster = this.weather?.sector.kinds
-    const unlocked = roster ?? SPECIES.map((_, i) => i).filter(k => SPECIES[k].wave <= this.wave)
-    const size = roster ? Math.min(roster.length, this.wave + 1) : unlocked.length
-    const debut = roster ? roster[size - 1] : SPECIES.findIndex((s, i) => i >= Kind.Brood && s.wave === this.wave)
+    const { pool: unlocked, debut: newKind } = this.rosterAt(this.wave)
+    const size = unlocked.length
+    const debut = this.weather ? unlocked.at(-1) ?? -1 : newKind
     const front = frontAt(this.wave)
     const packSize = Math.min(4 + 3 * this.latePressure, 1 + this.wave / 4)
     const group = Math.min(this.budget, 1 + Math.floor(this.encounters() * packSize))
@@ -780,6 +831,7 @@ export class Game {
       return
     }
     n = Math.max(1, Math.round(n * (0.8 + this.latePressure * 0.39) * (1 - 0.04 * this.perm('ballast'))))
+    this.hullLoss += Math.min(this.hp, n)
     this.hp = Math.max(0, this.hp - n)
     this.flash = 0.36
     this.shake = Math.max(this.shake, 0.32)
@@ -989,6 +1041,8 @@ export class Game {
   }
   private waveEnd() {
     this.waves = this.wave
+    this.cleanStreak = this.hullLoss === 0 ? this.cleanStreak + 1 : 0
+    this.bestClean = Math.max(this.bestClean, this.cleanStreak)
     for (const item of this.drops.items) this.collect(item)
     this.drops.sweep()
     if (this.atDestination) {
@@ -1010,7 +1064,9 @@ export class Game {
       for (const c of deck.filter(c => (this.trial?.beam ? ['power','tempo','mass'] : ['power','hull','repair']).includes(c.id)))
         if (!choices.includes(c)) choices.push(c)
     const recipes = this.recipes
+    const tracked = recipes.find(e => e.id === this.trackedRecipe && !this.lv(e.id))
     const ready = recipes.filter(e => this.lv(e.base) >= 5 && this.lv(e.partner) && !this.lv(e.id) && e.id !== reserved?.id)
+    if (tracked && ready.includes(tracked)) ready.splice(0, 0, ...ready.splice(ready.indexOf(tracked), 1))
     this.offers = reserved ? [reserved, ...ready.slice(0, 2)] : ready.slice(0, 3)
     // One slot follows the player's most developed recipe. The other slots still explore the full deck.
     const paths = recipes.filter(e => !this.lv(e.id) && !this.offers.includes(e))
@@ -1018,7 +1074,9 @@ export class Game {
     const focus = paths.filter(e => this.lv(e.base) === priority)
     if (!reserved && focus.length && this.offers.length < 3) {
       const recipe = focus[Math.floor(this.draftRandom() * focus.length)]
-      const wanted = priority >= 3 && !this.lv(recipe.partner) ? recipe.partner : recipe.base
+      const wanted = tracked && !ready.includes(tracked)
+        ? (this.lv(tracked.base) < 5 ? tracked.base : tracked.partner)
+        : priority >= 3 && !this.lv(recipe.partner) ? recipe.partner : recipe.base
       const index = choices.findIndex(c => c.id === wanted)
       if (index >= 0) this.offers.push(...choices.splice(index, 1))
     }
@@ -1034,6 +1092,50 @@ export class Game {
     return CARDS.find(c => c.id === (this.lv(e.base) < 5 ? e.base : e.partner))
   }
   get wickDust() { return this.wicks * WICK_DUST }
+  get trackedPart() {
+    const e = this.recipes.find(e => e.id === this.trackedRecipe)
+    if (!e || this.lv(e.id)) return
+    return this.lv(e.base) < 5 ? e.base : !this.lv(e.partner) ? e.partner : e.id
+  }
+  trackRecipe(id: string) {
+    if (this.phase !== 'upgrade' || this.mode !== 'standard') return false
+    if (id && !this.recipes.some(e => e.id === id && !this.lv(e.id))) return false
+    this.trackedRecipe = id || undefined
+    return true
+  }
+  supplyOptions(family: Family) {
+    return CARDS.filter(c => c.family === family && this.lv(c.id) < 5 && !this.offers.some(o => o.id === c.id))
+  }
+  resupply(family: Family) {
+    if (this.phase !== 'upgrade' || this.mode !== 'standard' || this.vouchers < 1 || this.resupplied) return false
+    const pool = this.supplyOptions(family)
+    if (!pool.length || this.offers.every(c => c.rarity === 'evolved')) return false
+    // Separate stream so shopping never changes future regular drafts or enemy waves.
+    const rng = random(this.seed ^ Math.imul(this.wave, 0x5139a) ^ family.charCodeAt(0))
+    this.offers = this.offers.map(c => c.rarity === 'evolved' || !pool.length ? c : pool.splice(Math.floor(rng() * pool.length), 1)[0])
+    this.vouchers--
+    this.resupplied = family
+    this.audio.play('equip')
+    return true
+  }
+  private workSignal(dt: number) {
+    const s = this.salvage
+    if (!s || s.stage !== 'working') return
+    const before = s.progress
+    const stage = s.step(dt, this.cores[0])
+    if (stage === 'landed') {
+      this.finds[s.kind]++
+      this.vouchers++
+      this.audio.play('haul', s.x)
+      this.ripple(s.x, s.y, 43, FINDS[s.kind].ink, .6)
+      this.notify(s.x, s.y - 16, FINDS[s.kind].find, FINDS[s.kind].ink)
+    } else if (stage === 'lost') this.audio.play('back', s.x)
+    else if (Math.floor(s.progress) > Math.floor(before)) {
+      const core = this.cores[0]
+      this.ripple(core.x, core.y, 28, FINDS[s.kind].ink)
+      this.audio.play('pilotLight', core.x)
+    }
+  }
   forge(id: string, level: number) {
     const part = this.signatureCard
     if (this.phase !== 'upgrade' || !this.wicks || !part || part.id !== id || part.rarity === 'evolved'
@@ -1106,7 +1208,7 @@ export class Game {
       dust:
         Math.floor(
           (this.kills * 0.7 + this.waves * 4 + this.bosses * 12) * (1 + 0.12 * this.perm('salvage')),
-        ) + this.lootDust + this.wickDust,
+        ) + this.lootDust + this.wickDust + this.findsTotal * FIND_DUST,
     }
   }
   step(dt: number) {
@@ -1178,6 +1280,7 @@ export class Game {
     this.pulseStep(dt)
     this.orbitStep(dt)
     if (this.pilot) this.guideBoat(dt)
+    if (this.salvage) this.workSignal(dt)
     if ((this.fireTime -= dt) <= 0) {
       this.salvo()
       this.volley++
@@ -1244,7 +1347,7 @@ export class Game {
     this.rings.sweep()
     this.shards.sweep()
     if (this.phase !== 'battle') return
-    if (this.budget === 0 && !this.enemies.items.length && this.cinema === 0 && this.stop === 0) this.waveEnd()
+    if (this.budget === 0 && !this.enemies.items.length && this.cinema === 0 && this.stop === 0 && this.salvage?.stage !== 'working') this.waveEnd()
     else this.updateScore(closeEnemies)
   }
 }

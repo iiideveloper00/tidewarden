@@ -9,6 +9,7 @@ import { Seascape } from './seascape'
 import { towerKit, Watchtower, type TowerKit } from './watchtower'
 import { KEEPERS, SECTORS } from './campaign'
 import { drawPilotLights, type PilotView } from './pilot-lights'
+import { drawSalvage, type SalvageView } from './salvage'
 import { creaturePose, hitExposure } from './creature-art'
 
 // Fifteen state samples per second, plus room for both ends of a partial interval.
@@ -24,6 +25,7 @@ interface Frame {
   warning:number | null
   sector?:number; evolutionMask?:number; looks?:Uint8Array
   pilot?: PilotView
+  salvage?: SalvageView
 }
 export interface Clip { version:1; title:string; savedAt:number; seed:number; sector?:number; kit?:TowerKit; zen:boolean; start:number; end:number; frames:Frame[] }
 function packed(size:number, previous?:Int16Array) {
@@ -76,6 +78,8 @@ function sample(g:Game, previous?:Frame): Frame {
       first:g.pilot.first, second:g.pilot.second, stage:g.pilot.stage, hold:g.pilot.hold,
       crossing:g.pilot.crossing, farewell:g.pilot.farewell,
     } : undefined,
+    salvage:g.salvage?.stage === 'working' ? { kind:g.salvage.kind, stage:g.salvage.stage, progress:g.salvage.progress,
+      x:g.salvage.x, y:g.salvage.y, angle:g.salvage.angle, turn:g.salvage.turn, close:g.salvage.close } : undefined,
     warning:g.trial?.barrage && g.barrageIn<1.35 ? g.barrageAngle : null }
 }
 export class VoyageRecorder {
@@ -175,6 +179,7 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
     }
     tower.draw(c,f.evolutionMask ?? 0,t,Math.atan2(coreY-CY,coreX-CX),quiet)
     if (f.pilot) drawPilotLights(c,f.pilot,t,quiet,SECTORS[sector].color)
+    if (f.salvage) drawSalvage(c, f.salvage)
     const a=f.actors
     for (let i=0;i<a.length;i+=5) {
       const id=a[i]
