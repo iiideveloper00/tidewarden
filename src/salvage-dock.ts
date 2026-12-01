@@ -1,5 +1,5 @@
 import { FAMILIES, type Family } from './data'
-import { CLEAN_TIDE, CLEAN_WAVES, SURGE_DUST, SURGE_CLEAN_DUST, CROSSFIRE_DUST, CROSSFIRE_CLEAN_DUST, type Game } from './game'
+import { CLEAN_TIDE, CLEAN_WAVES, SURGE_DUST, SURGE_CLEAN_DUST, CROSSFIRE_DUST, CROSSFIRE_CLEAN_DUST, SURGE_PRECISION, type Game } from './game'
 import { icon } from './icons'
 import { FIND_DUST, FIND_ORDER, FINDS, type SalvageKind } from './salvage'
 
@@ -20,6 +20,12 @@ function signalOrder(g: Game) {
     <b>${g.takeSignal ? '已接單 ✓' : '接單'}</b></button>
     <p id="draft-signal-note" class="mode-note" role="status">${g.takeSignal ? '已接單 · 選卡出發' : '打撈可自由接單'}</p>` : ''
 }
+export function departureStatus(g: Game) {
+  if (!g.signalOffer && !g.surgeOffer) return ''
+  if (g.signalOffer) return g.takeSignal ? '已接單 · ' + FINDS[g.signalOffer].name : '有打撈委託'
+  return g.isSurgeQueued('crossfire') ? '已接裂潮' : g.isSurgeQueued('rapid') ? '已接急潮' : '可接急潮／裂潮'
+}
+
 export function supplyDock(g: Game) {
   if (g.mode !== 'standard') return ''
   const families = g.vouchers && !g.resupplied
@@ -36,10 +42,11 @@ export function supplyDock(g: Game) {
       ['rapid', '急潮', '增援間隔 −40%', SURGE_DUST, SURGE_CLEAN_DUST],
       ['crossfire', '裂潮', '兩側輪攻 · 間隔 −52%', CROSSFIRE_DUST, CROSSFIRE_CLEAN_DUST],
     ] as const).map(([id, name, hint, dust, clean]) => `<button class="signal-order surge-order" data-action="surge" data-id="${id}" aria-pressed="${g.isSurgeQueued(id)}">
-      <span><strong>${name}</strong><em>${hint}</em><small>星塵 ＋${dust} · 無損再 ＋${clean}</small></span>
+      <span><strong>${name}</strong><em>${hint}</em><small>清場 ＋${dust} 星塵<br>無損或精準攔 ${SURGE_PRECISION[id]} 發 · 再 ＋${clean}</small></span>
       <b>${g.isSurgeQueued(id) ? '已接戰 ✓' : '接戰'}</b></button>`).join('')}
     </div>` : ''
-  return '<div class="salvage-dock">'+signalOrder(g)+surge+shop+'</div>'
+  return '<div class="salvage-dock">'+signalOrder(g)+surge+
+    (departureStatus(g) ? '<button class="secondary dock-to-cards" data-action="draft-cards">返回選卡</button>' : '')+shop+'</div>'
 }
 
 export function watchRecap(g: Game) {
@@ -57,7 +64,9 @@ export function watchRecap(g: Game) {
   const opening = g.opening === 'rush' ? '突擊期間射擊 '+g.openingVolleys+' 輪'
     : g.opening === 'guard' ? '潮幕吸收 '+g.openingAbsorbed+' 點塔損' : ''
   const pace = g.canCounterCurrent ? '<span>本波 '+Math.ceil(g.waveTime)+' 秒'+(g.waveOverdrives ? ' · 超頻 '+g.waveOverdrives+' 次' : '')+'</span>' : ''
-  return `<div class="watch-recap">${icon(g.hullLoss ? 'wave' : 'shield',16)}<b>${g.hullLoss ? '塔損 '+g.hullLoss : '連續無損 '+g.cleanStreak+' 波'}</b><span>擊破 ${g.waveKills} · 攔彈 ${g.waveBlocks}</span>${pace}${opening ? '<span class="opening-outcome">'+opening+'</span>' : ''}${g.wavePrecisionBlocks ? '<span class="clean-outcome">精準攔截 '+g.wavePrecisionBlocks+' 發</span>' : ''}${tide ? '<span class="clean-outcome">'+tide+'</span>' : ''}${g.waveSurgeDust ? '<span class="haul-outcome">'+(g.crossfire ? '裂潮' : '急潮')+'清場 · 星塵 ＋'+g.waveSurgeDust+'</span>' : ''}${haul}</div>`
+  const reward = g.waveSurgeDust ? (g.crossfire ? '裂潮' : '急潮')+'清場 · 星塵 ＋'+g.waveSurgeDust+
+    (g.surgeBonus === 'clean' ? ' · 含無損獎金' : g.surgeBonus === 'precision' ? ' · 含精準獎金' : '') : ''
+  return `<div class="watch-recap">${icon(g.hullLoss ? 'wave' : 'shield',16)}<b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '連續無損 '+g.cleanStreak+' 波'}</b><span>擊破 ${g.waveKills} · 攔彈 ${g.waveBlocks}</span>${pace}${opening ? '<span class="opening-outcome">'+opening+'</span>' : ''}${g.wavePrecisionBlocks ? '<span class="clean-outcome">精準攔截 '+g.wavePrecisionBlocks+' 發</span>' : ''}${tide ? '<span class="clean-outcome">'+tide+'</span>' : ''}${reward ? '<span class="haul-outcome">'+reward+'</span>' : ''}${haul}</div>`
 }
 
 export function salvageCollection(finds: Record<SalvageKind, number>, best: number) {
@@ -67,7 +76,9 @@ export function salvageCollection(finds: Record<SalvageKind, number>, best: numb
 
 export function signalLine(g: Game) {
   const s = g.salvage
-  if (g.surge) return [(g.crossfire ? '裂潮' : '急潮')+' · '+(g.hullLoss ? '塔損 '+g.hullLoss : '無損'), g.budget ? '來潮 '+g.spawned+'／'+g.total : '增援已停止']
+  if (g.surge) return [(g.crossfire ? '裂潮' : '急潮')+' · '+(g.surgeBonus === 'clean' ? '無損'
+    : g.surgeBonus === 'precision' ? '精準達標' : '精準 '+g.wavePrecisionBlocks+'／'+g.surgePrecisionTarget),
+    g.budget ? '來潮 '+g.spawned+'／'+g.total : '增援已停止']
   if (!s) return [g.hullLoss ? '本波塔損 '+g.hullLoss : '本波無損', g.budget ? '來潮 '+g.spawned+'／'+g.total : '增援已停止']
   if (s.stage !== 'working') return [FINDS[s.kind].find, s.stage === 'landed' ? '已入艙 · 換補券 ＋1' : '已漂離 · 繼續守塔']
   const progress = s.kind === 'ray' ? Math.floor(s.progress * 10) / 10+'／2 秒' : s.progress+'／2'

@@ -149,7 +149,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     g.mode==='rush' ? Math.floor(g.time*10) : '',
     g.sea?.count,
     g.pilot?.stage, g.pilot && Math.ceil(g.pilot.remaining), g.pilot?.farewell === 1,
-    g.hullLoss, g.salvage?.stage, g.salvage?.bearing, g.salvage?.close,
+    g.hullLoss, g.wavePrecisionBlocks, g.salvage?.stage, g.salvage?.bearing, g.salvage?.close,
     g.salvage && Math.ceil(g.salvage.remaining), g.salvage && Math.floor(g.salvage.progress * 10),
     g.dailyKey && [g.waves, g.bestClean, g.bestCombo, g.blocks, g.bursts, paidOrders].join(','),
   ].join('/')

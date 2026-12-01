@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 // Load the same TypeScript modules as the phone client without starting a listener.
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
-  const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION } = await server.ssrLoadModule('/src/game.ts')
+  const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION, SURGE_PRECISION, WATCH_LOG_LIMIT } = await server.ssrLoadModule('/src/game.ts')
   const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
   const { CARDS, daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
   const { Kind, SPECIES, ROTATION, bossAt, frontAt } = await server.ssrLoadModule('/src/encounters.ts')
@@ -25,6 +25,49 @@ try {
     fn()
     console.log('✓', name)
   }
+
+  check('接戰獎金支援無損與精準攔截，兩者達成都只發一次', () => {
+    for (const [order, base, bonus] of [['rapid', 8, 4], ['crossfire', 14, 8]]) {
+      for (const [loss, precision, extra] of [
+        [0, 0, bonus], [0, SURGE_PRECISION[order], bonus],
+        [7, SURGE_PRECISION[order], bonus], [7, SURGE_PRECISION[order] - 1, 0],
+      ]) {
+        const g = run()
+        g.waveEnd()
+        g.choose(g.offers[0].id)
+        g.waveEnd()
+        assert.equal(g.toggleSurge(order), true)
+        const installed = g.offers[0]
+        g.choose(installed.id)
+        g.hullLoss = loss
+        for (let i = 0; i < precision; i++)
+          g.intercept({ x: CX + INTERCEPT_RADIUS, y: CY, vx: -120, vy: 0 })
+        assert.equal(g.result().surgeDust, undefined)
+        assert.equal(g.watchEntries().at(-1).cleared, false)
+        g.waveEnd()
+        const entry = g.watchEntries().at(-1)
+        assert.equal(g.result().surgeDust, base + extra)
+        assert.deepEqual([entry.cleared, entry.precision, entry.loss, entry.card, entry.dust],
+          [true, precision, loss, installed.name, base + extra])
+        g.choose(g.offers[0].id)
+        assert.equal(g.watchEntries().at(-1).precision, 0)
+        assert.equal(g.watchEntries().at(-2).dust, base + extra)
+      }
+    }
+  })
+
+  check('長航程戰報保留最近十二波且未完成波次只列一次', () => {
+    const g = run()
+    for (let i = 0; i < WATCH_LOG_LIMIT + 3; i++) {
+      g.waveEnd()
+      g.choose(g.offers[0].id)
+    }
+    const entries = g.watchEntries()
+    assert.equal(entries.length, WATCH_LOG_LIMIT)
+    assert.equal(entries[0].wave, g.wave - WATCH_LOG_LIMIT + 1)
+    assert.equal(entries.filter(e => !e.cleared).length, 1)
+    assert.equal(entries.at(-1).wave, g.wave)
+  })
 
   check('開場戰術只在選卡時扣潮汐，潮幕先吸收塔損並在換波消失', () => {
     const g = run()

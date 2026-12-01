@@ -95,6 +95,10 @@ def run(browser, url, engine, screens):
         assert page.locator('dialog').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
         if wave + 1 in signal_waves:
             order = button('signal')
+            orders = button('draft-orders')
+            expect(orders).to_contain_text('有打撈委託')
+            orders.tap()
+            expect(order).to_be_focused()
             expect(order).to_have_attribute('aria-pressed','false')
             box = order.bounding_box()
             assert box['height'] >= 44 and box['y'] >= 422 and box['y'] + box['height'] <= 844
@@ -106,6 +110,8 @@ def run(browser, url, engine, screens):
             expect(note).to_have_text('打撈可自由接單')
             order.tap()
             expect(note).to_have_text('已接單 · 選卡出發')
+            button('draft-cards').tap()
+            expect(orders).to_contain_text('已接單')
         if wave == 1:
             capture('order')
             ids = choices.evaluate_all('xs=>xs.map(x=>x.dataset.id)')
@@ -129,6 +135,11 @@ def run(browser, url, engine, screens):
     button('retire').tap()
     expect(page.locator('.haul-summary')).to_contain_text('3／3 件 · 已計入 24 星塵')
     expect(page.locator('.find-collection .found')).to_have_count(3)
+    log = page.locator('.watch-log')
+    log.locator('summary').tap()
+    expect(log.locator('li')).to_have_count(7)
+    expect(log.locator('li p', has_text='入艙')).to_have_count(3)
+    log.locator('summary').tap()
     page.locator('.find-collection').scroll_into_view_if_needed()
     capture('collection')
     button('report-clip').tap()

@@ -17,7 +17,7 @@ await build({ logLevel: 'error', build: { outDir: process.argv[1], emptyOutDir: 
   enforce: 'pre',
   transform(source, id) {
     if (!id.endsWith('/src/main.ts')) return
-    return source.replace('new Game(save, sound, m)', 'new Game(save, sound, m, 61743)') +
+    return source.replace('new Game(save, sound, m, rematch?.seed)', 'new Game(save, sound, m, 61743)') +
       "\\nimport { measure } from '/scripts/perf-scene.mjs'; window.measureTide = (n, dense) => measure(game, paint, n, dense)"
   }
 }] })

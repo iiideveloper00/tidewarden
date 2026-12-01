@@ -70,6 +70,23 @@ export const SURGE_CLEAN_DUST = 4
 export const CROSSFIRE_DUST = 14
 export const CROSSFIRE_CLEAN_DUST = 8
 export type SurgeOrder = 'rapid' | 'crossfire'
+export const SURGE_PRECISION = { rapid: 1, crossfire: 2 }
+export const WATCH_LOG_LIMIT = 12
+export interface WatchEntry {
+  wave: number
+  seconds: number
+  kills: number
+  loss: number
+  blocks: number
+  precision: number
+  card?: string
+  order?: SurgeOrder
+  dust: number
+  salvage?: { name: string; stage: Salvage['stage'] }
+  pilot?: PilotLights['stage']
+  opening?: { order: OpeningOrder; value: number }
+  cleared: boolean
+}
 export const CLEAN_WAVES = 2
 export const OVERDRIVE_STEP = 8
 export const OPENING_COST = 20
@@ -148,6 +165,13 @@ export class Game {
   surgeDust = 0
   crossfireClears = 0
   waveSurgeDust = 0
+  get surgePrecisionTarget() {
+    return this.activeSurge ? SURGE_PRECISION[this.activeSurge] : 0
+  }
+  get surgeBonus() {
+    return this.surge ? this.hullLoss === 0 ? 'clean'
+      : this.wavePrecisionBlocks >= this.surgePrecisionTarget ? 'precision' : undefined : undefined
+  }
   get surgeOffer() {
     return this.mode === 'standard' && this.wave >= 2 && !this.signalOffer && this.captainAt(this.wave + 1) === undefined
   }
@@ -204,6 +228,22 @@ export class Game {
   private waveStartBlocks = 0
   get waveKills() { return this.kills - this.waveStartKills }
   get waveBlocks() { return this.blocks - this.waveStartBlocks }
+  private waveCard?: string
+  private readonly watchLog: WatchEntry[] = []
+  private watchEntry(cleared: boolean): WatchEntry {
+    return {
+      wave: this.wave, seconds: this.waveTime, kills: this.waveKills, loss: this.hullLoss,
+      blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
+      order: this.activeSurge, dust: this.waveSurgeDust,
+      salvage: this.salvage && { name: FINDS[this.salvage.kind].find, stage: this.salvage.stage },
+      pilot: this.pilot?.stage,
+      opening: this.opening && { order: this.opening, value: this.opening === 'rush' ? this.openingVolleys : this.openingAbsorbed },
+      cleared,
+    }
+  }
+  watchEntries() {
+    return this.waves === this.wave ? [...this.watchLog] : [...this.watchLog, this.watchEntry(false)].slice(-WATCH_LOG_LIMIT)
+  }
   get findsTotal() { return this.finds.net + this.finds.spool + this.finds.ray }
   get signalOffer() { return this.mode === 'standard' ? offerFor(this.wave + 1) : undefined }
   readonly depth: number
@@ -1300,11 +1340,13 @@ export class Game {
     if (this.surge) {
       this.surgeClears++
       if (this.crossfire) this.crossfireClears++
-      const clean = this.hullLoss === 0
-      this.waveSurgeDust = this.crossfire ? CROSSFIRE_DUST + (clean ? CROSSFIRE_CLEAN_DUST : 0)
-        : SURGE_DUST + (clean ? SURGE_CLEAN_DUST : 0)
+      const bonus = this.surgeBonus
+      this.waveSurgeDust = this.crossfire ? CROSSFIRE_DUST + (bonus ? CROSSFIRE_CLEAN_DUST : 0)
+        : SURGE_DUST + (bonus ? SURGE_CLEAN_DUST : 0)
       this.surgeDust += this.waveSurgeDust
     }
+    this.watchLog.push(this.watchEntry(true))
+    if (this.watchLog.length > WATCH_LOG_LIMIT) this.watchLog.shift()
     this.cleanStreak = this.hullLoss === 0 ? this.cleanStreak + 1 : 0
     this.bestClean = Math.max(this.bestClean, this.cleanStreak)
     for (const item of this.drops.items) this.collect(item)
@@ -1477,7 +1519,10 @@ export class Game {
     if (id === 'drone') this.drones.push({ ...center })
   }
   choose(id: string) {
-    if (this.phase !== 'upgrade' || !this.offers.some(c => c.id === id)) return false
+    if (this.phase !== 'upgrade') return false
+    const card = this.offers.find(c => c.id === id)
+    if (!card) return false
+    this.waveCard = this.forgedPart ? this.forgedPart.name + '、' + card.name : card.name
     this.equip(id)
     this.picks++
     this.audio.play('equip')

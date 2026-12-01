@@ -8,6 +8,39 @@
 .watch-strip[data-stage="surge"] strong { color:#ffedcf; }
 .watch-strip[data-stage="crossfire"] { background:#4a3153; color:#ffe2fa; border-bottom-color:#aa7ba6; }
 .watch-strip[data-stage="crossfire"] strong { color:#ffe2fa; }
+.draft-orders.secondary {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center; gap:8px;
+  width:100%; min-height:44px; margin:0 0 8px; padding:8px 10px; text-align:start;
+  border-color:#536c70; background:#203438; color:#e1f2ed;
+}
+.draft-orders b { font-size:.8rem; color:#b7e9dd; text-align:end; }
+.dock-to-cards.secondary { width:100%; min-height:44px; margin-block:4px 8px; }
+.watch-comparison,.watch-log {
+  margin:12px 0; border:1px solid #476267; border-radius:12px;
+  background:#172c34; color:#dbede9; font-variant-numeric:tabular-nums;
+}
+.watch-comparison { padding:10px 12px; }
+.watch-comparison header,.watch-comparison dl>div,.watch-log summary,.watch-log li header {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+}
+.watch-comparison small,.watch-comparison dt,.watch-log li header span,.watch-log summary span {
+  color:#bad6d3; font-size:.82rem;
+}
+.watch-comparison dl { margin:4px 0 0; }
+.watch-comparison dl>div { padding:5px 0; border-top:1px solid #365057; }
+.watch-comparison dd { margin:0; text-align:end; }
+.watch-comparison dd span {
+  display:inline-block; min-width:3em; margin-inline-start:6px; color:#b2eade; font-size:.8rem;
+}
+.watch-log summary { min-height:44px; padding:8px 12px; cursor:pointer; list-style:none; }
+.watch-log summary::-webkit-details-marker { display:none; }
+.watch-log summary span::after { content:" ▾"; }
+.watch-log[open] summary span::after { content:" ▴"; }
+.watch-log ol { list-style:none; margin:0; padding:0 12px 4px; }
+.watch-log li { padding:8px 0; border-top:1px solid #365057; }
+.watch-log li p { margin:4px 0 0; font-size:.86rem; color:#d2e2df; }
+.watch-log li .watch-highlight { color:#ffdbab; }
+.report-screen:has([data-action="rematch"]) .share-entry { grid-column:auto; }
 .surge-choices header { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 10px; margin-bottom:6px; color:#f4dfbf; font-weight:700; }
 .surge-choices header small { color:#c4d7d5; font-size:.8rem; font-weight:500; }
 .surge-order { --ink:#ffca8e; min-height:54px; }
