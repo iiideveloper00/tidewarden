@@ -6,6 +6,8 @@ export class FrameQuality {
   private strained = 0
   private peak = 0
   private headroom = 0
+  private steady = 0
+  get bloomReady() { return this.tier === 2 && this.steady >= 2100 }
 
   observe(interval: number, work: number, actors: number) {
     if (interval <= 0) return
@@ -18,6 +20,8 @@ export class FrameQuality {
 
     const busy = this.strained > this.duration * 0.14
     const ceiling = this.peak >= 1000 ? 0 : this.peak >= 650 ? 1 : 2
+    this.steady = this.tier === 2 && this.peak < 420 && this.strained < this.duration * .05
+      ? this.steady + this.duration : 0
     if (busy || this.tier > ceiling) {
       this.tier = Math.max(0, this.tier - 1)
       this.headroom = 0

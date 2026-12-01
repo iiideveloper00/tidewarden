@@ -5,7 +5,10 @@ import { lantern } from './lanterns'
 import { CX, CY, H, W, clamp } from './space'
 import { type Sprites } from './sprites'
 import { voyageName } from './voyages'
-import { makeSky } from './render'
+import { Seascape } from './seascape'
+import { towerKit, Watchtower, type TowerKit } from './watchtower'
+import { KEEPERS } from './campaign'
+import { creaturePose, hitExposure } from './creature-art'
 
 // Fifteen state samples per second, plus room for both ends of a partial interval.
 const interval = 1/15, capacity = 153
@@ -18,8 +21,9 @@ interface Frame {
   aimX:number; aimY:number; aiming:boolean; tide:number; burst:number; finish:number; fx:number; fy:number
   actors:Int16Array; ids:Int32Array; shots:Int16Array; lines:Int16Array; rings:Int16Array
   warning:number | null
+  sector?:number; evolutionMask?:number; looks?:Uint8Array
 }
-export interface Clip { version:1; title:string; savedAt:number; seed:number; sector?:number; zen:boolean; start:number; end:number; frames:Frame[] }
+export interface Clip { version:1; title:string; savedAt:number; seed:number; sector?:number; kit?:TowerKit; zen:boolean; start:number; end:number; frames:Frame[] }
 function packed(size:number, previous?:Int16Array) {
   if (previous && previous.buffer.byteLength>=size*2) return new Int16Array(previous.buffer,0,size)
   const buffer=new Int16Array(Math.ceil(size/32)*32)
@@ -31,14 +35,19 @@ function sample(g:Game, previous?:Frame): Frame {
   const actorSize = g.enemies.items.length+g.cores.length+g.drones.length+g.drops.items.length+(g.sea?.lights.length ?? 0)+(twin ? 1 : 0)
   const actors = packed(actorSize*5,previous?.actors)
   const ids = previous && previous.ids.buffer.byteLength>=actorSize*4 ? new Int32Array(previous.ids.buffer,0,actorSize) : new Int32Array(actorSize)
+  const looks = previous?.looks && previous.looks.buffer.byteLength>=actorSize ?
+    new Uint8Array(previous.looks.buffer,0,actorSize) : new Uint8Array(actorSize)
   let n=0
-  function actor(id:number,kind:number,x:number,y:number,angle:number,size:number) {
+  function actor(id:number,kind:number,x:number,y:number,angle:number,size:number,look=0) {
+    looks[n/5]=look
     ids[n/5]=id
     actors[n++]=kind; actors[n++]=Math.round(x); actors[n++]=Math.round(y)
     actors[n++]=Math.round((angle%(Math.PI*2))*100); actors[n++]=Math.round(size)
   }
   for (const e of g.enemies.items) if (e.alive && !e.submerged) {
-    actor(e.id,e.boss>=0 ? SPECIES.length+e.boss : e.kind,e.x,e.y,e.boss>=0 && e.boss!==2 ? Math.sin(e.age)*.1 : e.angle,e.boss>=0 ? 62 : e.r*3)
+    const exposure=hitExposure(e.flash,g.save.quietLight ? 0 : g.save.intensity)
+    const look=creaturePose(e.age,e.id) | (exposure<<3) | (e.hidden ? 32 : 0)
+    actor(e.id,e.boss>=0 ? SPECIES.length+e.boss : e.kind,e.x,e.y,e.boss>=0 && e.boss!==2 ? Math.sin(e.age)*.1 : e.angle,e.boss>=0 ? 62 : e.r*3,look)
   }
   if (twin) actor(-201,SPECIES.length+7,boss.anchorX,boss.anchorY,-boss.age*.2,40)
   for (const p of g.drops.items) if (p.alive) actor(0,drone+({chest:1,repair:2,tide:3}[p.kind]),p.x,p.y,0,p.kind==='chest' ? 31 : 22)
@@ -60,6 +69,7 @@ function sample(g:Game, previous?:Frame): Frame {
     aimX:CX+Math.cos(g.targetAngle)*g.targetRadius,aimY:CY+Math.sin(g.targetAngle)*g.targetRadius,
     tide:Math.floor(g.tide),burst:g.sea?.call ?? g.burstFlash,finish:g.cinema>0 && g.finisher==='boss' ? g.defeatedBoss : -1,
     fx:g.focusX,fy:g.focusY,actors:actors.subarray(0,n),ids:ids.subarray(0,n/5),shots:shots.subarray(0,s),lines,rings,
+    sector:g.visualSector, evolutionMask:g.evolutionMask, looks:looks.subarray(0,n/5),
     warning:g.trial?.barrage && g.barrageIn<1.35 ? g.barrageAngle : null }
 }
 export class VoyageRecorder {
@@ -83,6 +93,7 @@ export class VoyageRecorder {
     const start = Math.max(0,g.time-10)
     const first = frames.findIndex(f=>f.time>=start)
     return {version:1,title:voyageName(g.mode),savedAt:Date.now(),seed:g.seed,sector:g.passage?.sector,
+      kit:towerKit(g.talents,g.keeper ? KEEPERS.indexOf(g.keeper) : 0),
       zen:!!g.sea,start,end:g.time,frames:frames.slice(Math.max(0,first-1))}
   }
 }
@@ -115,13 +126,14 @@ export async function loadClip():Promise<Clip | undefined> {
   } catch { /* The live report can still play its in-memory clip. */ }
 }
 
-export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:boolean) {
+export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:boolean, quiet=false, low=false) {
   const canvas = host.querySelector('canvas')!, c = canvas.getContext('2d')!
   const seek = host.querySelector<HTMLInputElement>('input')!, stamp = host.querySelector('output')!
   const toggle = host.querySelector<HTMLButtonElement>('[data-playback]')!, rate = host.querySelector<HTMLButtonElement>('[data-rate]')!
   const status = host.querySelector<HTMLElement>('.clip-stats')!
   const duration=clip.end-clip.start
-  const sky=makeSky(clip.seed,clip.sector)
+  let sky:Seascape | undefined
+  const tower=new Watchtower(sprites,clip.kit ?? {hull:0,lens:0,keeper:0})
   const nextPositions=new Map<number,number>()
   let cachedFrame=-1
   let at=0, speed=1, playing=duration>0, raf=0, previous=0
@@ -139,11 +151,13 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
     }
     const k=canvas.width/W
     c.setTransform(k,0,0,k,0,0)
-    c.drawImage(sky,0,0,W,H)
-    c.strokeStyle='#344b5b48'; c.lineWidth=.7; c.beginPath()
-    for(let x=0;x<W;x+=25){c.moveTo(x,0);c.lineTo(x,H)}
-    for(let y=0;y<H;y+=25){c.moveTo(0,y);c.lineTo(W,y)}
-    c.stroke()
+    const sector=f.sector ?? clip.sector ?? (clip.zen ? 2 : 0)
+    if (!sky || sky.sector!==sector) sky=new Seascape(clip.seed,sector)
+    let coreX=CX, coreY=CY
+    for(let i=0;i<f.ids.length;i++) if(f.ids[i]===-1) {
+      coreX=f.actors[i*5+1]; coreY=f.actors[i*5+2]; break
+    }
+    sky.draw(c,0,0,quiet ? 0 : t,quiet ? 0 : (coreX-CX)*.047,quiet ? 0 : (coreY-CY)*.047,low ? 0 : 1)
     function circle(x:number,y:number,r:number,color:string) {
       c.strokeStyle=color; c.beginPath(); c.arc(x,y,Math.max(0,r),0,Math.PI*2); c.stroke()
     }
@@ -153,7 +167,7 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
       c.setLineDash([5,6]); c.strokeStyle='#ffcb70'; c.beginPath();c.moveTo(x,y);c.lineTo(CX,CY);c.stroke()
       c.setLineDash([]);circle(x,y,11,'#ffcb70')
     }
-    sprites.draw(c,'tower',CX,CY,77)
+    tower.draw(c,f.evolutionMask ?? 0,t,Math.atan2(coreY-CY,coreX-CX),quiet)
     const a=f.actors
     for (let i=0;i<a.length;i+=5) {
       const id=a[i]
@@ -164,7 +178,12 @@ export function playClip(host:HTMLElement, clip:Clip, sprites:Sprites, assist:bo
         if(dx*dx+dy*dy<70**2) { x+=dx*blend; y+=dy*blend }
       }
       if (id>=kinds.length) lantern(c,x,y,id-kinds.length,a[i+3]/100)
-      else sprites.draw(c,kinds[id],x,y,a[i+4],a[i+3]/100)
+      else {
+        const look=f.looks?.[i/5] ?? creaturePose(t,f.ids[i/5])
+        c.globalAlpha=look & 32 ? .21 : 1
+        sprites.draw(c,kinds[id],x,y,a[i+4],a[i+3]/100,-1,0,look & 7,quiet ? 0 : (look>>3)&3)
+        c.globalAlpha=1
+      }
     }
     const s=f.shots
     for(let side=0;side<2;side++) {

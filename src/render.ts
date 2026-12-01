@@ -1,10 +1,13 @@
-import { CORES, random, TAU } from './data'
+import { CORES, TAU } from './data'
 import { AFFIXES, CAPTAINS, frontAt, Kind, SPECIES } from './encounters'
 import { Game, type Enemy } from './game'
 import { CX, CY, H, W, clamp } from './space'
 import { Sprites } from './sprites'
-import { SECTORS } from './campaign'
-import { planet } from './atlas-art'
+import { KEEPERS } from './campaign'
+import { Seascape } from './seascape'
+import { Watchtower, towerKit } from './watchtower'
+import { Bloom } from './bloom'
+import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
 
@@ -57,62 +60,13 @@ function hostileMarker() {
   c.stroke()
   return tile
 }
-export function makeSky(seed: number, sector?: number) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 220
-  canvas.height = 336
-  const ctx = canvas.getContext('2d')!,
-    pixels = ctx.createImageData(canvas.width, canvas.height)
-  const rng = random(seed ^ 0x12ff2),
-    noise = Array.from({ length: 4096 }, rng)
-  function cloud(x: number, y: number) {
-    const ix = Math.floor(x),
-      iy = Math.floor(y),
-      fx = x - ix,
-      fy = y - iy
-    const u = fx * fx * (3 - 2 * fx),
-      v = fy * fy * (3 - 2 * fy)
-    const a = (ix + iy * 53) & 4095
-    return (
-      (noise[a] * (1 - u) + noise[(a + 1) & 4095] * u) * (1 - v) +
-      (noise[(a + 53) & 4095] * (1 - u) + noise[(a + 54) & 4095] * u) * v
-    )
-  }
-  const tone = sector === undefined ? [8,69,80] : SECTORS[sector].sky
-  for (let y = 0; y < 336; y++)
-    for (let x = 0; x < 220; x++) {
-      const k = (y * 220 + x) * 4
-      const column = 66 + Math.sin(y * 0.013) * 38 + y * 0.27
-      const fog =
-        cloud(x * 0.025, y * 0.025) * 0.56 +
-        cloud(x * 0.075, y * 0.075) * 0.28 +
-        cloud(x * 0.2, y * 0.2) * 0.16
-      const strength = Math.max(0, 1 - Math.abs(x - column) / 95) * fog ** 2
-      const purple = Math.max(0, 1 - Math.hypot(x - 12, (y - 256) * 0.63) / 126) * fog
-      const band = strength * (sector === undefined ? 1 : 1.8)
-      pixels.data[k] = 5 + band * tone[0] + purple * 44
-      pixels.data[k + 1] = 13 + band * tone[1] + purple * 6
-      pixels.data[k + 2] = 24 + band * tone[2] + purple * 42
-      pixels.data[k + 3] = 255
-    }
-  ctx.putImageData(pixels, 0, 0)
-  if (sector !== undefined) {
-    ctx.globalAlpha = 0.43
-    ctx.imageSmoothingEnabled = false
-    ctx.drawImage(planet(sector), sector % 2 ? 126 : -18, 14, 104, 85)
-  }
-  // Distant stars travel with the nebula. Only the nearby stars need per-frame twinkle.
-  ctx.fillStyle = '#abdfec'
-  for (let i = 0; i < 108; i++) {
-    ctx.globalAlpha = 0.2 + rng() * 0.35
-    ctx.fillRect(rng() * canvas.width, rng() * canvas.height, 0.65, 0.65)
-  }
-  return canvas
-}
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D
-  private sky: HTMLCanvasElement
-  private stars: { x: number; y: number; s: number; layer: number }[]
+  private sky: Seascape
+  private nextSky?: Seascape
+  private prepareTimer = 0
+  private readonly tower: Watchtower
+  private readonly bloom: Bloom
   private scale = 1
   private ox = 0
   private oy = 0
@@ -146,20 +100,26 @@ export class Renderer {
     private readonly practice = false,
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!
-    this.sky = makeSky(game.seed, game.passage?.sector)
-    const rng = random(game.seed ^ 0x32155)
-    this.stars = Array.from({ length: 50 }, () => ({
-      x: rng() * (W + 18) - 9,
-      y: rng() * (H + 20) - 10,
-      s: 0.45 + rng() * 1.15,
-      layer: rng(),
-    }))
+    this.sky = new Seascape(game.seed, game.visualSector)
+    const keeper = game.keeper ? KEEPERS.indexOf(game.keeper) : 0
+    this.tower = new Watchtower(sprites, towerKit(game.talents, keeper))
+    this.bloom = new Bloom(canvas)
     this.resize()
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(canvas)
   }
   destroy() {
+    window.clearTimeout(this.prepareTimer)
     this.observer.disconnect()
+    this.bloom.destroy()
+  }
+  preparePassage() {
+    const sector = this.game.visualSectorAt(this.game.wave + 1)
+    if (this.sky.sector === sector || this.nextSky?.sector === sector) return
+    window.clearTimeout(this.prepareTimer)
+    this.prepareTimer = window.setTimeout(() => {
+      if (this.game.phase === 'upgrade') this.nextSky = new Seascape(this.game.seed, sector)
+    }, 90)
   }
   resize() {
     const bounds = this.canvas.getBoundingClientRect()
@@ -177,7 +137,7 @@ export class Renderer {
     this.draw()
   }
   private resizeBuffer() {
-    this.tier = this.game.quality.tier
+    this.tier = this.game.renderTier
     this.ratio = Math.min(window.devicePixelRatio || 1, 1 + this.tier * 0.5)
     const w = Math.max(1, Math.round(this.w * this.ratio))
     const h = Math.max(1, Math.round(this.h * this.ratio))
@@ -344,7 +304,7 @@ export class Renderer {
     } else this.sight(e.x, e.y, CX, CY, col)
   }
   draw() {
-    if (this.tier !== this.game.quality.tier) this.resizeBuffer()
+    if (this.tier !== this.game.renderTier) this.resizeBuffer()
     const c = this.ctx,
       g = this.game,
       k = this.scale * this.ratio,
@@ -371,12 +331,17 @@ export class Renderer {
     this.panX = (1 - this.zoom) * CX + lens * (CX - g.focusX) * 0.17 + dx / this.scale
     this.panY = (1 - this.zoom) * CY + lens * (CY - g.focusY) * 0.17 + dy / this.scale
     c.setTransform(k, 0, 0, k, this.ox * this.ratio, this.oy * this.ratio)
-    const offsetX = Math.cos(g.angle) * 3,
-      offsetY = Math.sin(g.angle) * 3
+    const drift = g.save.quietLight ? 0 : 1
+    const offsetX = (g.cores[0].x - CX) * .047 * drift,
+      offsetY = (g.cores[0].y - CY) * .047 * drift
     c.imageSmoothingEnabled = true
     const marginX = this.ox / this.scale + 8,
       marginY = this.oy / this.scale + 8
-    c.drawImage(this.sky, -marginX + offsetX, -marginY + offsetY, W + 2 * marginX, H + 2 * marginY)
+    if (this.sky.sector !== g.visualSector) {
+      this.sky = this.nextSky?.sector === g.visualSector ? this.nextSky : new Seascape(g.seed, g.visualSector)
+      this.nextSky = undefined
+    }
+    this.sky.draw(c, marginX, marginY, g.time * drift, offsetX, offsetY, this.tier)
     const rhythm = strength && g.phase === 'battle' ? g.audio.rhythm() : undefined
     const tideLight = (rhythm?.beat ?? 0) * strength
     if (rhythm) {
@@ -390,18 +355,6 @@ export class Renderer {
         const width = this.tier === 0 ? 110 : 190
         c.globalAlpha = rhythm.kill * strength * .59
         c.drawImage(this.aura[1], x - width/2, CY - width*.95, width, width*1.58)
-      }
-    }
-    c.fillStyle = '#abdfec'
-    for (let i = 0; i < this.stars.length; i += this.tier === 0 ? 3 : 1) {
-      const s = this.stars[i]
-      c.globalAlpha = Math.min(1, 0.2 + s.layer * (0.55 + tideLight * .23) + Math.sin(g.time * (0.5 + s.layer) + s.x) * 0.13)
-      const x = (s.x / W) * (W + 2 * marginX) - marginX + offsetX * s.layer * 1.8
-      const y = (((s.y / H) * (H + 2 * marginY) + g.time * s.layer * 1.8) % (H + 2 * marginY + 18)) - marginY - 8
-      c.fillRect(x, y, s.s, s.s)
-      if (s.layer > 0.975) {
-        c.fillRect(x - 1.5, y + 0.5, 4, 0.5)
-        c.fillRect(x + 0.5, y - 1.5, 0.5, 4)
       }
     }
     c.globalAlpha = 1
@@ -493,7 +446,8 @@ export class Renderer {
     }
     const lamp = 22 + tideLight*6
     c.drawImage(this.aura[1], CX - lamp, CY - 24 - lamp, lamp*2, lamp*2)
-    this.sprites.draw(c, 'tower', CX, CY, 77, 0, -1, fringe)
+    if (fringe > .2) this.sprites.draw(c, 'tower', CX, CY, 77, 0, -1, fringe)
+    this.tower.draw(c, g.evolutionMask, g.time, g.angle, g.save.quietLight)
     if (g.shield > 0) {
       this.circle(CX, CY, 35, '#87e5f7aa', 1.5)
       this.circle(CX, CY, 38, '#69c5ff40')
@@ -514,7 +468,6 @@ export class Renderer {
       }
       c.globalAlpha = e.submerged ? 0.12 : e.hidden ? 0.21 : 1
       if (!boss && g.weather?.active('mist') && (g.cores[0].x - e.x) ** 2 + (g.cores[0].y - e.y) ** 2 > FOG_REACH ** 2) c.globalAlpha *= 0.38
-      if (e.flash > 0 && !g.save.quietLight) c.globalCompositeOperation = 'lighter'
       this.sprites.draw(
         c,
         boss ? 'boss' + e.boss : SPECIES[e.kind].art,
@@ -522,8 +475,8 @@ export class Renderer {
         e.y,
         (boss ? 62 : e.r * 3) * (1 + 0.035 * Math.sin(e.age * 4)),
         boss ? (e.boss === 2 ? e.angle : Math.sin(e.age) * 0.1) : e.angle,
+        -1, 0, creaturePose(e.age, e.id), hitExposure(e.flash, strength),
       )
-      if (e.flash > 0) c.globalCompositeOperation = 'source-over'
       c.globalAlpha = 1
       if (this.practice && g.wave === 1) {
         this.circle(e.x, e.y, 18, '#ffd794', 1.4)
@@ -566,8 +519,17 @@ export class Renderer {
       if (pulse.kind === 'quake') this.circle(pulse.x, pulse.y, 5 + pulse.delay * 29, '#ffcc84', 1.5)
     }
     for (const s of g.shards.items) {
-      c.globalAlpha = Math.min(1, (s.life / s.max) * 2.5)
-      this.sprites.draw(c, s.sprite, s.x, s.y, s.size, s.angle, s.part, s.sprite.startsWith('boss') ? fringe : 0)
+      const left = Math.max(0, s.life / s.max)
+      const boss = s.sprite.startsWith('boss')
+      if (g.effectTier > 0 && left > .22 && strength) {
+        c.strokeStyle = boss ? '#ffd793' : '#e3a6c0'
+        c.globalAlpha = left * .48 * strength
+        c.lineWidth = boss ? 1.8 : 1
+        c.beginPath(); c.moveTo(s.x, s.y); c.lineTo(s.x - s.vx * .075, s.y - s.vy * .075); c.stroke()
+      }
+      c.globalAlpha = Math.min(1, left * 2.5)
+      this.sprites.draw(c, s.sprite, s.x, s.y, s.size * (.3 + .7 * left), s.angle, s.part,
+        boss ? fringe : 0, s.pose, strength && left > .78 ? 1 : 0)
     }
     c.globalAlpha = 1
     for (const drone of g.drones) this.sprites.draw(c, 'drone', drone.x, drone.y, 19, g.time * 1.6 + Math.PI / 2)
@@ -671,6 +633,8 @@ export class Renderer {
       const size = 90 + progress * (g.finisher === 'boss' ? 130 : 360)
       c.globalAlpha = (1 - progress) * strength
       c.drawImage(this.aura[g.finisher === 'boss' ? 1 : 0], g.focusX - size, g.focusY - size, size * 2, size * 2)
+      if (g.finisher === 'boss' && this.tier > 0)
+        bossRemnant(c, g.defeatedBoss, g.focusX, g.focusY, progress)
       const radius = 10 + progress * (g.finisher === 'boss' ? 82 : 220)
       c.lineWidth = 1.6
       c.strokeStyle = g.finisher === 'boss' ? '#ffdf99' : '#a6ffed'
@@ -687,6 +651,7 @@ export class Renderer {
     }
     c.globalCompositeOperation = 'source-over'
     c.globalAlpha = 1
+    this.bloom.draw(this.tier === 2 && g.quality.bloomReady && strength > 0, g.time, this.w, this.h)
     c.lineCap = 'butt'
     c.textAlign = 'center'
     c.font = 'bold ' + 11 * typeScale + 'px ui-monospace, monospace'

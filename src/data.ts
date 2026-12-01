@@ -191,6 +191,7 @@ export interface Save {
   effectsVolume: number
   shake: boolean
   effects: boolean
+  quality: 'auto' | 'balanced' | 'low'
   haptics: boolean
   intensity: number
   colorAssist: boolean
@@ -222,6 +223,7 @@ export function readSave(): Save {
     effectsVolume: 0.55,
     shake: true,
     effects: true,
+    quality: 'auto',
     haptics: true,
     intensity: reduced ? 0 : 0.75,
     colorAssist: false,
@@ -242,6 +244,7 @@ export function readSave(): Save {
     for (const key of ['muted', 'shake', 'effects', 'haptics', 'colorAssist', 'quietLight'] as const)
       if (typeof v[key] === 'boolean') base[key] = v[key]
     if (v.typeSize === 'large' || v.typeSize === 'larger') base.typeSize = v.typeSize
+    if (v.quality === 'balanced' || v.quality === 'low') base.quality = v.quality
     if (v.training === 'skipped' || v.training === 'complete' || v.training === 'new') base.training = v.training
     else if (base.runs || base.kills || base.best) base.training = 'skipped'
     if (Number.isFinite(v.intensity)) base.intensity = Math.min(1, Math.max(0, v.intensity))

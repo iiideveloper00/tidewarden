@@ -16,7 +16,7 @@ def drag(session, x, y, dx, dy):
 
 
 def complete_lesson(page, session):
-    field = page.locator(".lesson-field canvas").bounding_box()
+    field = page.locator(".lesson-field canvas[tabindex]").bounding_box()
     x = field["x"] + field["width"] * .64
     y = field["y"] + field["height"] * .72
     drag(session, x, y, -58, 0)

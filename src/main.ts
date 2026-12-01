@@ -147,7 +147,7 @@ function home() {
       <div class="module-grid">${moduleCard('daily', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>
     </section><button class="archive-entry" data-action="archive"><i class="entry-folio">${icon('archive',30)}</i><span><strong>暗潮圖鑑</strong><em>已登錄 ${save.journal.seen.length}／${ARCHIVE_SIZE} · 觀測與裝配筆記</em></span>${icon('chevron',18)}</button>
     <div class="deck-links"><button class="deck-guide" data-action="guide">${icon('book',16)}操作指南</button><button class="deck-guide" data-action="settings">${icon('settings',16)}終端設定</button></div>
-    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.8</span></footer>
+    <footer><span class="save-light"></span><span>${stored ? '本機存檔已就緒' : '本次守夜僅暫存於記憶體'}</span><span class="footer-line"></span><span>TIDEWARDEN <b>//</b> v1.9</span></footer>
   </div>`
   refreshTools()
   drawTiles(deck)
@@ -179,7 +179,7 @@ function replay(clip:Clip) {
     `<div class="clip-stage"><canvas width="600" height="930" aria-label="光核、彈道與拖曳目標的航跡回放"></canvas></div>
     <div class="clip-dock"><p class="clip-stats"></p><label>回放進度 <output></output><input type="range" min="0" step="0.0167" aria-label="回放進度"></label>
     <div><button class="secondary" data-action="back">返回${clipFromBoard?'紀錄':'戰報'}</button><button class="secondary" data-rate>原速 ×1</button><button class="primary" data-playback>暫停回放</button></div></div>`)
-  stopReplay=playClip(body,clip,sprites,save.colorAssist)
+  stopReplay=playClip(body,clip,sprites,save.colorAssist,save.quietLight || !save.intensity,save.quality==='low')
   body.querySelector('.modal-head .micro')!.textContent=clip.title+' · 最後 '+(clip.end-clip.start).toFixed(1)+' 秒'
 }
 function crewPanel(id: number) {
@@ -354,7 +354,7 @@ function settings() {
     const percent = Math.round(save[id] * 100)
     return `<label class="setting slider"><span>${label}</span><input aria-label="${label}" type="range" data-setting="${id}" min="0" max="100" value="${percent}"><output>${percent}%</output></label>`
   }
-  const segment = (key: 'control' | 'hand' | 'typeSize', title: string, options: string[][]) =>
+  const segment = (key: 'control' | 'hand' | 'typeSize' | 'quality', title: string, options: string[][]) =>
     `<fieldset class="mode-picker"><legend>${title}</legend><div>${options.map(([id, label]) =>
       `<label><input type="radio" name="${key}" data-setting="${key}" value="${id}" ${save[key] === id ? 'checked' : ''}><span>${label}</span></label>`
     ).join('')}</div></fieldset>`
@@ -372,11 +372,13 @@ function settings() {
         <p id="score-detail"></p><div><button data-action="audition"></button>
         <button data-action="audition-effects">${icon('sound',16)}試聽音效</button></div></section>
       <h3 class="setting-group">閱讀與光效</h3>
+      ${segment('quality', '戰場畫質', [['auto','自動'],['balanced','均衡'],['low','省電']])}
+      <p class="setting-note">自動會在幀率穩定時點亮柔光。均衡保留視差，省電使用靜態星景。</p>
       ${segment('typeSize', '介面字級', [['standard','標準'],['large','大字'],['larger','特大']])}
       ${toggle('colorAssist','色盲友善模式',save.colorAssist)}
       <p class="setting-note assist-legend"><span><i></i>友彈 · 淡藍線</span><span><i></i>敵彈 · 琥珀空心菱形</span></p>
       ${toggle('quietLight','減少閃爍',save.quietLight)}
-      <p class="setting-note">收起全場閃光、鏡頭與選單動態，保留射線預警。</p>
+      <p class="setting-note">收起命中閃白、柔光與鏡頭晃動，保留射線預警。</p>
       <h3 class="setting-group">操控與訓練</h3>
       <button class="practice-entry" data-action="practice">${icon('hand',22)}重看新手教學${icon('chevron',16)}</button>
       ${segment('control', '光核操作', [['relative', '相對拖曳'], ['offset', '指尖上方'], ['direct', '直接指向']])}
@@ -411,6 +413,7 @@ function pause() {
 }
 function upgrades() {
   if (!game) return
+  paint?.preparePassage()
   paused = true
   resetTouch()
   const g = game
@@ -610,6 +613,7 @@ function leave() {
   sound.setScene('deck')
   shut()
   home()
+  sprites.warmInHarbor(() => !game && !lesson)
 }
 function hud(force = false) {
   const g = game
@@ -1098,6 +1102,12 @@ document.addEventListener('input', async (e) => {
     await editProfile(()=>{ save.typeSize = value })
     paint?.draw()
   }
+  if (key === 'quality' && (el.value === 'auto' || el.value === 'balanced' || el.value === 'low')) {
+    const value = el.value
+    await editProfile(()=>{ save.quality = value })
+    paint?.draw()
+    sound.play('select')
+  }
   if (key === 'control' && (el.value === 'relative' || el.value === 'direct' || el.value === 'offset')) {
     sound.play('select')
     const value = el.value
@@ -1178,7 +1188,9 @@ window.addEventListener('storage',e=>{
       $('output',slider.parentElement!).textContent = slider.value + '%'
     }
     $<HTMLInputElement>('[data-setting="muted"]').checked = save.muted
+    $<HTMLInputElement>(`[data-setting="quality"][value="${save.quality}"]`).checked = true
   }
+  if (paused) paint?.draw()
   refreshTools()
   if (!game) home()
   if (page==='book') book()
@@ -1188,6 +1200,7 @@ window.addEventListener('storage',e=>{
   starChart?.refresh()
 })
 home()
+sprites.warmInHarbor(() => !game && !lesson)
 const initialAwards = save.journal.awards.length
 void editProfile(()=>renew(save.journal)).then(()=>{ if (!game && !dialog.open && (save.journal.awards.length !== initialAwards || !stored)) home() })
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

@@ -10,6 +10,7 @@ import { FOG_REACH, SAFE_ORBIT, Weather } from './weather'
 import { FrameQuality } from './frame-quality'
 import { weeklyTrial, TRIAL_WAVES, type Trial, type Voyage } from './voyages'
 import { LanternSea } from './lanterns'
+import { creaturePose } from './creature-art'
 export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
@@ -77,7 +78,7 @@ function ring() {
 }
 function shard() {
   return { alive: false, x: 0, y: 0, vx: 0, vy: 0, angle: 0, spin: 0, life: 0, max: 0,
-    sprite: '', part: 0, size: 0 }
+    sprite: '', pose: 0, part: 0, size: 0, gravity: 0 }
 }
 type Loot = 'chest' | 'tide' | 'repair'
 type Pulse = 'quake' | 'undertow' | 'ember'
@@ -92,7 +93,12 @@ const beamRecipes = EVOLUTIONS.filter(recipe => recipe.family === 'beam' && beam
 
 export class Game {
   readonly quality = new FrameQuality()
-  get effectTier() { return this.save.effects ? this.quality.tier : 0 }
+  get renderTier() {
+    const ceiling = this.save.quality === 'low' ? 0 : this.save.quality === 'balanced' ? 1 : 2
+    return Math.min(ceiling, this.quality.tier)
+  }
+  get effectTier() { return this.save.effects ? this.renderTier : 0 }
+  evolutionMask = 0
   readonly enemies = new Pool(enemy, 420, 100)
   readonly bullets = new Pool(shot, 1100, 180)
   readonly sparks = new Pool(particle, 850, 250)
@@ -303,7 +309,19 @@ export class Game {
     return !!this.boss?.alive || this.finisher === 'boss' && this.cinema > 0
   }
   get scoreSector() {
-    return this.passage?.sector ?? ((Math.floor((this.wave - 1) / 5) + (this.dailyKey ? this.seed % 5 : 0)) % 5)
+    return this.routeSector(this.wave)
+  }
+  private routeSector(wave: number) {
+    return this.passage?.sector ?? ((Math.floor((wave - 1) / 5) + (this.dailyKey ? this.seed % 5 : 0)) % 5)
+  }
+  get visualSector() {
+    return this.visualSectorAt(this.wave)
+  }
+  visualSectorAt(wave: number) {
+    if (this.sea) return 2
+    if (this.mode === 'rush') return (wave - 1) % SECTORS.length
+    if (this.trial) return this.trial.seed % SECTORS.length
+    return this.routeSector(wave)
   }
   scoreBattle() {
     this.audio.setScene(this.musicScene, this.scoreSector, this.bossScoring)
@@ -327,6 +345,8 @@ export class Game {
     const boss = e.boss >= 0
     const size = boss ? 62 : e.r * 3
     const facing = boss ? (e.boss === 2 ? e.angle : Math.sin(e.age) * 0.1) : e.angle
+    const buoyant = boss ? [0,3,5,6].includes(e.boss) :
+      [Kind.Skate,Kind.Mote,Kind.Ray,Kind.Veil,Kind.Nurse,Kind.Wing].includes(e.kind)
     for (let i = 0; i < 4; i++) {
       if (!boss && this.shards.items.length >= this.shards.limit - 4) break
       if (!boss && (this.effectTier < 2 && i % 2 || this.effectTier === 0 && i > 0)) continue
@@ -336,12 +356,14 @@ export class Game {
       const a = facing + (i < 2 ? -1 : 1) * (i % 2 ? Math.PI / 4 : (3 * Math.PI) / 4)
       const v = (boss ? 85 : 54) + this.fxRandom() * 43
       s.sprite = boss ? 'boss' + e.boss : SPECIES[e.kind].art
+      s.pose = creaturePose(e.age, e.id)
       s.part = i
       s.size = size / 2
       s.x = e.x + (Math.cos(a) * size * Math.SQRT2) / 4
       s.y = e.y + (Math.sin(a) * size * Math.SQRT2) / 4
       s.vx = Math.cos(a) * v
-      s.vy = Math.sin(a) * v
+      s.vy = Math.sin(a) * v * (buoyant ? .74 : 1)
+      s.gravity = buoyant ? -46 : 93
       s.angle = facing
       s.spin = (i % 2 ? -1 : 1) * (2 + this.fxRandom() * 4)
       s.max = s.life = (boss ? 0.9 : 0.44) + this.fxRandom() * 0.26
@@ -1239,7 +1261,9 @@ export class Game {
     this.audio.play('upgrade')
   }
   private equip(id: string) {
-    this.discoveries.add((EVOLUTIONS.some(e => e.id === id) ? 'evo/' : 'card/') + id)
+    const evolution = EVOLUTIONS.findIndex(e => e.id === id)
+    if (evolution >= 0) this.evolutionMask |= 1 << evolution
+    this.discoveries.add((evolution >= 0 ? 'evo/' : 'card/') + id)
     this.levels[id] = this.lv(id) + 1
     if (id === 'hull') {
       const reinforcement = 26 + this.perm('refit') * 4
@@ -1392,7 +1416,7 @@ export class Game {
       s.x += s.vx * dt
       s.y += s.vy * dt
       s.angle += s.spin * dt
-      s.vy += 31 * dt
+      s.vy += s.gravity * dt
       if (s.life <= 0) s.alive = false
     }
     for (const l of this.labels.items) {

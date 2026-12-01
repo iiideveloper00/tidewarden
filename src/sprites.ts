@@ -1,5 +1,7 @@
 /* Each design is drawn once into a small atlas. Integer scanlines preserve
    the cut-stone facets even when the finished sprite is rotated in combat. */
+import { creatureIndex, creatureStrip } from './creature-art'
+
 const CELL = 64
 const INK = '#081223'
 const pigments = new Map<string, readonly number[]>()
@@ -1069,6 +1071,26 @@ export class Sprites {
   private readonly sheet = document.createElement('canvas')
   private readonly fringes: HTMLCanvasElement[] = []
   private readonly positions = new Map<string, [number, number]>()
+  private readonly bodies = new Map<string, ImageData>()
+  private readonly swims = new Map<string, HTMLCanvasElement>()
+
+  private prepare(key: string) {
+    if (!this.swims.has(key)) this.swims.set(key, creatureStrip(creatureIndex.get(key)!, this.bodies.get(key)!))
+    return this.swims.get(key)!
+  }
+
+  warmInHarbor(atHarbor: () => boolean) {
+    if (!window.requestIdleCallback) return
+    const keys = [...this.bodies.keys()]
+    const next = (deadline: IdleDeadline) => {
+      if (!atHarbor()) return
+      while (keys.length && this.swims.has(keys[0])) keys.shift()
+      if (!keys.length) return
+      if (deadline.timeRemaining() >= 7) this.prepare(keys.shift()!)
+      window.requestIdleCallback(next)
+    }
+    window.requestIdleCallback(next)
+  }
 
   constructor() {
     this.sheet.width = CELL * 4
@@ -1081,6 +1103,7 @@ export class Sprites {
         y = Math.floor(i / 4) * CELL
       ctx.putImageData(tile.image, x, y)
       this.positions.set(key, [x, y])
+      if (creatureIndex.has(key)) this.bodies.set(key, tile.image)
     })
     for (const color of ['#ff417e', '#39fff2']) {
       const tint = document.createElement('canvas')
@@ -1095,7 +1118,8 @@ export class Sprites {
     }
   }
 
-  draw(ctx: CanvasRenderingContext2D, key: string, x: number, y: number, size: number, rotation = 0, part = -1, fringe = 0) {
+  draw(ctx: CanvasRenderingContext2D, key: string, x: number, y: number, size: number, rotation = 0,
+       part = -1, fringe = 0, pose = 0, exposure = 0) {
     const pos = this.positions.get(key)
     if (!pos || size <= 0) return
     const span = part < 0 ? CELL : CELL / 2
@@ -1115,14 +1139,20 @@ export class Sprites {
       }
       ctx.restore()
     }
+    let sheet = this.sheet, tx = sx, ty = sy
+    if (this.bodies.has(key)) {
+      sheet = this.swims.get(key) ?? this.prepare(key)
+      tx = (pose & 7) * CELL + sx - pos[0]
+      ty = exposure * CELL + sy - pos[1]
+    }
     if (rotation) {
       ctx.save()
       ctx.translate(x, y)
       ctx.rotate(rotation)
-      ctx.drawImage(this.sheet, sx, sy, span, span, -size / 2, -size / 2, size, size)
+      ctx.drawImage(sheet, tx, ty, span, span, -size / 2, -size / 2, size, size)
       ctx.restore()
     } else {
-      ctx.drawImage(this.sheet, sx, sy, span, span, x - size / 2, y - size / 2, size, size)
+      ctx.drawImage(sheet, tx, ty, span, span, x - size / 2, y - size / 2, size, size)
     }
     if (smoothing) ctx.imageSmoothingEnabled = true
   }
