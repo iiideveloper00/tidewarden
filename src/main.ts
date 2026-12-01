@@ -11,6 +11,7 @@ import { openingBriefing, openingBudget, openingSelection, orderCards, orderSign
 import { watchComparison, watchReport, splitRecap } from './watch-report'
 import { recordWatch, watchScore, type WatchScore } from './watch-record'
 import { departureStatus, salvageCollection, supplyDock, watchRecap } from './salvage-dock'
+import { oathBattleStatus, oathDock, oathSelection } from './oath-dock'
 import { FIND_DUST, FIND_ORDER, FINDS } from './salvage'
 import { forgeBench, forgeDock, routeFlags } from './pilot-dock'
 import { battleMarkup, updateHud, loadoutMarkup, pad, clock } from './battle-hud'
@@ -56,7 +57,7 @@ let bookTab: BookTab = 'missions', bookPeriod: Period = 'day', medalGroup = '全
 let archiveTab: ArchiveTab = 'tides'
 let starChart: ReturnType<typeof bindConstellation> | undefined
 let game: Game | undefined, paint: Renderer | undefined
-const draftSections = ['.tide-brief', '.opening-brief', '.supply-shop']
+const draftSections = ['.tide-brief', '.opening-brief', '.oath-dock', '.supply-shop']
 let draftView = { scroll: 0, open: [] as string[] }
 let mode: Voyage = 'standard',
   page = '',
@@ -402,6 +403,7 @@ function pause() {
     ${game.trial ? '<p class="muted">'+game.trial.name+'　'+rules(game.trial).map(([name])=>name).join('、')+'</p>' : ''}
     ${game.dailyKey ? '<details class="tide-brief"><summary>今日值勤進度</summary>'+orderCards(game.dailyKey, save.records.dailyOrders[game.dailyKey] ?? 0, orderStats(game))+'</details>' : ''}
     ${game.weather ? '<p class="muted">' + game.weather.sector.weather + '　' + game.weather.sector.tip + '</p>' : ''}
+    ${game.oath ? '<p class="pause-order">'+oathBattleStatus(game)+'</p>' : ''}
     ${game.salvage?.stage === 'working' ? '<p class="pause-order">'+FINDS[game.salvage.kind].name+' · '+FINDS[game.salvage.kind].hint+'</p>' : ''}
     ${game.sea ? '' : `<details class="pause-gear"><summary>本局裝配與戰況</summary><p>擊破 ${format(game.kills)}　·　護盾 ${game.shield} 格　·　最高連擊 ×${game.bestCombo}</p>${game.mode === 'standard' ? '<p>本局最長無損 '+game.bestClean+' 波 · 打撈 '+game.findsTotal+' 件 · 換補券 '+game.vouchers+' 張</p>' : ''}${game.passage ? '<p>燈船入港 '+game.escorted+'／2　·　待用燈芯 '+game.wicks+'</p>' : ''}<div>${loadoutMarkup(game)}</div></details>`}
     <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button>${game.sea?'':'<button class="secondary" data-action="archive">'+icon('archive',16)+'暗潮圖鑑</button><button class="secondary" data-action="guide">'+icon('book',16)+'操作指南</button>'}<button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="retire">結算並返航</button></div>`,
@@ -448,7 +450,7 @@ function upgrades(reforged = false) {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `${split}<div class="draft-controls">${forgeBench(g)}${watchRecap(g)}${comparison}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${openingBriefing(g)}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}${departure ? `<button class="draft-orders secondary" data-action="draft-orders">${icon('flag',16)}<span>出航指令</span><b>${departure}</b>${icon('chevron',14)}</button>` : ''}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+    `${split}<div class="draft-controls">${forgeBench(g)}${watchRecap(g)}${comparison}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${openingBriefing(g)}${oathDock(g)}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}${departure ? `<button class="draft-orders secondary" data-action="draft-orders">${icon('flag',16)}<span>出航指令</span><b>${departure}</b>${icon('chevron',14)}</button>` : ''}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
       const recipe = g.recipes.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
         '進化 ' + Math.min(5, g.lv(recipe.base) + 1) + '／5 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : ' 未裝配')) : ''
@@ -580,6 +582,7 @@ async function finish(retired = false) {
     `${ribbons}${newWatchBest ? '<p class="watch-split watch-personal-best">刷新同潮最佳航次</p>' : ''}${score && previousWatch ? watchComparison(score, previousWatch, watchFromDeck) : ''}${splits}${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
     <div class="reward">${icon('gem', 32)}<div><small>本局航行星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
     ${watchReport(voyage, previousWatch)}
+    ${voyage.oathDust ? '<p class="oath-recap"><strong>守夜誓約</strong><span>已計入航行星塵 ＋'+voyage.oathDust+'</span></p>' : ''}
     ${r.dailyKey ? orderCards(r.dailyKey, save.records.dailyOrders[r.dailyKey] ?? 0, orderStats(voyage), freshOrders) : ''}
     ${voyage.passage ? '<div class="pilot-report"><p>本航次護送 <b>'+voyage.escorted+'／2</b> 艘燈船'+(voyage.signature && voyage.lv(voyage.signature.id) ? ' · 已裝配'+voyage.signature.name : '')+'</p>'+(voyage.wicks ? '<p>帶回 '+voyage.wicks+' 枚燈芯 · 已計入航行星塵 ＋'+voyage.wickDust+'</p>' : '')+routeFlags(save.campaign.flags[voyage.passage.sector], freshFlags)+'</div>' : ''}
     ${voyage.mode === 'standard' ? '<p class="haul-summary">本航次打撈 '+voyage.findsTotal+'／'+voyage.acceptedSignals+' 件 · 已計入 '+voyage.findsTotal*FIND_DUST+' 星塵<br>本局最長連續無損 '+voyage.bestClean+' 波</p>'+salvageCollection(save.records.finds,save.records.bestWatch) : ''}
@@ -1135,6 +1138,13 @@ document.addEventListener('click', async (e) => {
         $('.draft-orders b').textContent = departureStatus(game)
       }
       break
+    case 'oath':
+      if (page === 'upgrade' && (id === 'guard' || id === 'intercept' || id === 'overdrive') && game?.toggleOath(id)) {
+        for (const choice of body.querySelectorAll<HTMLButtonElement>('[data-action="oath"]'))
+          choice.setAttribute('aria-pressed', String(game.queuedOath === choice.dataset.id))
+        $('#oath-selection').textContent = oathSelection(game.queuedOath)
+      }
+      break
     case 'opening-order':
       if (page === 'upgrade' && (id === 'rush' || id === 'guard') && game?.toggleOpening(id)) {
         for (const choice of body.querySelectorAll<HTMLButtonElement>('[data-action="opening-order"]'))
@@ -1143,8 +1153,12 @@ document.addEventListener('click', async (e) => {
         $('#opening-budget').textContent = openingBudget(game)
       }
       break
-    case 'surge':
-      if (page === 'upgrade' && (id === 'rapid' || id === 'crossfire') && game?.toggleSurge(id)) {
+    case 'match-tide':
+    case 'surge': {
+      if (page !== 'upgrade' || !game) break
+      const current = game.nextThreat.order
+      const order = id === 'rapid' || id === 'crossfire' ? id : id === 'normal' && a === 'match-tide' ? current : undefined
+      if (order && (a === 'surge' || btn.getAttribute('aria-pressed') !== 'true') && game.toggleSurge(order)) {
         for (const order of body.querySelectorAll<HTMLButtonElement>('[data-action="surge"]')) {
           const selected = game.isSurgeQueued(order.dataset.id === 'crossfire' ? 'crossfire' : 'rapid')
           order.setAttribute('aria-pressed', String(selected))
@@ -1155,8 +1169,11 @@ document.addEventListener('click', async (e) => {
         briefing.outerHTML = tideBriefing(game)
         body.querySelector<HTMLDetailsElement>('.draft-heading .tide-brief')!.open = open
         $('.draft-orders b').textContent = departureStatus(game)
+        const match = body.querySelector<HTMLButtonElement>('.match-tide')
+        if (match) match.setAttribute('aria-pressed', String((game.nextThreat.order ?? 'normal') === match.dataset.id))
       }
       break
+    }
     case 'resupply':
       if (page === 'upgrade' && (id === 'beam' || id === 'field' || id === 'hull') && game?.resupply(id)) {
         upgrades(true)

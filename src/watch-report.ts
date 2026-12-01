@@ -1,5 +1,7 @@
 import type { Game, WatchEntry } from './game'
 import { WATCH_LOG_LIMIT, watchSplit, type WatchScore } from './watch-record'
+import { oathOutcome } from './oath-dock'
+import { OATHS } from './watch-oath'
 
 export function watchComparison(score: WatchScore, previous: WatchScore, fromDeck: boolean) {
   const rows = [['清場波次', score.waves, previous.waves], ['擊破暗潮', score.kills, previous.kills],
@@ -37,7 +39,10 @@ export function splitRecap(game: Game, previous?: WatchScore) {
     : game.waves === previous.waves + 1 ? '<span><b>已超過對照航次的清場波數</b></span>' : ''
   const target = next ? `<span><b>下波基準</b> ${orderName(next.order)} · ${next.loss ? '塔損 '+next.loss : '無損'} · 精準攔截 ${next.precision}</span>`
     : game.waves === previous.waves ? '<span><b>再清一波即可超過對照航次</b></span>' : ''
-  return recap || target ? `<p class="watch-split">${recap}${target}</p>` : ''
+  const match = next && game.surgeOffer
+    ? `<button class="secondary match-tide" data-action="match-tide" data-id="${next.order ?? 'normal'}"
+        aria-pressed="${game.nextThreat.order === next.order}">對齊接戰 · ${orderName(next.order)}</button>` : ''
+  return recap || target ? `<div class="watch-split">${recap}${target}${match}</div>` : ''
 }
 
 export function watchReport(game: Game, previous?: WatchScore) {
@@ -54,6 +59,7 @@ export function watchReport(game: Game, previous?: WatchScore) {
       const highlights = [
         entry.order && (entry.order === 'crossfire' ? '裂潮' : '急潮') + (entry.dust ? ' ＋'+entry.dust+' 星塵' : ''),
         haul, pilot, opening,
+        entry.oath && OATHS[entry.oath.id].name+'誓約 · '+oathOutcome(entry.oath, entry.wave, entry.cleared),
       ].filter(Boolean)
       const comparison = previous && splitText(entry, previous)
       return `<li><header><strong>第 ${entry.wave} 波</strong><span>${entry.cleared ? '已清場' : '未清場'} · ${Math.ceil(entry.seconds)} 秒</span></header>

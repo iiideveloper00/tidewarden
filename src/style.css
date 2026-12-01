@@ -1367,6 +1367,8 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   font-variant-numeric: tabular-nums;
 }
 #field-opening { color: #f5dfa0; border-color: #a78b55; }
+#field-oath { color: #ead9ff; border-color: #9b83b9; }
+#field-oath.oath-missed { color: #ffc4bc; border-color: #ad6a71; }
 #field-chain { display: grid; gap: 3px; margin-inline-start: auto; color: #ffe3a8; }
 #field-chain[hidden] { display: none; }
 #field-chain progress { display: block; width: 100%; min-width: 54px; height: 4px; accent-color: #ffd68c; }

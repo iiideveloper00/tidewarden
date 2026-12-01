@@ -28,6 +28,56 @@ try {
     console.log('✓', name)
   }
 
+  check('雙波誓約可切換與取消，只在清完第二波後發放獎勵', () => {
+    const { guard, intercept, overdrive } = {
+      guard: g => { g.hullLoss = 0 },
+      intercept: g => { g.blocks += 2 },
+      overdrive: g => { g.overdrives++ },
+    }
+    for (const [id, progress] of Object.entries({ guard, intercept, overdrive })) {
+      const g = run()
+      assert.equal(g.toggleOath(id), false)
+      g.waveEnd()
+      assert.equal(g.toggleOath(id), true)
+      assert.equal(g.toggleOath(id), true)
+      assert.equal(g.queuedOath, undefined)
+      g.toggleOath(id)
+      assert.ok(g.choose(g.offers[0].id))
+      progress(g)
+      g.waveEnd()
+      assert.equal(g.oathDust, 0)
+      assert.equal(g.toggleOath(id), false)
+      assert.ok(g.choose(g.offers[0].id))
+      progress(g)
+      const before = g.result().dust
+      assert.equal(g.watchEntries().at(-1).cleared, false)
+      assert.equal(g.oathDust, 0)
+      g.waveEnd()
+      assert.equal(g.oathDust, 10)
+      assert.equal(g.vouchers, 2)
+      assert.equal(g.result().dust - before, 14)
+      const snapshots = g.watchEntries().slice(-2).map(e => e.oath.progress)
+      assert.deepEqual(snapshots, id === 'intercept' ? [2, 3] : [1, 2])
+      assert.ok(g.choose(g.offers[0].id))
+      assert.equal(g.oath, undefined)
+      g.waveEnd()
+      assert.equal(g.oathDust, 10)
+    }
+    const missed = run()
+    missed.waveEnd()
+    missed.toggleOath('guard')
+    missed.choose(missed.offers[0].id)
+    missed.hullLoss = 1
+    missed.waveEnd()
+    missed.choose(missed.offers[0].id)
+    missed.waveEnd()
+    assert.equal(missed.oathDust, 0)
+    assert.equal(missed.vouchers, 1)
+    const daily = new Game({ talents: {} }, sound, 'daily')
+    daily.waveEnd()
+    assert.equal(daily.toggleOath('guard'), false)
+  })
+
   check('接戰獎金支援無損與精準攔截，兩者達成都只發一次', () => {
     for (const [order, base, bonus] of [['rapid', 8, 4], ['crossfire', 14, 8]]) {
       for (const [loss, precision, extra] of [

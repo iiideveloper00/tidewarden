@@ -16,6 +16,7 @@ import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
 import { BREACH_MULTIPLIER, BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS } from './interception'
 import { PRECISION_BONUS, PRECISION_FLASH, TIDE_RESERVE_MAX, isPrecisionIntercept } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
+import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
 export { WATCH_LOG_LIMIT } from './watch-record'
 export type { Voyage } from './voyages'
 
@@ -86,6 +87,7 @@ export interface WatchEntry {
   salvage?: { name: string; stage: Salvage['stage'] }
   pilot?: PilotLights['stage']
   opening?: { order: OpeningOrder; value: number }
+  oath?: WatchOath
   cleared: boolean
 }
 export const CLEAN_WAVES = 2
@@ -229,6 +231,27 @@ export class Game {
   private waveStartBlocks = 0
   get waveKills() { return this.kills - this.waveStartKills }
   get waveBlocks() { return this.blocks - this.waveStartBlocks }
+  queuedOath?: OathId
+  oath?: WatchOath
+  oathDust = 0
+  get oathOffer() { return this.mode === 'standard' && this.wave % 5 === 1 }
+  toggleOath(id: OathId) {
+    if (this.phase !== 'upgrade' || !this.oathOffer) return false
+    this.queuedOath = this.queuedOath === id ? undefined : id
+    return true
+  }
+  get oathProgress() {
+    const oath = this.oath
+    if (!oath) return 0
+    const live = this.waves < this.wave
+      ? oath.id === 'intercept' ? this.waveBlocks : oath.id === 'overdrive' ? this.waveOverdrives : 0
+      : 0
+    return Math.min(OATHS[oath.id].target, oath.progress + live)
+  }
+  get oathGuardFailed() {
+    return this.oath?.id === 'guard' &&
+      (this.hullLoss > 0 || this.wave === this.oath.end && this.oath.progress === 0)
+  }
   private waveCard?: string
   private readonly watchLog: WatchEntry[] = []
   private watchEntry(cleared: boolean): WatchEntry {
@@ -239,6 +262,7 @@ export class Game {
       salvage: this.salvage && { name: FINDS[this.salvage.kind].find, stage: this.salvage.stage },
       pilot: this.pilot?.stage,
       opening: this.opening && { order: this.opening, value: this.opening === 'rush' ? this.openingVolleys : this.openingAbsorbed },
+      oath: this.oath && { ...this.oath, progress: this.oathProgress },
       cleared,
     }
   }
@@ -425,6 +449,9 @@ export class Game {
     this.crossfireSide = 0
     this.waveSurgeDust = 0
     this.wave++
+    if (this.queuedOath) this.oath = { id: this.queuedOath, end: this.wave + 1, progress: 0 }
+    else if (this.oath && this.wave > this.oath.end) this.oath = undefined
+    this.queuedOath = undefined
     this.salvage = signal ? new Salvage(signal, this.seed, this.wave, this.cores[0]) : undefined
     if (this.salvage) this.acceptedSignals++
     this.takeSignal = false
@@ -1338,6 +1365,15 @@ export class Game {
     return !!this.atDestination && this.budget === 0 && !this.enemies.items.some(e => e.alive)
   }
   private waveEnd() {
+    if (this.oath) {
+      const progress = this.oathProgress + Number(this.oath.id === 'guard' && this.hullLoss === 0)
+      this.oath.progress = progress
+      if (this.wave === this.oath.end && progress >= OATHS[this.oath.id].target) {
+        this.oathDust += OATH_DUST
+        this.vouchers++
+        this.audio.play('haul')
+      }
+    }
     this.waves = this.wave
     if (this.surge) {
       this.surgeClears++
@@ -1559,7 +1595,7 @@ export class Game {
       dust:
         Math.floor(
           (this.kills * 0.7 + this.waves * 4 + this.bosses * 12) * (1 + 0.12 * this.perm('salvage')),
-        ) + this.lootDust + this.wickDust + this.findsTotal * FIND_DUST + this.surgeDust,
+        ) + this.lootDust + this.wickDust + this.findsTotal * FIND_DUST + this.surgeDust + this.oathDust,
     }
   }
   step(dt: number) {
