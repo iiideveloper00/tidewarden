@@ -928,7 +928,7 @@ dialog::backdrop {
 .upgrade-list {
   display: grid;
   gap: 8px;
-  margin-top: 8px;
+  margin-block: 8px 10px;
 }
 .draft-readiness {
   display: grid;
@@ -1871,4 +1871,33 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
     animation: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+.departure-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: grid;
+  gap: 5px;
+  margin: 10px -4px 0;
+  padding: 8px 4px max(3px, env(safe-area-inset-bottom));
+  background: #14232d;
+  box-shadow: 0 -5px 14px #0a1521cc;
+  border-top: 1px solid #42635f;
+}
+.departure-plan { display: grid; gap: 1px; padding-inline: 4px; line-height: 1.35; }
+.departure-plan strong { color: #d3fbef; font-size: .85rem; }
+.departure-plan small { color: #bdcfda; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.departure-plan .tide-spent { color: #ffd699; }
+.departure-plan :empty, .departure-plan:not(:has(:not(:empty))) { display: none; }
+#draft-launch { width: 100%; min-height: 46px; }
+#draft-launch:disabled { opacity: 1; color: #c0d3d7; background: #233b44; border-color: #3a5860; }
+.card-slot[aria-pressed='true'] .upgrade {
+  outline: 2px solid #a2fce1;
+  outline-offset: -3px;
+  background: linear-gradient(115deg, #28514b, var(--tint));
+}
+.card-slot[aria-pressed='true'] .card-copy > strong::after {
+  content: ' ?';
+  color: #b8ffe6;
 }

@@ -131,8 +131,12 @@ def run_route(page, relative=False, screens=None, retire_after_rescue=False):
                 capture('forge')
                 samples = page.evaluate('window.pilotFrames')
             sides = page.locator('.card-slot').evaluate_all('xs=>xs.slice(1).map(x=>x.dataset.id)')
+            page.locator('.card-slot').first.tap()
+            launch = button('launch-wave')
+            expect(launch).to_be_enabled()
             forge.tap()
             expect(forge).to_have_count(0)
+            expect(launch).to_be_disabled()
             assert page.locator('.card-slot').evaluate_all('xs=>xs.slice(1).map(x=>x.dataset.id)') == sides
         choice = page.locator('.card-slot').first
         expect(choice).to_contain_text('專武補給')
@@ -140,6 +144,7 @@ def run_route(page, relative=False, screens=None, retire_after_rescue=False):
             expect(choice).to_contain_text('黃金進化')
             capture('evolution')
         choice.tap()
+        page.locator('[data-action="launch-wave"]').tap()
     expect(page.locator('#dialog-title')).to_have_text('星域通航')
     expect(page.locator('.pilot-report')).to_contain_text('2／2')
     flags = page.locator('.pilot-report .route-flags')

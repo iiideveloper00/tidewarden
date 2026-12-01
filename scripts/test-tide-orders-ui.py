@@ -59,7 +59,7 @@ def run(browser, engine, url):
     for wave in range(1, 6):
         clear(move)
         if wave in (2, 4):
-            brief = page.locator('.tide-brief')
+            brief = page.locator('.draft-heading .tide-brief')
             expect(brief).to_contain_text('第 '+str(wave+1)+' 波')
             brief.locator('summary').tap()
             expect(brief.locator('div')).to_be_visible()
@@ -68,6 +68,7 @@ def run(browser, engine, url):
         ids = page.locator('.card-slot').evaluate_all('buttons=>buttons.map(b=>b.dataset.id)')
         pick = next((i for i in ['core','split','drone','power','tempo'] if i in ids), ids[0])
         page.locator(f'.card-slot[data-id="{pick}"]').tap()
+        page.locator('[data-action="launch-wave"]').tap()
     tap('pause')
     page.locator('.tide-brief summary').tap()
     expect(page.locator('.tide-orders')).to_contain_text('清場 5／5')
@@ -90,7 +91,7 @@ def run(browser, engine, url):
     tap('start')
     move = make_helm(page, relative)
     clear(move)
-    summary = page.locator('.tide-brief summary')
+    summary = page.locator('.draft-heading .tide-brief summary')
     expect(summary).to_contain_text('第 2 波')
     summary.tap()
     tap('recipes')
@@ -100,6 +101,7 @@ def run(browser, engine, url):
     chosen = select.input_value()
     tap('back')
     tap('choose')
+    page.locator('[data-action="launch-wave"]').tap()
     clear(move)
     expect(page.locator('.tracked-part')).to_be_visible()
     tap('recipes')
@@ -109,6 +111,7 @@ def run(browser, engine, url):
     expect(page.locator('.tracked-part')).to_have_count(0)
     assert page.locator('dialog').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
     tap('choose')
+    page.locator('[data-action="launch-wave"]').tap()
     expect(page.locator('#hud-wave')).to_have_text('03')
     assert not errors, errors
     print(engine, '390×844 offline, largest text, order settlement and tracked draft passed', flush=True)

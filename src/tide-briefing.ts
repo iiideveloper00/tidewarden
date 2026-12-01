@@ -53,7 +53,7 @@ export function openingBudget(g: Game) {
   if (!g.queuedOpening) return '蓄潮 '+tide+'% · 餘潮 '+reserve+'%。戰術需 '+OPENING_COST+'%，優先消耗餘潮。'
   const remaining = Math.floor(g.tide - g.openingTideCost)
   const remainingReserve = Number((g.tideReserve - g.openingReserveCost).toFixed(1))
-  return '選卡出航後 · 蓄潮 '+remaining+'% · 餘潮 '+remainingReserve+'%。再點一次可取消。'
+  return '確認出航後 · 蓄潮 '+remaining+'% · 餘潮 '+remainingReserve+'%。再點一次可取消。'
 }
 
 export function tideBriefing(g: Game) {

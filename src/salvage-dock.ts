@@ -18,7 +18,7 @@ function signalOrder(g: Game) {
   return kind ? `<button class="signal-order" data-action="signal" aria-pressed="${g.takeSignal}" style="--ink:${FINDS[kind].ink}">
     ${findMark(kind)}<span><small>第 ${g.wave+1} 波打撈 · 星塵 ＋${FIND_DUST}、換補券 ＋1</small><strong>${FINDS[kind].name}</strong><em>${FINDS[kind].hint}</em></span>
     <b>${g.takeSignal ? '已接單 ✓' : '接單'}</b></button>
-    <p id="draft-signal-note" class="mode-note" role="status">${g.takeSignal ? '已接單 · 選卡出發' : '打撈可自由接單'}</p>` : ''
+    <p id="draft-signal-note" class="mode-note" role="status">${g.takeSignal ? '已接單 · 出航時啟用' : '打撈可自由接單'}</p>` : ''
 }
 export function departureStatus(g: Game) {
   if (!g.signalOffer && !g.surgeOffer) return ''

@@ -37,13 +37,7 @@
 }
 .forge-action b { margin-left:auto; white-space:nowrap; font-size:.78rem; }
 .forge-action:active { background:#f5e7c3; }
-.forge-dock {
-  position:sticky; z-index:2; bottom:0; margin:8px -2px 0; padding:5px 2px max(2px,env(safe-area-inset-bottom));
-  background:linear-gradient(0deg,#14232d 86%,transparent);
-}
 .forge-dock .forge-action { margin:0; }
-.forge-dock p { min-height:44px; display:flex; gap:8px; justify-content:center; align-items:center; margin:0;
-  border:1px solid #526959; border-radius:6px; background:#1d3632; color:#c0ebd2; font-size:.85rem; }
 .route-flags { margin:4px 0 7px; border-block:1px solid #3c5055; }
 .route-flags summary { min-height:44px; color:#ded9bf; font-size:.86rem; cursor:pointer; list-style:none; }
 .route-flags summary::-webkit-details-marker { display:none; }

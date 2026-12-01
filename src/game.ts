@@ -1798,10 +1798,11 @@ export class Game {
     this.picks++
     this.audio.play('equip')
     this.startWave()
+    this.pickupText = '已裝配 · ' + card.name
+    this.pickupTime = 2.4
     const evolved = EVOLUTIONS.find(e => e.id === id)
     if (evolved) {
       this.pickupText = '進化完成 · ' + evolved.name
-      this.pickupTime = 2.4
       this.audio.play('evolve')
       this.ripple(this.cores[0].x, this.cores[0].y, 70, GOLD, 0.7)
     }

@@ -2,7 +2,7 @@
 import argparse
 import struct
 import time
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 def drag(session, x, y, dx, dy):
@@ -97,11 +97,21 @@ def verify(browser, url):
     box = card.bounding_box()
     drag(session, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, 0, -45)
     assert choices.count() == 3, "捲動選卡時誤觸裝配"
+    launch = page.locator('#draft-launch')
+    expect(launch).to_be_disabled()
     card.tap()
+    expect(card).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('#hud-wave')).to_have_text('01')
+    expect(launch).to_be_enabled()
+    selected = choices.nth(1)
+    selected.tap()
+    expect(card).to_have_attribute('aria-pressed', 'false')
+    expect(page.locator('#draft-plan')).to_have_text(selected.locator('strong').inner_text())
+    page.locator('[data-action="launch-wave"]').tap()
     page.wait_for_function("document.querySelector('#hud-wave').textContent === '02'")
     assert not errors, errors
     context.close()
-    print("通過首航教學、暫停重練、戰報下載、存檔重讀與拖曳後單點選卡")
+    print("通過首航教學、暫停重練、戰報下載、存檔重讀與防止拖曳誤選、改選卡片與確認出航")
 
 
 if __name__ == "__main__":

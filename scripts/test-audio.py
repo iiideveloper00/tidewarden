@@ -191,6 +191,7 @@ def voyage(browser, url):
             options = cards.evaluate_all("es=>es.map(e=>e.dataset.id)")
             choice = next((k for k in ("core","power","drone","arc","blast","tempo") if k in options),options[0])
             page.locator('[data-action="choose"][data-id="'+choice+'"]').tap()
+            page.locator('[data-action="launch-wave"]').tap()
             continue
         boss = page.locator("#battle-signal").get_attribute("data-scene") == "boss"
         if not checked or (boss and "sentinel" not in checked):

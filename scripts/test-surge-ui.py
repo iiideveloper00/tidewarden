@@ -94,7 +94,7 @@ def endless(page, relative, crossfire=False, use_guard=False, session=None):
     guard = panel.locator('[data-id="guard"]')
     rush.tap()
     expect(rush).to_have_attribute('aria-pressed', 'true')
-    expect(page.locator('#opening-budget')).to_contain_text('選卡出航後 · 蓄潮')
+    expect(page.locator('#opening-budget')).to_contain_text('確認出航後 · 蓄潮')
     guard.tap()
     expect(rush).to_have_attribute('aria-pressed', 'false')
     guard.tap()
@@ -124,6 +124,7 @@ def endless(page, relative, crossfire=False, use_guard=False, session=None):
     tactic = '潮幕' if use_guard else '突擊'
     expect(page.locator('#opening-selection')).to_have_text('已選' + tactic)
     cards.first.tap()
+    page.locator('[data-action="launch-wave"]').tap()
     expect(page.locator('#field-opening')).to_contain_text(tactic)
     expect(page.locator('#field-oath')).to_have_text('追光 · 超頻 0／2')
     clear_wave(page, steer, use_burst=False)
@@ -168,6 +169,7 @@ def endless(page, relative, crossfire=False, use_guard=False, session=None):
     expect(page.locator('.draft-heading .tide-brief summary')).to_contain_text('裂潮已接' if crossfire else '急潮已接')
     assert cards.evaluate_all('cards => cards.map(card => card.dataset.id)') == offers
     cards.first.tap()
+    page.locator('[data-action="launch-wave"]').tap()
     expect(page.locator('#hud-wave')).to_have_text('03')
     expect(page.locator('.watch-strip')).to_have_attribute('data-stage', 'crossfire' if crossfire else 'surge')
     if crossfire:
@@ -209,6 +211,7 @@ def endless(page, relative, crossfire=False, use_guard=False, session=None):
     expect(page.locator('.watch-split')).to_contain_text('下波基準')
     replay_steer = make_helm(page, relative, session)
     cards.first.tap()
+    page.locator('[data-action="launch-wave"]').tap()
     clear_wave(page, replay_steer)
     match = button(page, 'match-tide')
     expect(match).to_contain_text('裂潮' if crossfire else '急潮')

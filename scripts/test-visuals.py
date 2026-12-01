@@ -193,6 +193,7 @@ def play(browser, url, deny_gl):
             }""", [card_id, index % 3])
             button = page.locator(f'[data-action="choose"][data-id="{card_id}"]')
             button.tap()
+            page.locator('[data-action="launch-wave"]').tap()
             page.wait_for_function("([id,lv]) => artTest.game.lv(id) === lv+1 && artTest.game.phase === 'battle'",
                                    arg=[card_id, level])
         print('24 張基礎卡與 8 張進化卡逐張觸控裝配通過', flush=True)

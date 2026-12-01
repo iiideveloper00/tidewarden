@@ -74,6 +74,7 @@ def check(browser, url):
                 cards=page.locator('[data-action="choose"]').evaluate_all('es=>es.map(e=>e.dataset.id)')
                 pick=next((c for c in ['core','split','drone','power','tempo','mass','repair','blast'] if c in cards),cards[0])
                 tap('choose', '[data-id="'+pick+'"]')
+                page.locator('[data-action="launch-wave"]').tap()
                 continue
             if page.locator('#burst').is_enabled():
                 tap('burst')

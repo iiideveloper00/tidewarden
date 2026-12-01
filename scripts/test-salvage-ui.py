@@ -131,6 +131,7 @@ def run(browser, url, engine, screens):
         ids = choices.evaluate_all('xs=>xs.map(x=>x.dataset.id)')
         pick = next((c for c in ['core','split','drone','power','tempo','mass','shield'] if c in ids),ids[0])
         page.locator(f'.card-slot[data-id="{pick}"]').tap()
+        page.locator('[data-action="launch-wave"]').tap()
     button('draft-retire').tap()
     button('retire').tap()
     expect(page.locator('.haul-summary')).to_contain_text('3／3 件 · 已計入 24 星塵')

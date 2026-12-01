@@ -43,6 +43,6 @@ export function oathDock(g: Game) {
         <small>${oath.tip}</small>
       </button>`
     }).join('')}</div>
-    <p>選卡即出航。再點已選誓約可取消。</p>
+    <p>誓約會在確認出航後開始。再點已選誓約可取消。</p>
   </details>`
 }
