@@ -1430,6 +1430,8 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 #field-chain.carrying progress { accent-color: #a5c9ff; }
 #field-chain.overdrive { color: #e2cbff; border-color: #bc91ec; }
 #field-chain.overdrive progress { accent-color: #c9a5ff; }
+#field-chain progress[hidden] { display: none; }
+#field-chain.overdrive.expiring progress { accent-color: #ffabb1; }
 .combat-side {
   width: 175px;
   min-width: 0;

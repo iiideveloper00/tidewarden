@@ -105,6 +105,8 @@ export type OpeningOrder = 'rush' | 'guard'
 
 export const OVERDRIVE_DURATION = 3
 export const OVERDRIVE_RATE = 1.3
+export const OVERDRIVE_BLOCK_TIME = 0.45
+export const BURST_REFUND_CAP = 18
 export const PRECISION_COMBO_TIME = 0.7
 export const COMBO_RELAY_TIME = 1.25
 
@@ -805,6 +807,7 @@ export class Game {
   }
   private salvo(drone = false, echo = false) {
     const sources = drone ? this.drones : this.cores
+    const before = this.bullets.items.length
     for (const s of sources) {
       const target = this.nearest(s.x, s.y, -1, this.shotRange(drone))
       if (!target) continue
@@ -863,6 +866,7 @@ export class Game {
         }
       }
     }
+    return this.bullets.items.length > before
   }
   baseShotDamage(power = this.lv('power'), mass = this.lv('mass')) {
     return (9.4 * (1 + 0.28 * power) + mass * 2) * (1 + 0.08 * this.perm('focus'))
@@ -1201,8 +1205,10 @@ export class Game {
       this.delayPulse('ember', CX, CY, 0.58, 45)
       this.delayPulse('ember', CX, CY, 1.16, 45)
     }
-    this.tide = this.tideReserve
+    const refund = this.canCounterCurrent ? Math.min(this.tide, BURST_REFUND_CAP) : 0
+    this.tide = this.tideReserve + refund
     this.tideReserve = 0
+    if (refund > 0) this.notify(CX, CY - 52, '爆發回流 ＋' + Math.round(refund) + '%', CYAN)
     this.hp += this.burstHeal
     if (this.lv('slow')) this.slow = 2 + this.lv('slow') * 0.4
     return true
@@ -1250,6 +1256,9 @@ export class Game {
         this.tide === 100 ? '三連攔 · 滿潮' : this.canCounterCurrent ? '反潮 ＋' + INTERCEPT_BONUS + '%' : '三連攔 ＋' + INTERCEPT_BONUS + '%', GOLD)
     }
     if (precision) {
+      const before = this.overdriveUntil
+      if (this.overdriveTime > 0)
+        this.overdriveUntil = Math.min(this.time + OVERDRIVE_DURATION, this.overdriveUntil + OVERDRIVE_BLOCK_TIME)
       this.riposteUntil = this.time + RIPOSTE_WINDOW
       const charge = Math.min(PRECISION_BONUS, 100 - this.tide)
       this.tide += charge
@@ -1259,7 +1268,7 @@ export class Game {
       this.audio.play('precision', p.x)
       this.ripple(p.x, p.y, 25, '#8dffdc', 0.4)
       this.notify(clamp(p.x, 62, W - 62), p.y - 18,
-        this.interceptCount === 0 ? '精準反潮' : '精準攔截', '#8dffdc')
+        this.interceptCount === 0 ? '精準反潮' : this.overdriveUntil > before ? '攔截續超頻' : '精準攔截', '#8dffdc')
     }
   }
   private releaseCounterCurrent(p: Point & { vx: number; vy: number }) {
@@ -1779,13 +1788,16 @@ export class Game {
     const firingRate = 1 + (openingTime > 0 ? OPENING_RUSH_RATE - 1 : 0)
       + (this.overdriveTime > 0 ? OVERDRIVE_RATE - 1 : 0)
     if ((this.fireTime -= dt * firingRate) <= 0) {
-      const fired = openingTime > 0 ? this.bullets.items.length : 0
-      this.salvo()
-      if (openingTime > 0 && this.bullets.items.length > fired) this.openingVolleys++
-      this.volley++
-      this.fireTime = this.shotInterval()
-      if (this.weather?.active('storm') && this.radius > SAFE_ORBIT) this.fireTime *= 2
-      if (this.lv('echo') && this.volley % Math.max(2, 7 - this.lv('echo')) === 0) this.echoTime = 0.12
+      const fired = this.salvo()
+      if (this.canCounterCurrent && !fired) {
+        this.fireTime = 0
+      } else {
+        if (openingTime > 0 && fired) this.openingVolleys++
+        this.volley++
+        this.fireTime = this.shotInterval()
+        if (this.weather?.active('storm') && this.radius > SAFE_ORBIT) this.fireTime *= 2
+        if (this.lv('echo') && this.volley % Math.max(2, 7 - this.lv('echo')) === 0) this.echoTime = 0.12
+      }
     }
     if (this.echoTime >= 0 && (this.echoTime -= dt) < 0) this.salvo(false, true)
     if (this.drones.length && (this.droneTime -= dt) <= 0) {

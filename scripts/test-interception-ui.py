@@ -68,6 +68,20 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           }
           for (const enemy of game.enemies.items.slice(0, 2)) game.damage(enemy, enemy.max)
         },
+        tempoSetup() {
+          game.spawnTime = 120
+          game.fireTime = 0
+          game.tide = 100
+          game.combo = 7
+          game.comboTime = game.comboWindow
+          for (let i = 0; i < 4; i++) {
+            const e = game.spawn(0, -1, {x: CX - 165 + i * 8, y: CY + 170})
+            e.speed = 0
+            e.attack = 120
+          }
+          game.damage(game.enemies.items[0], 1000)
+        },
+        primaryVolleys() { return game.volley },
         finishWave() {
           game.budget = 0
           game.enemies.clear()
@@ -271,6 +285,7 @@ def play_draft(browser, url, screens, chromium):
     cards = page.locator('.card-slot')
     assert cards.locator('.draft-preview').count() == cards.count() == 3
     assert all(cards.locator('.draft-preview').all_text_contents())
+    cards.last.scroll_into_view_if_needed()
     expect(cards.last).to_be_in_viewport(ratio=0.9)
     offers = cards.evaluate_all('xs=>xs.map(e=>e.dataset.id)')
     if screens:
@@ -289,6 +304,30 @@ def play_draft(browser, url, screens, chromium):
     record = page.evaluate('k=>JSON.parse(localStorage.getItem(k)).journal.last', KEY)
     assert record['waves'] == 2 and record['picks'] == 1 and record['cleanTide'] == 18
     assert not errors, errors
+    context.close()
+
+
+def play_tempo(browser, url, chromium):
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                  has_touch=True, is_mobile=True)
+    page = context.new_page()
+    if chromium:
+        context.new_cdp_session(page).send('Emulation.setSafeAreaInsetsOverride',
+                                          {'insets': {'top': 44, 'bottom': 34}})
+    profile = {'runs': 1, 'typeSize': 'larger', 'control': 'relative' if chromium else 'direct'}
+    page.add_init_script(f'localStorage.setItem({json.dumps(KEY)}, {json.dumps(json.dumps(profile))})')
+    page.goto(url)
+    page.locator('[data-action=start]').first.tap()
+    page.evaluate('interceptionFixture.tempoSetup()')
+    expect(page.locator('#field-chain b')).to_have_text('×8／16 超頻')
+    expect(page.locator('#overdrive-clock')).to_contain_text('超頻')
+    expect(page.locator('#field-chain progress')).to_be_visible()
+    assert page.locator('.field-readouts').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+    assert page.evaluate('interceptionFixture.primaryVolleys()') == 0
+    make_helm(page, chromium)(-85, 95)
+    page.wait_for_function('interceptionFixture.primaryVolleys() > 0')
+    page.locator('#burst').tap()
+    expect(page.locator('#hud-tide')).to_have_text('18%')
     context.close()
 
 
@@ -392,6 +431,8 @@ if __name__ == '__main__':
                         play(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
                         print(engine, '390×844 touch interception, expiry, repair, burst and report passed', flush=True)
                         play_draft(browser, f'http://127.0.0.1:{server.server_port}/', args.screens, engine == 'chromium')
+                        play_tempo(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium')
+                        print(engine, '390x844 ready volley, overdrive HUD and burst refund passed', flush=True)
                         play_relay(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium')
                         print(engine, '390×844 relay placement and catch, combo relay, clean tide and draft return passed', flush=True)
                         play_reserve(browser, f'http://127.0.0.1:{server.server_port}/')

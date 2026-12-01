@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 // Load the same TypeScript modules as the phone client without starting a listener.
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
-  const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION, SURGE_PRECISION,
+  const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION, OVERDRIVE_BLOCK_TIME, BURST_REFUND_CAP, SURGE_PRECISION,
     WATCH_LOG_LIMIT, COMBO_RELAY_TIME, RIPOSTE_WINDOW } = await server.ssrLoadModule('/src/game.ts')
   const { RELAY_COST, RELAY_DURATION, RELAY_CAPACITY } = await server.ssrLoadModule('/src/relay.ts')
   const { VoyageRecorder } = await server.ssrLoadModule('/src/replay.ts')
@@ -344,7 +344,13 @@ try {
     kill(g)
     assert.equal(g.overdriveTime, OVERDRIVE_DURATION)
     assert.equal(g.result().overdrives, 1)
+    g.intercept(incoming)
+    assert.equal(g.overdriveTime, OVERDRIVE_DURATION)
     g.time++
+    g.intercept({ ...incoming, x: incoming.x - 1 })
+    assert.equal(g.overdriveTime, OVERDRIVE_DURATION - 1)
+    g.intercept(incoming)
+    assert.equal(g.overdriveTime, OVERDRIVE_DURATION - 1 + OVERDRIVE_BLOCK_TIME)
     for (let i = 0; i < 8; i++) kill(g)
     assert.equal(g.overdriveTime, OVERDRIVE_DURATION)
     assert.equal(g.waveOverdrives, 2)
@@ -363,6 +369,7 @@ try {
       game.stop = 0
       game.fireTime = game.shotInterval()
       game.spawnTime = 100
+      dummy(game).speed = 0
       for (let frames = 0; frames < 165; frames++) game.step(dt)
     }
     assert.ok(boosted.volley > normal.volley)
@@ -415,7 +422,7 @@ try {
     assert.equal(g.tide, 100)
     dummy(g)
     assert.equal(g.burst(), true)
-    assert.equal(g.tide, 18)
+    assert.equal(g.tide, 18 + 4.8)
     assert.equal(g.tideReserve, 0)
 
     g.tide = 100
@@ -429,6 +436,42 @@ try {
     const daily = new Game({ talents: {}, effects: false, haptics: false }, sound, 'daily', 17)
     daily.intercept(incoming)
     assert.equal(daily.result().precisionBlocks, undefined)
+  })
+
+  check('空轉保持就緒，首次入射程立即開火，固定挑戰沿用原有節拍', () => {
+    for (const mode of ['standard', 'daily']) {
+      const g = new Game({ talents: {}, effects: false, haptics: false }, sound, mode, 17)
+      g.spawnTime = 120
+      g.fireTime = 0
+      const e = dummy(g, CX - 185, CY + 110)
+      e.speed = 0
+      e.attack = 120
+      g.step(dt)
+      assert.equal(g.volley, mode === 'standard' ? 0 : 1)
+      e.x = g.cores[0].x + 50
+      e.y = g.cores[0].y
+      g.step(dt)
+      assert.equal(g.bullets.items.length, mode === 'standard' ? 1 : 0)
+      if (mode === 'standard') {
+        g.step(dt)
+        assert.equal(g.volley, 1)
+        assert.ok(g.fireTime > 0)
+      }
+    }
+  })
+
+  check('爆發擊破回流封頂，清彈無回流，固定挑戰不變', () => {
+    const g = run()
+    g.tide = 100
+    g.fire(CX + 160, CY, Math.PI, 80, 3, true)
+    assert.ok(g.burst())
+    assert.equal(g.tide, 0)
+    for (const game of [g, new Game({ talents: {}, effects: false, haptics: false }, sound, 'daily', 17)]) {
+      for (let i = 0; i < 6; i++) dummy(game, CX + 90, CY + i * 10)
+      game.tide = 100
+      assert.ok(game.burst())
+      assert.equal(game.tide, game === g ? BURST_REFUND_CAP : 0)
+    }
   })
 
   check('折潮箭只由精準攔截充能，由主炮鎖敵消耗，命中獨立入帳', () => {

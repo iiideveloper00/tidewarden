@@ -209,6 +209,9 @@ try {
     e.x = core.x + 80
     fog.salvo()
     assert.ok(fog.bullets.items.length)
+    const stormTarget = storm.spawn(0, -1, { x: storm.cores[0].x, y: storm.cores[0].y - 60 })
+    stormTarget.speed = 0
+    stormTarget.attack = 120
     storm.fireTime = 0
     storm.radius = storm.targetRadius = 110
     storm.step(dt)
