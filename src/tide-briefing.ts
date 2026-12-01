@@ -29,10 +29,9 @@ export function orderSignal(g: Game, paid: number) {
 
 export function openingBriefing(g: Game) {
   if (!g.canCounterCurrent) return ''
-  const available = g.tide >= OPENING_COST
+  const available = g.canFundOpening
   return `<details class="opening-brief"><summary>${icon('bolt', 16)}<b>開場戰術</b><span id="opening-selection">${openingSelection(g)}</span></summary>
-    <p>${available ? '選卡出航時消耗 '+OPENING_COST+'% 潮汐。再點一次可取消。'
-      : '目前蓄潮 '+Math.floor(g.tide)+'%，需要 '+OPENING_COST+'% 才能部署。'}</p>
+    <p id="opening-budget" role="status">${openingBudget(g)}</p>
     <div role="group" aria-label="下一波開場戰術">
       <button data-action="opening-order" data-id="rush" aria-pressed="${g.queuedOpening === 'rush'}" ${available ? '' : 'disabled'}>
         <strong>突擊</strong><small>前 ${OPENING_RUSH_SECONDS} 秒光核射速 ＋${Math.round((OPENING_RUSH_RATE - 1) * 100)}%</small>
@@ -45,7 +44,16 @@ export function openingBriefing(g: Game) {
 
 export function openingSelection(g: Game) {
   return g.queuedOpening === 'rush' ? '已選突擊' : g.queuedOpening === 'guard' ? '已選潮幕'
-    : g.tide >= OPENING_COST ? '可用 · 耗 '+OPENING_COST+'%' : '潮汐不足'
+    : g.canFundOpening ? '可用 · 耗 '+OPENING_COST+'%' : '潮汐不足'
+}
+
+export function openingBudget(g: Game) {
+  const tide = Math.floor(g.tide)
+  const reserve = Number(g.tideReserve.toFixed(1))
+  if (!g.queuedOpening) return '蓄潮 '+tide+'% · 餘潮 '+reserve+'%。戰術需 '+OPENING_COST+'%，優先消耗餘潮。'
+  const remaining = Math.floor(g.tide - g.openingTideCost)
+  const remainingReserve = Number((g.tideReserve - g.openingReserveCost).toFixed(1))
+  return '選卡出航後 · 蓄潮 '+remaining+'% · 餘潮 '+remainingReserve+'%。再點一次可取消。'
 }
 
 export function tideBriefing(g: Game) {

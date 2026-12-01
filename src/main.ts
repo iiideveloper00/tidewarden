@@ -7,7 +7,7 @@ import './pilot-dock.css'
 import './salvage.css'
 import './tide-briefing.css'
 import { dailyOrders, settleOrders } from './daily-orders'
-import { openingBriefing, openingSelection, orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
+import { openingBriefing, openingBudget, openingSelection, orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
 import { salvageCollection, supplyDock, watchRecap } from './salvage-dock'
 import { FIND_DUST, FIND_ORDER, FINDS } from './salvage'
 import { forgeBench, forgeDock, routeFlags } from './pilot-dock'
@@ -138,6 +138,7 @@ function home() {
   refreshTools()
   drawTiles(deck)
   paintArt(deck)
+  nextMedal()
 }
 function mapPanel(center = false) {
   const log = save.campaign
@@ -249,7 +250,10 @@ function modal(name: string, eyebrow: string, title: string, content: string, cl
       [{opacity:.65,transform:'translateY(8px)'},{opacity:1,transform:'none'}]
     entering?.animate(transition, { duration:180, easing:'ease-out' })
   }
-  if (name === 'result') reportView = { eyebrow,title,html:content,scroll:0 }
+  if (name === 'result') {
+    reportView = { eyebrow,title,html:content,scroll:0 }
+    nextMedal()
+  }
 }
 function shut() {
   if (page === 'settings') sound.audition()
@@ -267,25 +271,38 @@ function toast(msg: string) {
   toastId = window.setTimeout(() => el.classList.remove('shown'), 2300)
 }
 const medalQueue: Medal[][] = []
-let ringing = false
+let activeMedal: Medal[] | undefined
+let medalTimer = 0
 let voyageMedals: Medal[] = []
 function announceMedals(medals: Medal[]) {
   if (!medals.length) return
   if (game) voyageMedals.push(...medals)
   if (medals.length <= 3) medalQueue.push(...medals.map(m=>[m]))
   else medalQueue.push(medals)
-  if (!ringing) nextMedal()
+  nextMedal()
 }
 function nextMedal() {
+  if (activeMedal || (game && page !== 'result')) return
   const group = medalQueue.shift()
-  ringing = !!group
   if (!group) return
+  activeMedal = group
   const medal = group.find(m=>m.skin) ?? group[0]
   const el = $('#medal-toast')
   el.innerHTML = `<i class="seal">${icon(medal.icon,24)}</i><div><small>成就解鎖${group.length>1 ? ' · 共 '+group.length+' 枚' : ''}</small><strong>${medal.title}</strong><span>${medal.skin ? CORES[medal.skin].name+'光核 · ' : ''}星塵 ＋${group.reduce((n,m)=>n+m.dust,0)}</span></div><b class="medal-flare" aria-hidden="true">✦<i></i><i></i><i></i></b>`
   el.className = 'ringing' + (save.intensity===0 ? ' still' : '')
   sound.play('medal')
-  window.setTimeout(()=>{el.className='';window.setTimeout(nextMedal,200)},3100)
+  medalTimer = window.setTimeout(() => {
+    el.className = ''
+    activeMedal = undefined
+    medalTimer = window.setTimeout(nextMedal, 200)
+  }, 3100)
+}
+function holdMedal() {
+  clearTimeout(medalTimer)
+  if (!activeMedal) return
+  medalQueue.unshift(activeMedal)
+  activeMedal = undefined
+  $('#medal-toast').className = ''
 }
 function guide() {
   const rows = [
@@ -306,7 +323,8 @@ function guide() {
         '每波結束可從三張卡中選一張。同類可疊加，不同系統可組合。每五波將遭遇一隻首領。',
     ],
   ]
-  if (!game || game.canCounterCurrent) rows.splice(1, 0, ['aim', '精準攔截與餘潮', '星域與無盡中，把光核推向外圈的金箭頭。準星變成菱形時可守住攔截點。在外圈截下直奔塔身的敵彈會多蓄 3% 潮汐。精準獎勵超過滿潮時存為餘潮，上限 18%，施放爆發或回護後立即補回。'])
+  if (!game || game.canCounterCurrent) rows.splice(1, 0, ['aim', '精準攔截與餘潮', '星域與無盡中，在外圈金箭頭處攔下直奔塔身的敵彈可多蓄 3% 潮汐。溢出的精準獎勵全額存為餘潮，補給和無損獎勵則存一半，上限 18%。爆發與回護會補回餘潮，開場戰術會優先花用餘潮。'])
+  if (!game || game.canCounterCurrent) rows.splice(2, 0, ['bolt', '滿潮與首領斬殺線', '星域與無盡中，爆發會等到可傷敵、清彈或修復時才開放。滿潮時，首領血條的小三角標出爆發能擊破的耐久線。按鈕轉成金色並寫著「可擊破首領」時，即可用一次爆發收尾。'])
   if (!game || game.canCounterCurrent) rows.push(
     ['bolt', '追擊超頻', '每累積 8 連擊，主光核射速提升 30%，持續 3 秒。精準攔彈可延長仍在計時的擊破連擊 0.7 秒。'],
     ['wave', '看增援換邊', '左下顯示還有多少增援。看到藍色單箭頭，可先往該側迎擊陣形。紫色雙箭頭標示裂潮。'],
@@ -743,6 +761,7 @@ function start(m: Voyage) {
 function launch(m: Voyage) {
   if (typeof m === 'object' && (!sectorOpen(save.campaign, m.sector) || m.depth < 0 || m.depth > depthLimit(save.campaign))) return
   if (typeof m === 'object') route = { ...m }
+  holdMedal()
   cancelAnimationFrame(frameId)
   resetTouch()
   game?.haptics.cancel()
@@ -1067,6 +1086,7 @@ document.addEventListener('click', async (e) => {
         for (const choice of body.querySelectorAll<HTMLButtonElement>('[data-action="opening-order"]'))
           choice.setAttribute('aria-pressed', String(game.queuedOpening === choice.dataset.id))
         $('#opening-selection').textContent = openingSelection(game)
+        $('#opening-budget').textContent = openingBudget(game)
       }
       break
     case 'surge':

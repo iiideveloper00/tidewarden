@@ -840,6 +840,18 @@ export class Renderer {
       c.fillRect(83, 34, (234 * b.hp) / b.max, 3)
       c.fillStyle = '#131d29'
       for (const f of [0.33, 0.66]) c.fillRect(83 + 234 * f, 33, 2, 5)
+      if (g.canCounterCurrent && g.tide >= 100 && g.phase === 'battle') {
+        const threshold = g.burstBossDamage(b)
+        const x = 83 + 234 * Math.min(1, threshold / b.max)
+        c.fillStyle = threshold >= b.hp ? '#ffe4a3' : '#a2ffdb'
+        c.fillRect(x - 1, 32, 2, 7)
+        c.beginPath()
+        c.moveTo(x - 4, 39)
+        c.lineTo(x + 4, 39)
+        c.lineTo(x, 43)
+        c.closePath()
+        c.fill()
+      }
       if (breach) {
         c.fillStyle = BREACH_GOLD
         c.fillRect(83, 40, 234 * breach / BREACH_WINDOW, 2)
@@ -902,12 +914,12 @@ export class Renderer {
     }
     if (g.pickupTime > 0) {
       c.font = 'bold ' + 13 * typeScale + 'px system-ui'
-      const width = c.measureText(g.pickupText).width + 28
+      const width = Math.min(W - 24, c.measureText(g.pickupText).width + 28)
       c.globalAlpha = Math.min(1, g.pickupTime * 4)
       c.fillStyle = '#14212def'
       c.fillRect(CX - width / 2, H - 33, width, 24)
       c.fillStyle = '#ffdb96'
-      c.fillText(g.pickupText, CX, H - 16)
+      c.fillText(g.pickupText, CX, H - 16, width - 28)
       c.globalAlpha = 1
     }
     if (strength > 0 && (g.flash > 0 || g.burstFlash > 0)) {

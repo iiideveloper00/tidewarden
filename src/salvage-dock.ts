@@ -43,9 +43,13 @@ export function supplyDock(g: Game) {
 export function watchRecap(g: Game) {
   const s = g.salvage
   const haul = s ? '<span class="haul-outcome">'+(s.stage === 'landed' ? FINDS[s.kind].find+'入艙 · ＋1 券' : '錯過'+FINDS[s.kind].find)+'</span>' : ''
+  const cleanGains = [
+    g.waveCleanTide > 0 ? '蓄潮 ＋'+Number(g.waveCleanTide.toFixed(1))+'%' : '',
+    g.waveCleanReserve > 0 ? '餘潮 ＋'+Number(g.waveCleanReserve.toFixed(1))+'%' : '',
+  ].filter(Boolean).join(' · ')
   const tide = g.earnsCleanTide && g.cleanStreak > 0
     ? g.cleanStreak % CLEAN_WAVES === 0
-      ? g.waveCleanTide > 0 ? '無損蓄潮 ＋'+Math.round(g.waveCleanTide * 10) / 10+'%' : '無損達成 · 潮汐已滿'
+      ? cleanGains ? '無損'+(g.waveCleanTide > 0 ? '' : ' · ')+cleanGains : '無損達成 · 潮汐與餘潮已滿'
       : '再守 '+(CLEAN_WAVES - g.cleanStreak % CLEAN_WAVES)+' 波無損可蓄 '+CLEAN_TIDE+'% 潮汐'
     : ''
   const opening = g.opening === 'rush' ? '突擊期間射擊 '+g.openingVolleys+' 輪'

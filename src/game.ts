@@ -172,6 +172,7 @@ export class Game {
   bestClean = 0
   cleanTide = 0
   waveCleanTide = 0
+  waveCleanReserve = 0
   get earnsCleanTide() { return this.mode === 'standard' || !!this.passage }
   get canCounterCurrent() { return this.mode === 'standard' || !!this.passage }
   private overdriveUntil = 0
@@ -357,17 +358,23 @@ export class Game {
   get openingTime() {
     return this.opening === 'rush' ? Math.max(0, OPENING_RUSH_SECONDS - this.waveTime) : 0
   }
+  get openingReserveCost() { return Math.min(OPENING_COST, this.tideReserve) }
+  get openingTideCost() { return OPENING_COST - this.openingReserveCost }
+  get canFundOpening() { return this.tide >= this.openingTideCost }
   toggleOpening(order: OpeningOrder) {
-    if (this.phase !== 'upgrade' || !this.canCounterCurrent || this.tide < OPENING_COST) return false
+    if (this.phase !== 'upgrade' || !this.canCounterCurrent || !this.canFundOpening) return false
     this.queuedOpening = this.queuedOpening === order ? undefined : order
     return true
   }
   startWave() {
-    this.opening = this.canCounterCurrent && this.tide >= OPENING_COST ? this.queuedOpening : undefined
+    this.opening = this.canCounterCurrent && this.canFundOpening ? this.queuedOpening : undefined
     this.queuedOpening = undefined
     this.openingGuard = this.opening === 'guard' ? OPENING_GUARD : 0
     this.openingAbsorbed = this.openingVolleys = 0
-    if (this.opening) this.tide -= OPENING_COST
+    if (this.opening) {
+      this.tide -= this.openingTideCost
+      this.tideReserve -= this.openingReserveCost
+    }
     const signal = this.takeSignal && this.signalOffer
     this.activeSurge = this.surgeOffer ? this.surgeOrder : undefined
     this.surgeOrder = undefined
@@ -389,6 +396,7 @@ export class Game {
     this.breachUntil = 0
     this.hullLoss = 0
     this.waveCleanTide = 0
+    this.waveCleanReserve = 0
     this.forgedPart = undefined
     this.pilot = this.passage && (this.wave === 1 || this.wave === 3)
       ? new PilotLights(this.seed, this.passage.sector, this.wave) : undefined
@@ -790,8 +798,13 @@ export class Game {
     const charge = item.kind === 'tide' ? item.value : item.kind === 'chest' ? 10 : 0
     const recovery = heal ? heal + 2 * this.perm('patch') : 0
     this.hp = Math.min(this.maxHp, this.hp + recovery)
-    this.tide = Math.min(100, this.tide + charge)
-    const msg = item.kind === 'chest' ? '寶箱 · 星塵 +' + item.value : heal ? '修復 +' + recovery : '潮汐 +' + charge
+    const charged = Math.min(100 - this.tide, charge)
+    this.tide += charged
+    const reserve = this.bankTide((charge - charged) / 2)
+    const gained = [charged > 0 ? '潮汐 ＋' + Number(charged.toFixed(1)) + '%' : '',
+      reserve > 0 ? '餘潮 ＋' + Number(reserve.toFixed(1)) + '%' : ''].filter(Boolean).join(' · ')
+    const msg = item.kind === 'chest' ? '寶箱 · 星塵 ＋' + item.value + (gained ? ' · ' + gained : '')
+      : heal ? '修復 ＋' + recovery : gained || '潮汐已滿'
     this.pickupText = msg
     this.pickupTime = 1.4
     this.ripple(item.x, item.y, 27, GOLD)
@@ -1001,6 +1014,19 @@ export class Game {
     }
   }
   get burstBossFraction() { return 0.26 + 0.08 * this.lv('nova') + 0.015 * this.perm('ignite') }
+  burstBossDamage(enemy: Enemy) { return enemy.max * this.burstBossFraction }
+  get burstHeal() { return Math.min(this.maxHp - this.hp, 5 * this.lv('nova') + (this.keeper?.trait === 'afterglow' ? 10 : 0)) }
+  get canBurst() {
+    if (this.phase !== 'battle' || this.tide < 100) return false
+    return !this.canCounterCurrent || this.burstHeal > 0 ||
+      this.enemies.items.some(e => e.alive) || this.bullets.items.some(p => p.alive && p.enemy)
+  }
+  private bankTide(amount: number) {
+    if (!this.canCounterCurrent || amount <= 0) return 0
+    const banked = Math.min(TIDE_RESERVE_MAX - this.tideReserve, amount)
+    this.tideReserve += banked
+    return banked
+  }
   get tideRepairAmount() { return Math.min(REPAIR_AMOUNT, this.maxHp - this.hp) }
   burst() {
     if (this.sea) {
@@ -1009,7 +1035,7 @@ export class Game {
       this.tide = 0
       return true
     }
-    if (this.phase !== 'battle' || this.tide < 100) return false
+    if (!this.canBurst) return false
     this.tide = 0
     this.bursts++
     this.burstFlash = 0.8
@@ -1024,14 +1050,14 @@ export class Game {
       if (p.enemy) p.alive = false
     })
     for (const e of this.enemies.items)
-      if (e.alive) this.damage(e, e.boss >= 0 ? e.max * this.burstBossFraction : e.hp + 1, false, 'burst', this.lv('nova') ? 'nova' : 'burst')
+      if (e.alive) this.damage(e, e.boss >= 0 ? this.burstBossDamage(e) : e.hp + 1, false, 'burst', this.lv('nova') ? 'nova' : 'burst')
     if (this.lv('ember')) {
       this.delayPulse('ember', CX, CY, 0.58, 45)
       this.delayPulse('ember', CX, CY, 1.16, 45)
     }
     this.tide = this.tideReserve
     this.tideReserve = 0
-    this.hp = Math.min(this.maxHp, this.hp + 5 * this.lv('nova') + (this.keeper?.trait === 'afterglow' ? 10 : 0))
+    this.hp += this.burstHeal
     if (this.lv('slow')) this.slow = 2 + this.lv('slow') * 0.4
     return true
   }
@@ -1080,7 +1106,7 @@ export class Game {
     if (precision) {
       const charge = Math.min(PRECISION_BONUS, 100 - this.tide)
       this.tide += charge
-      this.tideReserve = Math.min(TIDE_RESERVE_MAX, this.tideReserve + PRECISION_BONUS - charge)
+      this.bankTide(PRECISION_BONUS - charge)
       this.precisionBlocks++
       this.precisionUntil = this.time + PRECISION_FLASH
       this.audio.play('precision', p.x)
@@ -1289,6 +1315,7 @@ export class Game {
     if (this.earnsCleanTide && this.cleanStreak > 0 && this.cleanStreak % CLEAN_WAVES === 0) {
       this.waveCleanTide = Math.min(CLEAN_TIDE, 100 - this.tide)
       this.tide += this.waveCleanTide
+      this.waveCleanReserve = this.bankTide((CLEAN_TIDE - this.waveCleanTide) / 2)
       this.cleanTide += this.waveCleanTide
     }
     this.phase = 'upgrade'
@@ -1321,7 +1348,7 @@ export class Game {
     while (this.offers.length < 3 && choices.length)
       this.offers.push(...choices.splice(Math.floor(this.draftRandom() * choices.length), 1))
     this.audio.setScene('pause')
-    this.audio.play(this.waveCleanTide > 0 || this.waveSurgeDust ? 'cleanTide' : 'upgrade')
+    this.audio.play(this.waveCleanTide > 0 || this.waveCleanReserve > 0 || this.waveSurgeDust ? 'cleanTide' : 'upgrade')
   }
   get signatureCard(): Card | undefined {
     const e = this.signature

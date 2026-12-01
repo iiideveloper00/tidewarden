@@ -175,6 +175,9 @@ try {
     g.startWave()
     assert.equal(g.wavePrecisionBlocks, 0)
     assert.equal(g.tideReserve, 18)
+    assert.equal(g.burst(), false)
+    assert.equal(g.tide, 100)
+    dummy(g)
     assert.equal(g.burst(), true)
     assert.equal(g.tide, 18)
     assert.equal(g.tideReserve, 0)
@@ -190,6 +193,47 @@ try {
     const daily = new Game({ talents: {}, effects: false, haptics: false }, sound, 'daily', 17)
     daily.intercept(incoming)
     assert.equal(daily.result().precisionBlocks, undefined)
+  })
+
+  check('滿潮保護仍接受清敵彈、可修復或隱蔽敵人，固定挑戰沿用原規則', () => {
+    const g = run()
+    g.tide = 100
+    g.fire(CX + 80, CY, Math.PI, 80, 4, true)
+    assert.equal(g.burst(), true)
+    assert.equal(g.bullets.items.some(p => p.alive && p.enemy), false)
+    g.tide = 100
+    const hidden = dummy(g)
+    hidden.hidden = true
+    assert.ok(g.burst())
+    assert.equal(hidden.alive, false)
+    g.tide = 100
+    g.levels.nova = 1
+    g.hp -= 3
+    assert.equal(g.burstHeal, 3)
+    assert.ok(g.burst())
+    assert.equal(g.hp, g.maxHp)
+    const daily = new Game({ talents: {}, effects: false, haptics: false }, sound, 'daily', 17)
+    daily.tide = 100
+    assert.ok(daily.burst())
+  })
+
+  check('補給與無損獎勵可存餘潮，開場戰術合併扣款且以餘潮優先', () => {
+    const g = run()
+    g.tide = 96
+    const crate = g.drops.take()
+    Object.assign(crate, { kind: 'chest', value: 4, x: CX, y: CY })
+    g.collect(crate)
+    assert.deepEqual([g.tide, g.tideReserve], [100, 3])
+    assert.match(g.pickupText, /餘潮 ＋3%/)
+    g.cleanStreak = 1
+    g.waveEnd()
+    assert.deepEqual([g.waveCleanTide, g.waveCleanReserve, g.tideReserve], [0, 9, 12])
+    g.tide = 8
+    assert.ok(g.toggleOpening('guard'))
+    assert.deepEqual([g.tide, g.tideReserve], [8, 12])
+    assert.ok(g.choose(g.offers[0].id))
+    assert.deepEqual([g.tide, g.tideReserve, g.opening], [0, 0, 'guard'])
+    assert.equal(g.waveCleanReserve, 0)
   })
 
   check('反潮沿第三發的反向扇面傷敵，首領有上限，固定挑戰只有蓄潮', () => {

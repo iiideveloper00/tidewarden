@@ -9,7 +9,7 @@ import { format } from './harbor'
 import { PILOT_BOATS } from './pilot-lights'
 import { signalLine } from './salvage-dock'
 import { orderSignal } from './tide-briefing'
-import { INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_RADIUS } from './interception'
+import { INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_RADIUS, TIDE_RESERVE_MAX } from './interception'
 import { CX, CY } from './space'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
@@ -44,7 +44,9 @@ export function loadoutMarkup(g: Game) {
 
 export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false) {
   const chain = g.combo > 1 ? Math.ceil(100 * Math.max(0, g.comboTime) / g.comboWindow) : 0
+  const burstReady = !rejoining && g.canBurst
   let burstTip = '擊破與攔彈蓄潮'
+  let bossFinish = false
   let repairTip = g.tideRepairAmount > 0 ? '＋' + Math.ceil(g.tideRepairAmount) + ' 耐久' : '塔身完好'
   if (g.sea) burstTip = g.tide >= 100 ? '輕點引來附近燈火' : '水波正在散開'
   else if (g.tide >= 100) {
@@ -56,12 +58,17 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     }
     const boss = g.boss
     if (boss?.alive) {
-      const damage = boss.max * g.burstBossFraction
-      burstTip = damage >= boss.hp ? '可擊破首領' : '首領耐久 −' + Math.round(g.burstBossFraction * 100) + '%'
+      bossFinish = g.burstBossDamage(boss) >= boss.hp
+      burstTip = bossFinish ? '可擊破首領' : '首領耐久 −' + Math.round(g.burstBossFraction * 100) + '%'
     } else {
-      let targets = 0
-      for (const e of g.enemies.items) if (e.alive && g.canMarkStraggler(e)) targets++
-      burstTip = targets ? '可擊破 ' + targets + ' 隻' : hostile ? '可清除敵彈' : '等待敵群'
+      let targets = 0, obscured = false
+      for (const e of g.enemies.items) {
+        if (!e.alive) continue
+        if (g.canMarkStraggler(e)) targets++
+        else obscured = true
+      }
+      burstTip = targets ? '可擊破 ' + targets + ' 隻' : hostile ? '可清除敵彈'
+        : obscured ? '可掃蕩隱蔽敵群' : g.burstHeal > 0 ? '可修復 ' + Math.ceil(g.burstHeal) + ' 耐久' : '滿潮 · 等待敵群'
     }
     if (g.canRepairTide && nearby) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 清彈 ' + nearby
   }
@@ -120,7 +127,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   const shieldClock = g.shield < shieldLevel ? Math.max(1, Math.ceil(g.shieldTime)) : 0
   const precision = g.time < g.precisionUntil
   const key = [
-    burstTip, repairTip, rejoining, precision, g.tideReserve,
+    burstTip, burstReady, bossFinish, repairTip, rejoining, precision, g.tideReserve,
     g.wave,
     g.kills,
     Math.ceil(g.hp),
@@ -194,8 +201,9 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   }
   $('#hud-tide').textContent = g.sea ? g.sea.cooldown>0 ? Math.ceil(g.sea.cooldown)+' 秒' : '就緒' : Math.floor(g.tide)+'%'
   const burst = $<HTMLButtonElement>('#burst')
-  burst.disabled = rejoining || g.tide < 100
+  burst.disabled = !burstReady
   burst.classList.toggle('ready', !burst.disabled)
+  burst.classList.toggle('finisher-ready', burstReady && bossFinish && g.canCounterCurrent)
   $('#tide-fill').style.width = g.tide + '%'
   $('#burst-tip').textContent = burstTip
   if (!g.sea) {
@@ -212,6 +220,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const reserve = $('#tide-reserve')
     reserve.hidden = g.tideReserve === 0
     reserve.textContent = g.tideReserve ? '餘潮 ＋' + Math.round(g.tideReserve * 10) / 10 + '%' : ''
+    reserve.classList.toggle('full', g.tideReserve >= TIDE_RESERVE_MAX)
     const repair = $<HTMLButtonElement>('#repair-tide')
     repair.disabled = rejoining || !g.canRepairTide
     $('#repair-tip').textContent = repairTip

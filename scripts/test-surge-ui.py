@@ -47,10 +47,12 @@ def endless(page, relative, crossfire=False, use_guard=False):
     guard = panel.locator('[data-id="guard"]')
     rush.tap()
     expect(rush).to_have_attribute('aria-pressed', 'true')
+    expect(page.locator('#opening-budget')).to_contain_text('選卡出航後 · 蓄潮')
     guard.tap()
     expect(rush).to_have_attribute('aria-pressed', 'false')
     guard.tap()
     expect(guard).to_have_attribute('aria-pressed', 'false')
+    expect(page.locator('#opening-budget')).to_contain_text('優先消耗餘潮')
     (guard if use_guard else rush).tap()
     # Keep the selection while inspecting the equipment sheet.
     button(page, 'recipes').tap()

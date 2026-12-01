@@ -1281,6 +1281,8 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   background: linear-gradient(110deg, #193b39, #10272e);
 }
 .thumb-bar #burst.ready { background: linear-gradient(105deg, #a2ffdb, #60d5c2); }
+.thumb-bar #burst.finisher-ready { background: linear-gradient(105deg, #ffe1a1, #efba77); color: #352612; border-color: #ffefc6; }
+.thumb-bar #burst.finisher-ready small { color: #50371c; }
 #repair-tide {
   flex: 0 0 clamp(92px, 28vw, 112px); min-width: 72px; min-height: 48px; padding: 6px 4px;
   display: grid; place-content: center; gap: 3px; text-align: center;
@@ -1316,6 +1318,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 .intercept-strip.countering { background: #463825; color: #fff1c9; }
 .intercept-strip.precision { background: #15322e; color: #a8ffe4; }
 #tide-reserve { border-inline-start: 1px solid #466761; padding-inline-start: 7px; color: #a8ffe4; white-space: nowrap; }
+#tide-reserve.full { color: #ffe1a1; }
 .upgrade .draft-preview { color: #dae8e6; font-variant-numeric: tabular-nums; }
 @media (max-width: 400px) {
   .thumb-bar #burst { padding-inline: 9px; gap: 6px; }
