@@ -33,21 +33,31 @@ try {
     const s = fresh()
     const report = sail(s).result()
     report.interceptChains = 2
+    report.precisionBlocks = 5
     report.repairs = 1
     report.cleanTide = 18
     settleJournal(s.journal, report, '測試航線')
     persist(s)
     assert.equal(readSave().journal.last.interceptChains, 2)
+    assert.equal(readSave().journal.last.precisionBlocks, 5)
+    assert.equal(readSave().journal.precisionBlocks, 5)
+    assert.equal(unlockMedals(s).find(m => m.id === 'precision-5')?.dust, 8)
+    persist(s)
+    assert.ok(!unlockMedals(readSave()).some(m => m.id === 'precision-5'))
     assert.equal(readSave().journal.last.repairs, 1)
     assert.equal(readSave().journal.last.cleanTide, 18)
     const old = JSON.parse(storage)
     delete old.journal.last.interceptChains
+    delete old.journal.last.precisionBlocks
+    delete old.journal.precisionBlocks
     delete old.journal.last.repairs
     delete old.journal.last.cleanTide
     storage = JSON.stringify(old)
     assert.equal(readSave().journal.last.place, '測試航線')
     assert.equal(readSave().journal.last.repairs, undefined)
     assert.equal(readSave().journal.last.cleanTide, undefined)
+    assert.equal(readSave().journal.last.precisionBlocks, undefined)
+    assert.equal(readSave().journal.precisionBlocks, 0)
   })
 
   check('首航訓練與無障礙設定可往返存讀，舊玩家保留操作與航報', () => {
@@ -98,7 +108,7 @@ try {
     assert.equal(g.skin, 4)
   })
 
-  check('58 枚成就與兩款外型可達成，舊檔戰績補授，存讀後不重發', () => {
+  check('61 枚成就與兩款外型可達成，舊檔戰績補授，存讀後不重發', () => {
     const old = {
       dust: 71,
       best: 15,
@@ -112,8 +122,8 @@ try {
     }
     storage = JSON.stringify(old)
     const s = readSave()
-    assert.equal(MEDALS.length, 58)
-    assert.equal(new Set(MEDALS.map((m) => m.id)).size, 58)
+    assert.equal(MEDALS.length, 61)
+    assert.equal(new Set(MEDALS.map((m) => m.id)).size, 61)
     const earned = unlockMedals(s)
     assert.ok(earned.some((m) => m.id === 'best-10'))
     assert.equal(s.dust, old.dust + earned.reduce((sum, m) => sum + m.dust, 0))
@@ -129,7 +139,7 @@ try {
       kills: 3000,
       talents: Object.fromEntries(TALENTS.map((t) => [t.id, 1])),
     })
-    Object.assign(s.journal, { combo: 60, claims: 99, dailyRuns: 90 })
+    Object.assign(s.journal, { combo: 60, claims: 99, dailyRuns: 90, precisionBlocks: 100 })
     s.campaign.clears.fill(10)
     s.campaign.flags.fill(1)
     for (const key of Object.keys(s.journal.totals)) s.journal.totals[key] = 999
@@ -140,7 +150,7 @@ try {
       ...EVOLUTIONS.map((e) => 'evo/' + e.id),
     ]
     unlockMedals(s)
-    assert.equal(s.journal.awards.length, 58)
+    assert.equal(s.journal.awards.length, 61)
     assert.deepEqual(s.skins, [0, 2, 4, 5])
     s.skin = 5
     persist(s)

@@ -636,18 +636,29 @@ export class Renderer {
     if (crossing) {
       const x = crossing.x + crossing.vx * crossingTime
       const y = crossing.y + crossing.vy * crossingTime
+      const blockRadius = 13 + g.lv('blade') * 2
+      const linedUp = g.canCounterCurrent && g.cores.some(core =>
+        (core.x - x) ** 2 + (core.y - y) ** 2 < blockRadius ** 2)
       c.save()
       c.globalCompositeOperation = 'source-over'
       c.translate(x, y)
       c.rotate(Math.atan2(y - CY, x - CX))
       c.beginPath()
-      c.moveTo(5, -7)
-      c.lineTo(-3, 0)
-      c.lineTo(5, 7)
+      if (linedUp) {
+        c.moveTo(-8, 0)
+        c.lineTo(0, -8)
+        c.lineTo(8, 0)
+        c.lineTo(0, 8)
+        c.closePath()
+      } else {
+        c.moveTo(5, -7)
+        c.lineTo(-3, 0)
+        c.lineTo(5, 7)
+      }
       c.strokeStyle = '#0b1722'
       c.lineWidth = 6
       c.stroke()
-      c.strokeStyle = g.save.colorAssist ? '#ffc267' : '#ffdca3'
+      c.strokeStyle = linedUp ? '#8dffdc' : g.save.colorAssist ? '#ffc267' : '#ffdca3'
       c.lineWidth = 2
       c.stroke()
       c.restore()

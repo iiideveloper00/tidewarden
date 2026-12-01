@@ -4,19 +4,33 @@ export const INTERCEPT_RADIUS = 124
 export const INTERCEPT_WINDOW = 4
 export const INTERCEPT_TARGET = 3
 export const INTERCEPT_BONUS = 12
+export const PRECISION_BONUS = 3
+export const TIDE_RESERVE_MAX = 18
+export const PRECISION_FLASH = 0.7
 export const REPAIR_AMOUNT = 22
 export const REPAIR_RADIUS = 94
 
+type Round = { x: number; y: number; vx: number; vy: number }
+
+export function onHullCourse(p: Round) {
+  const x = p.x - CX, y = p.y - CY
+  const cross = x * p.vy - y * p.vx
+  return x * p.vx + y * p.vy < 0 && cross * cross < 19 ** 2 * (p.vx * p.vx + p.vy * p.vy)
+}
+
+export function isPrecisionIntercept(p: Round) {
+  return (p.x - CX) ** 2 + (p.y - CY) ** 2 >= INTERCEPT_RADIUS ** 2 && onHullCourse(p)
+}
+
 // Predict the crossing of the outer orbit for rounds on course to hit the hull.
-export function interceptTime(p: { x: number; y: number; vx: number; vy: number; life: number }) {
+export function interceptTime(p: Round & { life: number }) {
   const x = p.x - CX, y = p.y - CY
   const distance = x * x + y * y
   if (distance < INTERCEPT_RADIUS ** 2 || distance > 290 ** 2) return Infinity
   const approach = -(x * p.vx + y * p.vy)
-  if (approach <= 0) return Infinity
   const speed = p.vx * p.vx + p.vy * p.vy
   const cross = x * p.vy - y * p.vx
-  if (cross * cross >= 19 ** 2 * speed) return Infinity
+  if (approach <= 0 || cross * cross >= 19 ** 2 * speed) return Infinity
   const t = (approach - Math.sqrt(INTERCEPT_RADIUS ** 2 * speed - cross * cross)) / speed
   return t <= Math.min(1.4, p.life) ? t : Infinity
 }

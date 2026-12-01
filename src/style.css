@@ -1314,6 +1314,8 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 .intercept-meter::-webkit-progress-value { background: #f6d696; }
 .intercept-meter::-moz-progress-bar { background: #f6d696; }
 .intercept-strip.countering { background: #463825; color: #fff1c9; }
+.intercept-strip.precision { background: #15322e; color: #a8ffe4; }
+#tide-reserve { border-inline-start: 1px solid #466761; padding-inline-start: 7px; color: #a8ffe4; white-space: nowrap; }
 .upgrade .draft-preview { color: #dae8e6; font-variant-numeric: tabular-nums; }
 @media (max-width: 400px) {
   .thumb-bar #burst { padding-inline: 9px; gap: 6px; }

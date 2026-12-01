@@ -26,6 +26,42 @@ try {
     console.log('✓', name)
   }
 
+  check('外圈精準攔截、餘潮上限、跨波保留與兩種施放', () => {
+    const g = run()
+    const incoming = { x: CX + INTERCEPT_RADIUS, y: CY, vx: -120, vy: 0 }
+    g.intercept({ ...incoming, x: incoming.x - 1 })
+    g.intercept({ ...incoming, y: CY + 24 })
+    assert.equal(g.precisionBlocks, 0)
+    g.intercept(incoming)
+    assert.equal(g.tide, 19.5)
+    assert.equal(g.wavePrecisionBlocks, 1)
+
+    g.tide = 97.5
+    g.intercept(incoming)
+    assert.equal(g.tide, 100)
+    assert.equal(g.tideReserve, 2)
+    for (let i = 0; i < 8; i++) g.intercept(incoming)
+    assert.equal(g.tideReserve, 18)
+    g.startWave()
+    assert.equal(g.wavePrecisionBlocks, 0)
+    assert.equal(g.tideReserve, 18)
+    assert.equal(g.burst(), true)
+    assert.equal(g.tide, 18)
+    assert.equal(g.tideReserve, 0)
+
+    g.tide = 100
+    g.intercept(incoming)
+    assert.equal(g.repairTide(), false)
+    g.hp -= 24
+    assert.equal(g.repairTide(), true)
+    assert.equal(g.tide, 3)
+    assert.equal(g.tideReserve, 0)
+    assert.equal(g.result().precisionBlocks, 11)
+    const daily = new Game({ talents: {}, effects: false, haptics: false }, sound, 'daily', 17)
+    daily.intercept(incoming)
+    assert.equal(daily.result().precisionBlocks, undefined)
+  })
+
   check('反潮沿第三發的反向扇面傷敵，首領有上限，固定挑戰只有蓄潮', () => {
     for (const mode of ['standard', 'daily']) {
       const g = new Game({ talents: {}, effects: false, haptics: false }, sound, mode, 17)

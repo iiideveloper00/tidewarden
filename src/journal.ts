@@ -48,6 +48,7 @@ export interface Report extends Record<Counter, number> {
   dailyKey: string
   lootDust: number
   interceptChains?: number
+  precisionBlocks?: number
   repairs?: number
   cleanTide?: number
   surgeClears?: number
@@ -73,6 +74,7 @@ export function blankJournal() {
     claims: 0,
     dailyRuns: 0,
     bestKills: 0,
+    precisionBlocks: 0,
     last: null as (Report & { place: string; day: string }) | null,
     day: ledger(),
     week: ledger(),
@@ -98,7 +100,7 @@ export function readJournal(value: Partial<Journal> | undefined, validEntries: S
   j.seen = distinct(value.seen, validEntries)
   j.awards = distinct(value.awards, new Set(MEDALS.map((a) => a.id)))
   for (const k of counters) j.totals[k] = amount(value.totals?.[k])
-  for (const k of ['claims', 'combo', 'bestKills', 'dailyRuns'] as const) j[k] = Math.floor(amount(value[k]))
+  for (const k of ['claims', 'combo', 'bestKills', 'dailyRuns', 'precisionBlocks'] as const) j[k] = Math.floor(amount(value[k]))
   j.weapons = readBattery(value.weapons)
   const last = value.last
   if (last && isDateKey(last.day) && typeof last.place === 'string') {
@@ -113,6 +115,7 @@ export function readJournal(value: Partial<Journal> | undefined, validEntries: S
       weapons: readBattery(last.weapons),
       dailyKey: isDateKey(last.dailyKey) ? last.dailyKey : '',
       ...(last.interceptChains === undefined ? {} : { interceptChains: Math.floor(amount(last.interceptChains)) }),
+      ...(last.precisionBlocks === undefined ? {} : { precisionBlocks: Math.floor(amount(last.precisionBlocks)) }),
       ...(last.repairs === undefined ? {} : { repairs: Math.floor(amount(last.repairs)) }),
       ...(last.cleanTide === undefined ? {} : { cleanTide: Math.floor(amount(last.cleanTide)) }),
       ...(last.surgeClears === undefined ? {} : { surgeClears: Math.floor(amount(last.surgeClears)), surgeDust: Math.floor(amount(last.surgeDust)) }),
@@ -182,6 +185,7 @@ export function settleJournal(j: Journal, r: Report, place: string, now = new Da
   for (const k of counters) j.totals[k] += r[k]
   j.combo = Math.max(j.combo, r.combo)
   j.bestKills = Math.max(j.bestKills, r.kills)
+  j.precisionBlocks += r.precisionBlocks ?? 0
   if (r.dailyKey) j.dailyRuns++
   for (const [id, hit] of Object.entries(r.weapons) as [Weapon, NonNullable<Battery[Weapon]>][]) {
     const total = (j.weapons[id] ??= { damage: 0, kills: 0 })
@@ -219,6 +223,7 @@ const metrics = {
   bosses: (s: Save) => s.journal.totals.bosses,
   bursts: (s: Save) => s.journal.totals.bursts,
   blocks: (s: Save) => s.journal.totals.blocks,
+  precision: (s: Save) => s.journal.precisionBlocks,
   elites: (s: Save) => s.journal.totals.elites,
   chests: (s: Save) => s.journal.totals.chests,
   tides: (s: Save) => s.journal.seen.filter((id) => id.startsWith('tide/')).length,
@@ -288,6 +293,7 @@ export const MEDALS = [
   ...series('bosses', '擊破首領', '戰技', 'flag', [1, 8, 30], ['巨影沉沒', '八次凱旋', '鎮海之燈']),
   ...series('elites', '擊破菁英', '戰技', 'cross', [1, 12, 60], ['裂開潮印', '碎印成環', '無印之海']),
   ...series('blocks', '攔截敵彈', '戰技', 'shield', [5, 50, 250], ['捧住流星', '織光成網', '天穹無隙']),
+  ...series('precision', '累計精準攔截', '戰技', 'aim', [5, 30, 100], ['迎潮一步', '外環哨兵', '截潮之光']),
   ...series('bursts', '施放星潮爆發', '戰技', 'sun', [1, 15, 80], ['初次滿潮', '潮頭領奏', '喚星回海']),
   ...series('tides', '觀測暗潮種類', '觀測', 'book', [3, 8, 12], ['岸邊採樣', '海溝手札', '暗潮全譜']),
   ...series('captains', '觀測首領種類', '觀測', 'orbit', [1, 4, 8], ['巨影速寫', '深海肖像', '八席齊聚']),

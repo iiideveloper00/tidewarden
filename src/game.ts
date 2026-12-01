@@ -14,6 +14,7 @@ import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
 import { BREACH_MULTIPLIER, BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS } from './interception'
+import { PRECISION_BONUS, PRECISION_FLASH, TIDE_RESERVE_MAX, isPrecisionIntercept } from './interception'
 export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
@@ -198,6 +199,11 @@ export class Game {
   interceptCount = 0
   interceptTime = 0
   interceptChains = 0
+  precisionBlocks = 0
+  private precisionAtWaveStart = 0
+  get wavePrecisionBlocks() { return this.precisionBlocks - this.precisionAtWaveStart }
+  precisionUntil = 0
+  tideReserve = 0
   repairs = 0
   waves = 0
   picks = 0
@@ -331,6 +337,8 @@ export class Game {
     this.waveStartKills = this.kills
     this.waveStartBlocks = this.blocks
     this.interceptCount = this.interceptTime = 0
+    this.precisionAtWaveStart = this.precisionBlocks
+    this.precisionUntil = 0
     this.counterCurrent = undefined
     this.breachUntil = 0
     this.hullLoss = 0
@@ -956,7 +964,8 @@ export class Game {
       this.delayPulse('ember', CX, CY, 0.58, 45)
       this.delayPulse('ember', CX, CY, 1.16, 45)
     }
-    this.tide = 0
+    this.tide = this.tideReserve
+    this.tideReserve = 0
     this.hp = Math.min(this.maxHp, this.hp + 5 * this.lv('nova') + (this.keeper?.trait === 'afterglow' ? 10 : 0))
     if (this.lv('slow')) this.slow = 2 + this.lv('slow') * 0.4
     return true
@@ -966,7 +975,8 @@ export class Game {
   }
   repairTide() {
     if (!this.canRepairTide) return false
-    this.tide = 0
+    this.tide = this.tideReserve
+    this.tideReserve = 0
     const amount = this.tideRepairAmount
     this.hp += amount
     this.repairs++
@@ -986,6 +996,7 @@ export class Game {
     this.emit(p.x, p.y, 6, GOLD)
     const base = this.keeper?.trait === 'conductor' ? 6.5 : 1.5
     this.tide = Math.min(100, this.tide + base)
+    const precision = this.canCounterCurrent && isPrecisionIntercept(p)
     this.interceptCount++
     this.interceptTime = INTERCEPT_WINDOW
     if (this.interceptCount === INTERCEPT_TARGET) {
@@ -996,8 +1007,19 @@ export class Game {
       this.haptics.play('block', this.save.haptics)
       this.ripple(p.x, p.y, 36, GOLD, 0.42)
       if (this.canCounterCurrent) this.releaseCounterCurrent(p)
-      this.notify(clamp(p.x, 60, W - 60), p.y - 18,
+      if (!precision) this.notify(clamp(p.x, 60, W - 60), p.y - 18,
         this.tide === 100 ? '三連攔 · 滿潮' : this.canCounterCurrent ? '反潮 ＋' + INTERCEPT_BONUS + '%' : '三連攔 ＋' + INTERCEPT_BONUS + '%', GOLD)
+    }
+    if (precision) {
+      const charge = Math.min(PRECISION_BONUS, 100 - this.tide)
+      this.tide += charge
+      this.tideReserve = Math.min(TIDE_RESERVE_MAX, this.tideReserve + PRECISION_BONUS - charge)
+      this.precisionBlocks++
+      this.precisionUntil = this.time + PRECISION_FLASH
+      this.audio.play('precision', p.x)
+      this.ripple(p.x, p.y, 25, '#8dffdc', 0.4)
+      this.notify(clamp(p.x, 62, W - 62), p.y - 18,
+        this.interceptCount === 0 ? '精準反潮' : '精準攔截', '#8dffdc')
     }
   }
   private releaseCounterCurrent(p: Point & { vx: number; vy: number }) {
@@ -1352,6 +1374,7 @@ export class Game {
       dailyKey: this.dailyKey,
       lootDust: this.lootDust,
       interceptChains: this.interceptChains,
+      ...(this.precisionBlocks ? { precisionBlocks: this.precisionBlocks } : {}),
       repairs: this.repairs,
       ...(this.earnsCleanTide ? { cleanTide: Math.floor(this.cleanTide) } : {}),
       ...(this.surgeClears ? { surgeClears: this.surgeClears, surgeDust: this.surgeDust } : {}),

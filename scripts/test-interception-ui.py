@@ -121,6 +121,12 @@ def play(browser, url, relative, screens):
     for progress in ['1／3', '2／3', '0／3']:
         page.evaluate('interceptionFixture.shoot()')
         expect(count).to_have_text(progress)
+    page.evaluate('interceptionFixture.shoot()')
+    expect(count).to_have_text('1／3')
+    reserve = page.locator('#tide-reserve')
+    expect(reserve).to_be_visible()
+    assert page.locator('.intercept-strip').evaluate('e=>e.scrollWidth <= e.clientWidth')
+    stored = float(reserve.text_content().split('＋')[1].rstrip('%'))
     assert page.evaluate('interceptionFixture.reflected()') == 22
     expect(clock).to_contain_text('追擊破綻')
     page.locator('[data-action=pause]').tap()
@@ -146,6 +152,8 @@ def play(browser, url, relative, screens):
         page.screenshot(path=str(screens / 'tide-choice.png'))
     repair.tap()
     expect(hp).to_have_text('74 / 100')
+    expect(reserve).to_be_hidden()
+    expect(page.locator('#hud-tide')).to_have_text(f'{int(stored)}%')
     expect(burst).to_be_disabled()
     expect(repair).to_be_disabled()
     page.evaluate('interceptionFixture.charge()')
@@ -159,15 +167,20 @@ def play(browser, url, relative, screens):
     expect(burst).to_be_enabled()
     burst.tap()
     expect(burst).to_be_disabled()
-    assert page.evaluate('interceptionFixture.counters()') == [4, 1, 1, 1]
+    assert page.evaluate('interceptionFixture.counters()') == [5, 1, 1, 1]
     page.locator('[data-action=pause]').tap()
     page.locator('[data-action=retire]').tap()
     expect(page.locator('.report-chips')).to_contain_text('三連攔 1')
+    expect(page.locator('.report-chips')).to_contain_text('精準攔截 5')
+    expect(page.locator('.awards-report')).to_contain_text('迎潮一步')
     expect(page.locator('.report-chips')).to_contain_text('回護 1')
     page.reload()
     page.locator('[data-action=book][data-id=career]').tap()
     page.locator('.last-report summary').tap()
     expect(page.locator('.last-report')).to_contain_text('三連攔 1')
+    expect(page.locator('.last-report')).to_contain_text('精準攔截 5')
+    record = page.evaluate('k => JSON.parse(localStorage.getItem(k)).journal', KEY)
+    assert record['precisionBlocks'] == 5 and record['awards'].count('precision-5') == 1
     expect(page.locator('.last-report')).to_contain_text('回護 1')
     expect(page.locator('.last-report')).to_contain_text('攔彈反潮')
     page.locator('[data-action=back]').last.tap()

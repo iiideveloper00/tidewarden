@@ -123,7 +123,7 @@ export function combatChips(r: Report) {
   const orders = r.surgeClears
     ? `<span>${rapid ? '急潮清場 '+rapid+' 波' : ''}${rapid && crossfire ? ' · ' : ''}${crossfire ? '裂潮清場 '+crossfire+' 波' : ''} <b>＋${r.surgeDust ?? 0} 星塵</b></span>`
     : ''
-  return `<span>最高連擊 <b>×${r.combo}</b></span><span>爆發 <b>${r.bursts}</b></span><span>攔彈 <b>${r.blocks}</b></span>${r.interceptChains === undefined ? '' : `<span>三連攔 <b>${r.interceptChains}</b></span>`}${r.repairs === undefined ? '' : `<span>回護 <b>${r.repairs}</b></span>`}${r.cleanTide ? `<span>無損蓄潮 <b>＋${r.cleanTide}%</b></span>` : ''}${orders}`
+  return `<span>最高連擊 <b>×${r.combo}</b></span><span>爆發 <b>${r.bursts}</b></span><span>攔彈 <b>${r.blocks}</b></span>${r.interceptChains === undefined ? '' : `<span>三連攔 <b>${r.interceptChains}</b></span>`}${r.precisionBlocks ? '<span>精準攔截 <b>'+r.precisionBlocks+'</b></span>' : ''}${r.repairs === undefined ? '' : `<span>回護 <b>${r.repairs}</b></span>`}${r.cleanTide ? `<span>無損蓄潮 <b>＋${r.cleanTide}%</b></span>` : ''}${orders}`
 }
 export function damageChart(battery: Battery, title: string) {
   const rows = Object.entries(battery)
