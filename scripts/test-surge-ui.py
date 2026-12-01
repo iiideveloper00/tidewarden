@@ -74,11 +74,11 @@ def check_supply(page, cards):
         raise AssertionError('補給頁超出手機寬度')
 
 
-def endless(page, relative, crossfire=False, use_guard=False):
+def endless(page, relative, crossfire=False, use_guard=False, session=None):
     button(page, 'start').tap()
     if page.locator('[data-lesson="exit"]:visible').count():
         page.locator('[data-lesson="exit"]').tap()
-    steer = make_helm(page, relative)
+    steer = make_helm(page, relative, session)
     cards = page.locator('.card-slot')
     expect(page.locator('#field-remaining')).to_contain_text('增援')
     expect(page.locator('#field-remaining')).to_be_visible()
@@ -86,6 +86,7 @@ def endless(page, relative, crossfire=False, use_guard=False):
     expect(page.locator('#hud-wave')).to_have_text('01')
     expect(page.locator('.watch-recap')).to_contain_text('本波')
     assert button(page, 'surge').count() == 0
+    original_draft = cards.evaluate_all('cards => cards.map(card => card.dataset.id)')
     check_supply(page, cards)
     panel = page.locator('.opening-brief')
     panel.locator('summary').tap()
@@ -178,14 +179,27 @@ def endless(page, relative, crossfire=False, use_guard=False):
     last = page.evaluate('key => JSON.parse(localStorage.getItem(key)).journal.last', KEY)
     assert last['surgeClears'] == 1 and last['surgeDust'] in ([14, 22] if crossfire else [8, 12]), last
     assert last.get('crossfireClears', 0) == int(crossfire), last
-    button(page, 'start').tap()
-    clear_wave(page, make_helm(page, relative), use_burst=False)
+    saved_tide = button(page, 'saved-tide')
+    expect(saved_tide).to_contain_text('清場 3 波')
+    saved_tide.tap()
+    clear_wave(page, make_helm(page, relative, session), use_burst=False)
     first_draft = cards.evaluate_all('cards => cards.map(card => card.dataset.id)')
+    assert first_draft == original_draft
+    expect(page.locator('.watch-split')).to_contain_text('下波基準')
     button(page, 'draft-retire').tap()
     button(page, 'retire').tap()
+    expect(page.locator('.watch-comparison header')).to_contain_text('最佳航次 → 本次')
+    log.locator('summary').tap()
+    expect(log.locator('.watch-split')).to_contain_text('塔損')
+    if session:
+        page.wait_for_function("getComputedStyle(document.querySelector('.result-actions')).paddingBottom === '42px'")
+    page.locator('dialog').evaluate('e => e.scrollTop = 0')
+    for action in ['rematch', 'again']:
+        box = button(page, action).bounding_box()
+        assert box and box['height'] >= 44 and box['y'] + box['height'] <= 844 - (34 if relative else 0), (action, box)
     button(page, 'rematch').tap()
     expect(page.locator('#hud-wave')).to_have_text('01')
-    clear_wave(page, make_helm(page, relative), use_burst=False)
+    clear_wave(page, make_helm(page, relative, session), use_burst=False)
     assert cards.evaluate_all('cards => cards.map(card => card.dataset.id)') == first_draft
     button(page, 'draft-retire').tap()
     button(page, 'retire').tap()
@@ -199,6 +213,8 @@ def endless(page, relative, crossfire=False, use_guard=False):
     log.locator('summary').tap()
     expect(log.locator('li')).to_have_count(1)
     expect(log.locator('li').first).to_contain_text('未清場')
+    button(page, 'home').tap()
+    expect(saved_tide).to_contain_text('清場 3 波')
     print(f'離線{label}、補給裝配、暫停接舵、返航及存讀通過', flush=True)
 
 
@@ -240,9 +256,10 @@ if __name__ == '__main__':
         page = context.new_page()
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
+        session = None
         if relative:
-            context.new_cdp_session(page).send('Emulation.setSafeAreaInsetsOverride',
-                                               {'insets': {'top':44, 'bottom':34}})
+            session = context.new_cdp_session(page)
+            session.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'top':44, 'bottom':34}})
         page.goto(args.url)
         page.locator('.hero').wait_for()
         page.wait_for_function('!!navigator.serviceWorker.controller')
@@ -255,5 +272,5 @@ if __name__ == '__main__':
         if args.campaign:
             campaign(page, relative)
         else:
-            endless(page, relative, args.crossfire, args.guard)
+            endless(page, relative, args.crossfire, args.guard, session)
         assert not errors, errors

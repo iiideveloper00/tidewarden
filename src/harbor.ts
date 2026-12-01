@@ -15,6 +15,7 @@ function moduleCard(kind: string, title: string, desc: string, action: string) {
   return `<button class="module ${kind}" data-action="${action}"><div class="card-art"></div><span class="module-copy"><strong>${title}</strong><span>${desc}</span></span></button>`
 }
 export function harborMarkup(save: Save, stored: boolean, day: ReturnType<typeof daily>) {
+  const tide = save.bestTide
   return `<div class="deck-wrap">
     <section class="hero" aria-label="星潮守夜人"><div class="hero-art"></div><div class="hero-sky" aria-hidden="true"><i></i><i></i></div><div class="hero-glass"></div>
       <div class="hero-station"><span class="signal"><i></i><i></i><i></i></span>漂流燈塔</div>
@@ -24,6 +25,7 @@ export function harborMarkup(save: Save, stored: boolean, day: ReturnType<typeof
         <div class="hero-actions"><button class="primary" data-action="map">${icon('branch', 19)}星域戰役</button><button class="secondary" data-action="start">${icon('play', 16)}無盡守夜</button></div>
       </div>
     </section>
+    ${tide ? `<button class="saved-tide" data-action="saved-tide"><i>${icon('wave',22)}</i><span><strong>重挑最近來潮</strong><small>最佳航次 · 清場 ${format(tide.waves)} 波 · 精準攔截 ${format(tide.precision)}</small></span>${icon('chevron',16)}</button>` : ''}
     <section class="record" aria-label="守夜紀錄">${stat('wave','最高波次',deckNumber(save.best),format(save.best))}${stat('aim','累計擊破',deckNumber(save.kills),format(save.kills))}${stat('flag','守夜次數',deckNumber(save.runs),format(save.runs))}</section>
     <button class="voyage-entry" data-action="special"><i>${icon('orbit',27)}</i><span><strong>特別航線</strong><small>首領連戰　潮汐試煉　禪模式</small></span>${icon('chevron',18)}</button>
     ${bookEntry(save)}<section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><div class="rule"></div></div>

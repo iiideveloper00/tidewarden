@@ -11,6 +11,8 @@ try {
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
   const { interceptTime, INTERCEPT_RADIUS } = await server.ssrLoadModule('/src/interception.ts')
   const { draftPreview } = await server.ssrLoadModule('/src/draft-preview.ts')
+  const { readWatchScore, recordWatch, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
+  const { splitRecap } = await server.ssrLoadModule('/src/watch-report.ts')
   const dt = 1 / 60
   const origin = { x: CX + 90, y: CY }
   const sound = { play() {}, setScene() {} }
@@ -67,6 +69,28 @@ try {
     assert.equal(entries[0].wave, g.wave - WATCH_LOG_LIMIT + 1)
     assert.equal(entries.filter(e => !e.cleared).length, 1)
     assert.equal(entries.at(-1).wave, g.wave)
+    assert.equal(watchScore(g).splits.length, WATCH_LOG_LIMIT)
+  })
+
+  check('同潮最佳依清場、擊破、精準攔截排序，空航與舊檔安全', () => {
+    assert.equal(readWatchScore(undefined), undefined)
+    assert.equal(readWatchScore({ seed: -1, waves: 2, kills: 10, precision: 0 }), undefined)
+    const game = run()
+    assert.equal(recordWatch(undefined, watchScore(game)), undefined)
+    game.waveEnd()
+    const score = watchScore(game)
+    assert.deepEqual(readWatchScore(JSON.parse(JSON.stringify(score))), score)
+    const next = { wave: 2, loss: 4, precision: 1, order: 'rapid' }
+    const best = { ...score, waves: 2, splits: [...score.splits, next] }
+    assert.deepEqual(readWatchScore({ ...best, splits: [...best.splits, next, null, { ...next, wave: 3 }] }), best)
+    assert.equal(recordWatch(best, score), best)
+    assert.equal(recordWatch(best, { ...score, seed: 18 }).seed, 18)
+    assert.equal(recordWatch(best, { ...best, kills: best.kills + 1 }).kills, best.kills + 1)
+    assert.equal(recordWatch(best, { ...best, precision: best.precision + 1 }).precision, best.precision + 1)
+    assert.match(splitRecap(game, best), /下波基準.*急潮/)
+    game.choose(game.offers[0].id)
+    game.waveEnd()
+    assert.match(splitRecap(game, best), /接戰不同 · 急潮 → 一般/)
   })
 
   check('開場戰術只在選卡時扣潮汐，潮幕先吸收塔損並在換波消失', () => {

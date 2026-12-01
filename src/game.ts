@@ -15,6 +15,8 @@ import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
 import { BREACH_MULTIPLIER, BREACH_WINDOW, COUNTER_FLASH, COUNTER_HALF_ANGLE, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS } from './interception'
 import { PRECISION_BONUS, PRECISION_FLASH, TIDE_RESERVE_MAX, isPrecisionIntercept } from './interception'
+import { WATCH_LOG_LIMIT } from './watch-record'
+export { WATCH_LOG_LIMIT } from './watch-record'
 export type { Voyage } from './voyages'
 
 export type Phase = 'battle' | 'upgrade' | 'over' | 'victory'
@@ -71,7 +73,6 @@ export const CROSSFIRE_DUST = 14
 export const CROSSFIRE_CLEAN_DUST = 8
 export type SurgeOrder = 'rapid' | 'crossfire'
 export const SURGE_PRECISION = { rapid: 1, crossfire: 2 }
-export const WATCH_LOG_LIMIT = 12
 export interface WatchEntry {
   wave: number
   seconds: number
@@ -241,8 +242,9 @@ export class Game {
       cleared,
     }
   }
-  watchEntries() {
-    return this.waves === this.wave ? [...this.watchLog] : [...this.watchLog, this.watchEntry(false)].slice(-WATCH_LOG_LIMIT)
+  watchEntries(includeUnfinished = true) {
+    return !includeUnfinished || this.waves === this.wave
+      ? [...this.watchLog] : [...this.watchLog, this.watchEntry(false)].slice(-WATCH_LOG_LIMIT)
   }
   get findsTotal() { return this.finds.net + this.finds.spool + this.finds.ray }
   get signalOffer() { return this.mode === 'standard' ? offerFor(this.wave + 1) : undefined }

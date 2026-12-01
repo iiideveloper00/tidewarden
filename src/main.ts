@@ -8,7 +8,8 @@ import './salvage.css'
 import './tide-briefing.css'
 import { dailyOrders, settleOrders } from './daily-orders'
 import { openingBriefing, openingBudget, openingSelection, orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
-import { watchComparison, watchReport, watchScore, type WatchScore } from './watch-report'
+import { watchComparison, watchReport, splitRecap } from './watch-report'
+import { recordWatch, watchScore, type WatchScore } from './watch-record'
 import { departureStatus, salvageCollection, supplyDock, watchRecap } from './salvage-dock'
 import { FIND_DUST, FIND_ORDER, FINDS } from './salvage'
 import { forgeBench, forgeDock, routeFlags } from './pilot-dock'
@@ -76,6 +77,7 @@ let lesson: ReturnType<typeof train> | undefined
 let voyageCard: CardVoyage | undefined, preparedCard: File | undefined
 let reportView: { eyebrow: string; title: string; html: string; scroll: number; logOpen?: boolean } | undefined
 let previousWatch: WatchScore | undefined
+let watchFromDeck = false
 let opener: HTMLButtonElement | undefined
 let special: Special = 'rush', shownBoard = 'rush'
 let recorder:VoyageRecorder | undefined, lastClip:Clip | undefined, stopReplay:(()=>void) | undefined
@@ -248,7 +250,8 @@ function modal(name: string, eyebrow: string, title: string, content: string, cl
   dialog.scrollTop = previous === name ? scrollBefore : 0
   if (!save.quietLight && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const entering = previous !== name ? body : body.querySelector('.book-scroll,.folio,.crew-art,.core-preview')
-    const transition = name === 'replay' || name === 'upgrade' ? [{opacity:.65},{opacity:1}] :
+    const anchored = name === 'result' && mode === 'standard'
+    const transition = anchored || name === 'replay' || name === 'upgrade' ? [{opacity:.65},{opacity:1}] :
       [{opacity:.65,transform:'translateY(8px)'},{opacity:1,transform:'none'}]
     entering?.animate(transition, { duration:180, easing:'ease-out' })
   }
@@ -423,6 +426,7 @@ function upgrades(reforged = false) {
   cancelAnimationFrame(frameId)
   resetTouch()
   const g = game
+  const comparison = splitRecap(g, previousWatch)
   const previousView = page === 'upgrade' ? readDraftView() : undefined
   const trackedPart = g.trackedPart
   const recipe = g.activeRecipe
@@ -444,7 +448,7 @@ function upgrades(reforged = false) {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `${split}<div class="draft-controls">${forgeBench(g)}${watchRecap(g)}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${openingBriefing(g)}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}${departure ? `<button class="draft-orders secondary" data-action="draft-orders">${icon('flag',16)}<span>出航指令</span><b>${departure}</b>${icon('chevron',14)}</button>` : ''}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+    `${split}<div class="draft-controls">${forgeBench(g)}${watchRecap(g)}${comparison}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}<div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${openingBriefing(g)}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}${departure ? `<button class="draft-orders secondary" data-action="draft-orders">${icon('flag',16)}<span>出航指令</span><b>${departure}</b>${icon('chevron',14)}</button>` : ''}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
       const recipe = g.recipes.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
         '進化 ' + Math.min(5, g.lv(recipe.base) + 1) + '／5 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : ' 未裝配')) : ''
@@ -486,6 +490,8 @@ async function finish(retired = false) {
   sound.setScene('result')
   const won = game.phase === 'victory' && !retired
   const voyage = game
+  const score = voyage.mode === 'standard' ? watchScore(voyage) : undefined
+  let newWatchBest = false
   const place = voyageName(mode)
   const recordKey = boardKey(mode,voyage.trial?.key ?? voyage.dailyKey)
   const ms = mode==='rush' && won ? voyage.splits.at(-1)! : Math.round(r.time*1000)
@@ -515,7 +521,10 @@ async function finish(retired = false) {
       if (first) notices.push(SECTORS[sector + 1] ? '新航線開放 · ' + SECTORS[sector + 1].name : '五個星域全線通航')
       if (depthLimit(log) > previousDepth) notices.push('深潮 ' + depthLimit(log) + ' 已開放')
     }
-    if (voyage.mode === 'standard') {
+    if (score) {
+      const best = save.bestTide
+      save.bestTide = recordWatch(best, score)
+      newWatchBest = best?.seed === score.seed && save.bestTide === score
       save.records.bestWatch = Math.max(save.records.bestWatch, voyage.bestClean)
       for (const kind of FIND_ORDER) save.records.finds[kind] += voyage.finds[kind]
     }
@@ -559,7 +568,7 @@ async function finish(retired = false) {
     ? `<button class="secondary" data-action="result-map">${icon('branch',16)}返回星圖</button>
       <button class="${next ? 'secondary' : 'primary'}" data-action="again">${icon('play',15)}${replayLabel}</button>
       ${next ? `<button class="primary next-passage" data-action="next-passage">${icon('play',15)}前往${next.name}</button>` : ''}`
-    : `${share}${rematch}<button class="secondary" data-action="home">返回甲板</button><button class="primary" data-action="again">${icon('play',15)}${mode === 'standard' ? '迎戰新來潮' : replayLabel}</button>`}</div>`
+    : `${score ? rematch : share+'<button class="secondary" data-action="home">返回甲板</button>'}<button class="primary" data-action="again">${icon('play',15)}${mode === 'standard' ? '迎戰新來潮' : replayLabel}</button>`}</div>`
   if (voyage.sea) {
     modal('result','禪模式 · 水面拾燈',outcome,ribbons+'<p class="voyage-lead">燈火已靠岸。這是你第 '+save.records.zenVisits+' 次靜海航行。</p>'+actions,false)
     return
@@ -568,16 +577,16 @@ async function finish(retired = false) {
     'result',
     place+(voyage.trial?'　／　'+voyage.trial.key:''),
     outcome,
-    `${ribbons}${previousWatch ? watchComparison(voyage, previousWatch) : ''}${splits}${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
+    `${ribbons}${newWatchBest ? '<p class="watch-split watch-personal-best">刷新同潮最佳航次</p>' : ''}${score && previousWatch ? watchComparison(score, previousWatch, watchFromDeck) : ''}${splits}${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
     <div class="reward">${icon('gem', 32)}<div><small>本局航行星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
-    ${watchReport(voyage)}
+    ${watchReport(voyage, previousWatch)}
     ${r.dailyKey ? orderCards(r.dailyKey, save.records.dailyOrders[r.dailyKey] ?? 0, orderStats(voyage), freshOrders) : ''}
     ${voyage.passage ? '<div class="pilot-report"><p>本航次護送 <b>'+voyage.escorted+'／2</b> 艘燈船'+(voyage.signature && voyage.lv(voyage.signature.id) ? ' · 已裝配'+voyage.signature.name : '')+'</p>'+(voyage.wicks ? '<p>帶回 '+voyage.wicks+' 枚燈芯 · 已計入航行星塵 ＋'+voyage.wickDust+'</p>' : '')+routeFlags(save.campaign.flags[voyage.passage.sector], freshFlags)+'</div>' : ''}
     ${voyage.mode === 'standard' ? '<p class="haul-summary">本航次打撈 '+voyage.findsTotal+'／'+voyage.acceptedSignals+' 件 · 已計入 '+voyage.findsTotal*FIND_DUST+' 星塵<br>本局最長連續無損 '+voyage.bestClean+' 波</p>'+salvageCollection(save.records.finds,save.records.bestWatch) : ''}
     <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
     <div class="report-chips">${combatChips(r)}</div>${damageChart(r.weapons,'本局武器傷害')}
     ${voyageMedals.length ? '<details class="awards-report"><summary>'+icon('star',17)+' 本航次獲得 '+voyageMedals.length+' 枚勳章<span>＋'+voyageMedals.reduce((sum,m)=>sum+m.dust,0)+' 星塵</span></summary>'+voyageMedals.map(m=>'<p>'+icon(m.icon,16)+m.title+'<b>'+(m.skin ? CORES[m.skin].name+'光核 · ' : '')+'＋'+m.dust+'</b></p>').join('')+'</details>' : ''}
-    ${voyage.passage ? '<div class="report-extras">'+share+'<button class="secondary" data-action="home">返回甲板</button></div>' : ''}${actions}`,
+    ${voyage.passage || score ? '<div class="report-extras">'+share+'<button class="secondary" data-action="home">返回甲板</button></div>' : ''}${actions}`,
     false,
   )
 }
@@ -780,7 +789,7 @@ function start(m: Voyage) {
   if (save.training === 'new' && m!=='zen') practice(m)
   else launch(m)
 }
-function launch(m: Voyage, rematch?: WatchScore) {
+function launch(m: Voyage, rematch?: WatchScore, fromDeck = false) {
   if (typeof m === 'object' && (!sectorOpen(save.campaign, m.sector) || m.depth < 0 || m.depth > depthLimit(save.campaign))) return
   if (typeof m === 'object') route = { ...m }
   holdMedal()
@@ -791,6 +800,7 @@ function launch(m: Voyage, rematch?: WatchScore) {
   shut()
   mode = m
   previousWatch = rematch
+  watchFromDeck = fromDeck
   paused = false
   rejoinTime = 0
   evaluated = false
@@ -956,6 +966,9 @@ document.addEventListener('click', async (e) => {
       break
     case 'again':
       if (page === 'result') start(mode)
+      break
+    case 'saved-tide':
+      if (!game && save.bestTide) launch('standard', save.bestTide, true)
       break
     case 'rematch':
       if (page === 'result' && game?.mode === 'standard') launch('standard', watchScore(game))

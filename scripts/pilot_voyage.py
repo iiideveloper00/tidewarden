@@ -10,8 +10,9 @@ KEY = 'tidewarden.harbor.v1'
 DIRECTIONS = ['東', '東南', '南', '西南', '西', '西北', '北', '東北']
 
 
-def make_helm(page, relative=False):
-    session = page.context.new_cdp_session(page) if relative else None
+def make_helm(page, relative=False, session=None):
+    if relative and session is None:
+        session = page.context.new_cdp_session(page)
     thumb = [87 * math.cos(-math.pi * .22), 87 * math.sin(-math.pi * .22)]
 
     def move(dx, dy, dock=False):
