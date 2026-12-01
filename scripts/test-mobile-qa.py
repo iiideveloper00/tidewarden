@@ -1,6 +1,7 @@
 """Walk the release UI with touch input in two engines, using isolated browser profiles."""
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 from playwright.sync_api import expect, sync_playwright
@@ -125,6 +126,98 @@ def settings(pilot, ctx, url):
     tap('back')
 
 
+def drills(pilot, engine):
+    page, tap = pilot.page, pilot.tap
+    relative = engine == 'chromium'
+    tap('settings')
+    tap('drills')
+    pilot.view('drills')
+    profile = pilot.profile()
+    assert profile['control'] == ('relative' if relative else 'direct')
+    session = page.context.new_cdp_session(page) if relative else None
+    heading = page.locator('#drill-title')
+    count = page.locator('#drill-progress')
+    skill = page.locator('[data-drill="skill"]')
+    thumb = []
+
+    def start(name=None):
+        if name:
+            tap('drill-start', name)
+        else:
+            page.locator('[data-drill="retry"]').tap()
+        thumb[:] = [87 * math.cos(-math.pi * .22), 87 * math.sin(-math.pi * .22)]
+        pilot.view('training')
+
+    def exit_drill():
+        page.locator('[data-drill="exit"]').tap()
+        pilot.view('drills')
+
+    def aim(dx, dy):
+        box = page.locator('.lesson-field canvas[tabindex]').bounding_box()
+        assert box['height'] >= 320 and box['width'] == 390, box
+        scale = min(box['width'] / 400, box['height'] / 620)
+        if session:
+            if thumb[0] * dx + thumb[1] * dy < -8000:
+                # Lift and regrip around the orbit instead of crossing its inner clamp.
+                aim(0, -144)
+            parts = max(1, math.ceil(math.hypot(dx - thumb[0], dy - thumb[1]) / 100))
+            x, y = box['x'] + box['width'] * .5, box['y'] + box['height'] * .69
+            sx, sy = (dx - thumb[0]) * scale / (1.35 * parts), (dy - thumb[1]) * scale / (1.35 * parts)
+            for _ in range(parts):
+                for event, points in [('touchStart', [{'x': x, 'y': y}]),
+                                      ('touchMove', [{'x': x + sx, 'y': y + sy}]), ('touchEnd', [])]:
+                    session.send('Input.dispatchTouchEvent', {'type': event, 'touchPoints': points})
+        else:
+            page.touchscreen.tap(box['x'] + box['width'] / 2 + dx * scale,
+                                 box['y'] + box['height'] / 2 + (6.2 + dy) * scale)
+        thumb[:] = [dx, dy]
+
+    def intercept(shots=3):
+        for number, (dx, dy) in enumerate([(-144, 0), (144, 0), (0, -144)][:shots], 1):
+            aim(dx, dy)
+            try:
+                expect(count).to_have_text(f'精準攔截 {number}／3', timeout=4500)
+            except AssertionError as error:
+                raise AssertionError(page.locator('#drill-tip').inner_text()) from error
+
+    start('intercept')
+    expect(heading).to_have_text('這次差一點', timeout=6000)
+    start()
+    intercept()
+    expect(heading).to_have_text('演練達標')
+    exit_drill()
+
+    start('breach')
+    intercept(2)
+    expect(skill).to_have_text('星潮爆發')
+    skill.tap()
+    expect(heading).to_have_text('這次差一點')
+    expect(page.locator('#drill-tip')).to_contain_text('先扣住爆發')
+    start()
+    intercept()
+    expect(skill).to_have_text('破潮 · 可擊破')
+    skill.tap()
+    expect(heading).to_have_text('演練達標')
+    exit_drill()
+
+    start('relay')
+    aim(0, -144)
+    skill.tap()
+    expect(skill).to_be_disabled()
+    aim(144, 0)
+    expect(count).to_have_text('留燈攔彈 1／3')
+    skill.tap()
+    aim(0, -144)
+    expect(heading).to_have_text('演練達標')
+    expect(page.locator('#drill-tide')).to_have_text('潮汐 12%')
+    exit_drill()
+    assert pilot.profile() == profile
+    tap('back')
+    pilot.view('settings')
+    tap('back')
+    print(engine, '三關守夜演練、失手重試與存檔隔離通過', flush=True)
+
+
 def claim_together(pilot, ctx, url):
     # Queue two real claims behind a held Web Lock, then release both contenders.
     page = pilot.page
@@ -238,7 +331,15 @@ def sail(pilot, engine):
     assert frozen == page.locator('#hud-time').text_content()
     page.set_viewport_size(PORTRAIT)
     tap('guide')
+    tap('drills')
+    tap('drill-start', 'intercept')
+    expect(page.locator('#drill-progress')).to_be_visible()
+    page.locator('[data-drill="exit"]').tap()
+    pilot.view('drills')
     tap('back')
+    pilot.view('guide')
+    tap('back')
+    assert frozen == page.locator('#hud-time').text_content()
     tap('archive')
     tap('back')
     pilot.foldouts()
@@ -456,6 +557,11 @@ def check(browser, engine, url):
     assert migrated['training'] == 'skipped' and migrated['control'] == 'direct' and migrated['skin'] == 1
     settings(pilot, ctx, url)
     print(engine, '設定、音訊能力檢查與跨頁同步通過', flush=True)
+    if engine == 'webkit':
+        pilot.tap('settings')
+        page.locator('label:has(input[data-setting="control"][value="direct"])').tap()
+        pilot.tap('back')
+    drills(pilot, engine)
     harbor(pilot, ctx, url)
     print(engine, '星圖、派任、工坊、18 星點、六張委託及圖鑑通過', flush=True)
     sail(pilot, engine)
@@ -506,12 +612,30 @@ if __name__ == '__main__':
     parser.add_argument('--url', default='http://127.0.0.1:4173/')
     parser.add_argument('--engine', choices=['chromium', 'webkit', 'both'], default='both')
     parser.add_argument('--channel', default='chrome')
+    parser.add_argument('--drills-only', action='store_true')
     args = parser.parse_args()
     with sync_playwright() as playwright:
         for name in (['chromium', 'webkit'] if args.engine == 'both' else [args.engine]):
             browser = getattr(playwright, name).launch(**({'channel': args.channel, 'ignore_default_args':
                 ['--disable-back-forward-cache']} if name == 'chromium' else {}))
             try:
-                check(browser, name, args.url)
+                if args.drills_only:
+                    context = browser.new_context(viewport=PORTRAIT, is_mobile=True, has_touch=True, device_scale_factor=2)
+                    page = context.new_page()
+                    errors = []
+                    page.on('pageerror', lambda error: errors.append(str(error)))
+                    page.goto(args.url)
+                    page.locator('#deck .hero').wait_for()
+                    pilot = Pilot(page)
+                    pilot.tap('settings')
+                    for setting, value in [('control', 'relative' if name == 'chromium' else 'direct'),
+                                           ('typeSize', 'larger'), ('hand', 'left')]:
+                        page.locator(f'label:has(input[data-setting="{setting}"][value="{value}"])').tap()
+                    pilot.tap('back')
+                    drills(pilot, name)
+                    assert not errors, errors
+                    context.close()
+                else:
+                    check(browser, name, args.url)
             finally:
                 browser.close()

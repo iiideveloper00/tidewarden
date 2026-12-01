@@ -39,6 +39,7 @@ export function settingsMarkup(save: Save, track: TrackId) {
       <p class="setting-note">收起命中閃白、柔光與鏡頭晃動，保留射線預警。</p>
       <h3 class="setting-group">操控與訓練</h3>
       <button class="practice-entry" data-action="practice">${icon('hand',22)}重看新手教學${icon('chevron',16)}</button>
+      <button class="practice-entry" data-action="drills">${icon('aim',22)}守夜演練${icon('chevron',16)}</button>
       ${segment('control', '光核操作', [['relative', '相對拖曳'], ['offset', '指尖上方'], ['direct', '直接指向']])}
       <p class="setting-note" id="control-tip">${controlTips[save.control]}</p>
       ${segment('hand', '拇指操作側', [['left', '左手'], ['right', '右手']])}

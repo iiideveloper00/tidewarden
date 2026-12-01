@@ -152,6 +152,12 @@ dialog.sheet { scroll-padding-block:12px calc(52px + env(safe-area-inset-bottom)
 .lesson-dock p { margin:7px 0 10px; color:#cfddda; font-size:.94rem; line-height:1.6; }
 .lesson-steps,.lesson-dock { z-index:1; }
 .lesson-actions { align-items:center; border-top:1px solid #395058; padding-top:7px; }
+.drill-intro { color:#cfddda; line-height:1.6; }
+.drill-readout { position:absolute; inset:0 0 auto; padding:8px max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left)); display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; pointer-events:none; }
+.drill-readout span { border:1px solid #45666b; border-radius:5px; padding:4px 7px; background:#102633; color:#d8f3ed; font-size:.84rem; font-variant-numeric:tabular-nums; }
+.drill-instruction { min-height:7.5em; }
+.drill-dock .lesson-actions .secondary { min-height:46px; padding-inline:12px; white-space:nowrap; }
+.drill-dock .lesson-actions .drill-finisher:not(:disabled) { background:#f3d38b; border-color:#ffe2a0; color:#2d2618; }
 .lesson-skip { margin-left:auto; }
 .lesson-actions:has(.primary) .lesson-skip { margin:0; }
 #route-actions { flex:none; display:flex; align-items:stretch; gap:8px; padding:8px max(16px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left)); background:#152631; border-top:1px solid #3c5058; }

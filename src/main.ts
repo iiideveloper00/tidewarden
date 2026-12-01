@@ -38,6 +38,7 @@ import { Renderer } from './render'
 import { Sprites } from './sprites'
 import { bindBattleButtons, bindSteering, steerKey } from './steering'
 import { trainingMarkup, train } from './training'
+import { DRILLS, drillMarkup, drillsMarkup, runDrill, type Drill } from './drills'
 import { drawVoyageCard, cardFile, downloadCard, type CardVoyage } from './voyage-card'
 
 const $ = <T extends Element = HTMLElement>(s: string, parent: ParentNode = document) =>
@@ -75,6 +76,7 @@ let route: Passage = { sector: nextSector(save.campaign), depth: 0 }
 let mapScroll = 0, crewFromMap = false, previewKeeper = save.campaign.keeper
 let previewDepth = 0
 let lesson: ReturnType<typeof train> | undefined
+let drillsFrom: 'settings' | 'guide' = 'settings'
 let voyageCard: CardVoyage | undefined, preparedCard: File | undefined
 let reportView: { eyebrow: string; title: string; html: string; scroll: number; logOpen?: boolean } | undefined
 let previousWatch: WatchScore | undefined
@@ -93,7 +95,7 @@ const deck = $('#deck'),
   battle = $('#battle'),
   dialog = $<HTMLDialogElement>('#dialog'),
   body = $('#dialog-body')
-bindBattleButtons(body, () => page === 'upgrade' || page === 'result')
+bindBattleButtons(body, () => page === 'upgrade' || page === 'result' || page === 'training')
 // Reload under the origin lock so simultaneous voyages and claims share one wallet.
 async function editProfile<T>(change: () => T) {
   const edit = () => {
@@ -248,7 +250,7 @@ function modal(name: string, eyebrow: string, title: string, content: string, cl
   starChart = undefined
   dialog.className = name === 'map' ? 'atlas-screen' : name === 'depths' ? 'depth-screen' : ['book','talents','archive'].includes(name) ? 'log-screen ' + name + '-screen' : name === 'result' ? 'report-screen sheet' : name === 'training' ? 'training-screen' : name === 'share' || name === 'replay' ? 'share-screen' : 'sheet'
   dialog.dataset.page = name
-  const bottomBack = close && !['map','depths','share','replay'].includes(name) && !(name === 'guide' && game)
+  const bottomBack = close && !['map','depths','share','replay','drills'].includes(name) && !(name === 'guide' && game)
   const backLabel = name==='boards' ? (boardFromReport?'返回戰報':'返回特別航線') : name === 'keepers' && crewFromMap ? '返回星圖' : game?.phase === 'upgrade' ? '返回選卡' : game ? '返回暫停選單' : '返回甲板'
   body.innerHTML = `<div class="modal-head"><div><span class="micro">${eyebrow}</span><h2 id="dialog-title" tabindex="-1">${title}</h2></div>${close ? `<button class="iconbtn" data-action="back" aria-label="返回">${icon('close', 18)}</button>` : ''}</div>${content}${bottomBack ? `<div class="sheet-return"><button data-action="back">${icon('chevron',15)}${backLabel}</button></div>` : ''}`
   if (!dialog.open) dialog.showModal()
@@ -357,7 +359,8 @@ function guide() {
     'guide',
     '漂流燈塔',
     '操作指南',
-    `<div class="guide-list">${rows.map(([ic, t, d]) => `<div>${icon(ic, 24)}<article><h3>${t}</h3><p>${d}</p></article></div>`).join('')}</div><button class="primary wide" data-action="${game ? 'back' : 'map'}">${icon(game ? 'check' : 'branch', 16)}${game ? '回到暫停選單' : '前往戰役星圖'}</button>`,
+    `${!game || game.canCounterCurrent ? '<button class="practice-entry" data-action="drills">'+icon('aim',22)+'守夜演練'+icon('chevron',16)+'</button>' : ''}
+    <div class="guide-list">${rows.map(([ic, t, d]) => `<div>${icon(ic, 24)}<article><h3>${t}</h3><p>${d}</p></article></div>`).join('')}</div><button class="primary wide" data-action="${game ? 'back' : 'map'}">${icon(game ? 'check' : 'branch', 16)}${game ? '回到暫停選單' : '前往戰役星圖'}</button>`,
   )
 }
 function dailyPanel() {
@@ -677,6 +680,14 @@ function back() {
     return
   }
   if (page === 'training') { lesson?.exit(); return }
+  if (page === 'drills') {
+    if (drillsFrom === 'guide') guide()
+    else settings()
+    const trigger = $('[data-action="drills"]')
+    trigger.focus({ preventScroll: true })
+    trigger.scrollIntoView({ block: 'nearest' })
+    return
+  }
   if (page==='replay' && clipFromBoard) { boards(); return }
   if (page==='boards' && !boardFromReport) { specialPanel(); return }
   if (['share','boards','replay'].includes(page) && reportView) {
@@ -828,6 +839,20 @@ function practice(next?: Voyage) {
       else { restoreScore?.(); settings(); $('[data-action="practice"]').focus() }
     })
 }
+function drillsPanel() {
+  modal('drills', '漂流燈塔 · 練習海域', '守夜演練', drillsMarkup())
+}
+function startDrill(id: Drill) {
+  if (lesson) return
+  modal('training', '守夜演練', DRILLS[id].name, drillMarkup(), false)
+  const restoreScore = sound.holdScore()
+  lesson = runDrill(body, save, sound, sprites, id, () => {
+    lesson = undefined
+    restoreScore()
+    drillsPanel()
+    body.querySelector<HTMLElement>(`[data-id="${id}"]`)?.focus({ preventScroll: true })
+  })
+}
 function start(m: Voyage) {
   if (save.training === 'new' && m!=='zen') practice(m)
   else launch(m)
@@ -932,6 +957,13 @@ document.addEventListener('click', async (e) => {
     }
     case 'practice':
       practice()
+      break
+    case 'drills':
+      drillsFrom = page === 'guide' ? 'guide' : 'settings'
+      drillsPanel()
+      break
+    case 'drill-start':
+      if (page === 'drills' && Object.hasOwn(DRILLS, id)) startDrill(id as Drill)
       break
     case 'share-card':
       await previewCard()
