@@ -1386,6 +1386,9 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 .captain-breach progress::-webkit-progress-bar { background: #493a37; }
 .captain-breach progress::-webkit-progress-value { background: #ffd080; }
 .captain-breach progress::-moz-progress-bar { background: #ffd080; }
+.captain-breach.focused { color: #c3fff1; }
+.captain-breach.focused progress::-webkit-progress-value { background: #85f0d6; }
+.captain-breach.focused progress::-moz-progress-bar { background: #85f0d6; }
 .captain-readout.aftermath { --captain-color: #aef2dc; border-color: #4d8e83; }
 .pause-captain {
   margin: 0 0 10px; padding: 9px 11px; border: 1px solid #765262;

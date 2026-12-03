@@ -110,14 +110,13 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
       burstTip = g.breachBurstBonus ? (bossFinish ? '破潮 · 可擊破' : '破潮 · 首領 −' + percent + '%')
         : bossFinish ? '可擊破首領' : '首領耐久 −' + percent + '%'
     } else {
-      let targets = 0, obscured = false
+      let targets = 0
       for (const e of g.enemies.items) {
-        if (!e.alive) continue
-        if (g.canMarkStraggler(e)) targets++
-        else obscured = true
+        if (e.alive && (e.boss < 0 || g.burstBossDamage(e) >= e.hp)) targets++
       }
-      burstTip = targets ? '可擊破 ' + targets + ' 隻' : hostile ? '可清除敵彈'
-        : obscured ? '可掃蕩隱蔽敵群' : g.burstHeal > 0 ? '可修復 ' + Math.ceil(g.burstHeal) + ' 耐久' : '滿潮 · 等待敵群'
+      burstTip = targets && hostile ? '清 ' + targets + ' 敵 · ' + hostile + ' 彈'
+        : targets ? '可擊破 ' + targets + ' 隻' : hostile ? '可清除 ' + hostile + ' 發敵彈'
+        : g.burstHeal > 0 ? '可修復 ' + Math.ceil(g.burstHeal) + ' 耐久' : '滿潮 · 等待敵群'
     }
     if (g.canRepairTide && nearby) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 清彈 ' + nearby
     else if (g.canRepairTide && g.canCounterCurrent) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 擋 1 發'

@@ -358,6 +358,13 @@ export class Game {
     return this.weather?.active('mist') ? FOG_REACH : (drone ? 145 : 180) + 12 * this.lv('speed')
   }
   inMainRange(e: Enemy) { return d2(this.cores[0], e) < this.shotRange() ** 2 }
+  get breachTarget() {
+    const boss = this.boss
+    if (!this.canCounterCurrent || this.phase !== 'battle' || !boss?.alive ||
+        !this.bossBreach || !this.canMarkStraggler(boss) || !this.inMainRange(boss)) return
+    const bearing = Math.atan2(boss.y - CY, boss.x - CX)
+    if (Math.cos(this.angle - bearing) >= Math.SQRT1_2) return boss
+  }
   private waveStartKills = 0
   private waveStartBlocks = 0
   private waveStartBreaches = 0
@@ -981,18 +988,22 @@ export class Game {
     this.spawnTime = interval * (0.84 + this.encounters() * 0.32) * (1 + (count - 1) * 0.68) * escortSpacing
       * (this.crossfire ? 0.48 : this.surge ? 0.6 : this.mode === 'sprint' ? 0.7 : 1)
   }
-  private nearest(x: number, y: number, exclude = -1, max = Infinity) {
+  private nearest(x: number, y: number, exclude = -1, max = Infinity, bearing?: number) {
     let best: Enemy | undefined,
       dist = max * max
     for (const e of this.enemies.items) {
       if (!e.alive || e.hidden || e.submerged || e.id === exclude) continue
       const d = (e.x - x) ** 2 + (e.y - y) ** 2
       if (d < dist) {
+        if (bearing !== undefined && !this.onVanguardSide(e, bearing)) continue
         best = e
         dist = d
       }
     }
     return best
+  }
+  private onVanguardSide(target: Enemy, bearing: number) {
+    return Math.cos(Math.atan2(target.y - CY, target.x - CX) - bearing) >= Math.SQRT1_2
   }
   fire(x: number, y: number, a: number, speed: number, damage: number, hostile = false, homing = 0, lockId = 0, weapon: Weapon = 'shot') {
     const p = this.bullets.take()
@@ -1026,6 +1037,16 @@ export class Game {
       if (!target) continue
       const a = Math.atan2(target.y - s.y, target.x - s.x)
       const satellite = !drone && s !== this.cores[0]
+      const main = !drone && !echo && !satellite
+      const bearing = main ? this.vanguardBearing : undefined
+      const focus = main ? this.breachTarget : undefined
+      let aimed = focus
+      if (!aimed && bearing !== undefined) {
+        if (this.onVanguardSide(target, bearing)) aimed = target
+        else if (Math.cos(this.angle - bearing) >= Math.SQRT1_2)
+          aimed = this.nearest(s.x, s.y, -1, this.shotRange(), bearing)
+      }
+      const vanguard = aimed !== undefined && bearing !== undefined && this.onVanguardSide(aimed, bearing)
       const split = drone ? 0 : this.lv('split')
       const count = 1 + (satellite ? Math.min(2, split) : split)
       const damage = this.baseShotDamage() *
@@ -1051,24 +1072,22 @@ export class Game {
       const launch = drone ? 'drone' : echo ? 'echo' : satellite ? 'satellite' : visible ? 'prism' :
         split ? 'split' : this.lv('pierce') ? 'pierce' : this.lv('seek') ? 'seek' : 'shot'
       this.audio.play(launch, s.x)
-      const bearing = this.vanguardBearing
-      const vanguard = !drone && !echo && !satellite && bearing !== undefined &&
-        Math.cos(Math.atan2(target.y - CY, target.x - CX) - bearing) >= Math.cos(Math.PI / 4)
       for (let i = 0; i < count; i++) {
         const lock = locks.length ? locks[i % locks.length] : undefined
+        const directed = i === 0 ? aimed : undefined
         const boosted = vanguard && i === 0
         const round = this.fire(
           s.x,
           s.y,
-          boosted ? a : lock
+          directed ? Math.atan2(directed.y - s.y, directed.x - s.x) : lock
             ? Math.atan2(lock.y - s.y, lock.x - s.x) + (i - (count - 1) / 2) * 0.025
             : a + (i - (count - 1) / 2) * 0.17,
           245 + 40 * this.lv('speed'),
           boosted ? damage * 2 : damage,
           false,
-          boosted ? Math.max(3, this.lv('seek')) : this.lv('seek') + (lock ? 2 : 0) + (drone ? 1 : 0),
-          boosted ? target.id : lock?.id,
-          drone ? 'drone' : echo ? 'echo' : lock ? 'prism' : i > 0 ? 'split' : s === this.cores[0] ? 'shot' : 'satellite',
+          boosted ? Math.max(3, this.lv('seek')) : directed ? this.lv('seek') : this.lv('seek') + (lock ? 2 : 0) + (drone ? 1 : 0),
+          directed?.id ?? lock?.id,
+          drone ? 'drone' : echo ? 'echo' : lock && !directed ? 'prism' : i > 0 ? 'split' : main ? 'shot' : 'satellite',
         )
         if (boosted && round) {
           round.vanguard = true
@@ -1078,9 +1097,10 @@ export class Game {
           this.notify(s.x, s.y - 16, '先手炮', GOLD)
         }
       }
-      if (!drone && !echo && !satellite && this.riposteTime > 0) {
-        const round = this.fire(s.x, s.y, a, 330 + 40 * this.lv('speed'),
-          this.baseShotDamage() * .85, false, 3, target.id, 'riposte')
+      if (main && this.riposteTime > 0) {
+        const riposteTarget = focus ?? target
+        const round = this.fire(s.x, s.y, Math.atan2(riposteTarget.y - s.y, riposteTarget.x - s.x),
+          330 + 40 * this.lv('speed'), this.baseShotDamage() * .85, false, 3, riposteTarget.id, 'riposte')
         if (round) {
           round.pierce = 0
           round.canReturn = false

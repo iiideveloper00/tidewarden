@@ -64,6 +64,7 @@ export function updateCaptainHud(g: Game, rejoining: boolean) {
   const threshold = full ? g.burstBossDamage(boss) : 0
   const finish = full && boss.hp <= threshold
   const remaining = g.bossBreach
+  const focused = !rejoining && !!g.breachTarget
   root.style.setProperty('--captain-color', g.save.colorAssist ? '#f4b6cb' : info.color)
   write(heading, info.name + ' · ' + info.stages[boss.stage - 1])
   write(detail, percent + '%')
@@ -79,7 +80,7 @@ export function updateCaptainHud(g: Game, rejoining: boolean) {
     : warning ? attacks[boss.boss]
     : boss.dash > 0 ? '正在衝塔'
     : boss.repeat > 0 ? '還有第二輪彈幕'
-    : remaining && !g.inMainRange(boss) && !boss.submerged ? '往首領一側靠近'
+    : remaining && !focused && !boss.submerged && !boss.hidden ? '往首領一側靠近以集火'
     : full ? '爆發可削 ' + Math.round(100 * threshold / boss.max) + '%' : ''
   write(cue, rejoining && finish ? '接戰後即可爆發' : hint)
   cue.hidden = !hint
@@ -87,8 +88,10 @@ export function updateCaptainHud(g: Game, rejoining: boolean) {
   breach.hidden = !remaining
   if (remaining) {
     const progress = breach.querySelector('progress')!
+    breach.classList.toggle('focused', focused)
     write(breach.querySelector('span')!, '破綻 ＋' + Math.round((BREACH_MULTIPLIER - 1) * 100)
-      + '% 傷害 · ' + (Math.ceil(remaining * 10) / 10).toFixed(1) + ' 秒')
+      + (focused ? '% · 集火' : '%')
+      + ' · ' + (Math.ceil(remaining * 10) / 10).toFixed(1) + ' 秒')
     const value = Math.round(remaining * 10) / 10
     if (progress.value !== value) progress.value = value
   }

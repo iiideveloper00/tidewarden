@@ -31,6 +31,55 @@ try {
     console.log('✓', name)
   }
 
+  check('迎回原來向時，先手炮優先選原側，副彈仍朝一般目標', () => {
+    const g = run()
+    const bearing = g.reinforcementAngle
+    g.angle = g.targetAngle = bearing
+    assert.equal(g.armVanguard(), true)
+    Object.assign(g.cores[0], { x: CX + Math.cos(bearing) * 48, y: CY + Math.sin(bearing) * 48 })
+    const forward = dummy(g, CX + Math.cos(bearing) * 170, CY + Math.sin(bearing) * 170)
+    const nearer = dummy(g, CX - Math.cos(bearing) * 5, CY - Math.sin(bearing) * 5)
+    g.levels.split = 1
+    g.salvo()
+    const [first, second] = g.bullets.items
+    assert.equal(first.vanguard, true)
+    assert.equal(first.lockId, forward.id)
+    assert.equal(second.vanguard, false)
+    assert.ok(second.vx * (nearer.x - second.x) + second.vy * (nearer.y - second.y) > 0)
+  })
+
+  check('靠近可見首領的同側才集火，主炮與折潮箭優先命中破綻', () => {
+    const g = run()
+    const boss = g.boss = g.spawn(Kind.Skate, 0, { x: CX + 190, y: CY })
+    Object.assign(g.cores[0], { x: CX + 90, y: CY })
+    const guard = dummy(g, CX + 95, CY + 15)
+    g.angle = 0
+    g.breachUntil = 3
+    g.levels.prism = 1
+    g.levels.split = 1
+    g.riposteExpiries.push(4)
+    assert.equal(g.breachTarget, boss)
+    g.salvo()
+    assert.deepEqual(g.bullets.items.map(p => p.lockId), [boss.id, boss.id, boss.id])
+    assert.equal(g.bullets.items[0].weapon, 'shot')
+    assert.equal(g.bullets.items[1].weapon, 'prism')
+    assert.equal(g.bullets.items[2].weapon, 'riposte')
+    g.angle = Math.PI / 2
+    assert.equal(g.breachTarget, undefined)
+    g.angle = 0
+    boss.submerged = true
+    assert.equal(g.breachTarget, undefined)
+    boss.submerged = false
+    boss.x += 100
+    assert.equal(g.breachTarget, undefined)
+    boss.x -= 100
+    g.time = 3
+    assert.equal(g.breachTarget, undefined)
+    g.bullets.clear()
+    g.salvo()
+    assert.equal(g.bullets.items[0].lockId, guard.id)
+  })
+
   check('先手炮只強化來潮一側的首發主炮，可與折潮箭同時放出', () => {
     const g = run()
     const bearing = g.reinforcementAngle

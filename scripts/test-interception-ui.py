@@ -130,6 +130,8 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
             e.attack = 120
           }
           game.damage(game.enemies.items[0], 1000)
+          game.enemies.items[1].submerged = true
+          game.fire(CX + 170, CY, Math.PI, 30, 4, true)
         },
         primaryVolleys() { return game.volley },
         finishWave() {
@@ -251,6 +253,7 @@ def play(browser, url, relative, screens):
     stored = float(reserve.text_content().split('＋')[1].rstrip('%'))
     assert page.evaluate('interceptionFixture.reflected()') == 22
     expect(captain.locator('.captain-breach')).to_contain_text('破綻 ＋25%')
+    expect(captain.locator('.captain-breach')).to_contain_text('集火')
     assert 0 < captain.get_by_role('progressbar').evaluate('e => e.value') <= 3
     page.evaluate('interceptionFixture.firePrimary()')
     page.wait_for_function('interceptionFixture.riposteHits() === 1')
@@ -447,6 +450,7 @@ def play_tempo(browser, url, chromium):
     expect(page.locator('#field-chain progress')).to_be_visible()
     assert page.locator('.field-readouts').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
     assert page.evaluate('interceptionFixture.primaryVolleys()') == 0
+    expect(page.locator('#burst-tip')).to_have_text('清 3 敵 · 1 彈')
     make_helm(page, chromium)(-85, 95)
     page.wait_for_function('interceptionFixture.primaryVolleys() > 0')
     page.locator('#burst').tap()
@@ -571,11 +575,22 @@ def play_afterwave(browser, url, screen=None):
     assert page.evaluate('interceptionFixture.openingState()').get('time') == 0
     directions = ['東', '東南', '南', '西南', '西', '西北', '北', '東北']
     aim = directions.index(opening.inner_text().split('方')[0]) * math.pi / 4
+    page.evaluate("""() => {
+        const fill = CanvasRenderingContext2D.prototype.fillRect
+        CanvasRenderingContext2D.prototype.fillRect = function(x,y,w,h) {
+            if (x === -17 && y === -14 && h === 3 && this.fillStyle === '#ffd283') {
+                if (w === 34) window.sawArmedBearing = true
+                else if (w > 0) window.sawBearingCountdown = true
+            }
+            return fill.call(this,x,y,w,h)
+        }
+    }""")
     steer(125 * math.cos(aim), 125 * math.sin(aim))
     aimed = page.evaluate('interceptionFixture.openingState()')
     assert aimed['time'] == 0 and aimed['arrows'] == 1
     assert math.cos(aimed['angle'] - aim) > .99, aimed
     expect(opening).to_contain_text('先手炮就緒')
+    page.wait_for_function('window.sawArmedBearing === true')
     steer(-125 * math.cos(aim), -125 * math.sin(aim))
     aimed = page.evaluate('interceptionFixture.openingState()')
     assert math.cos(aimed['angle'] - aim) < -.9, aimed
@@ -591,6 +606,7 @@ def play_afterwave(browser, url, screen=None):
     assert 0 < resumed_progress <= paused_progress
     expect(opening).to_be_hidden()
     expect(page.locator('#field-opening')).to_contain_text('先手炮 · '+directions[round(aim*4/math.pi)]+'方')
+    page.wait_for_function('window.sawBearingCountdown === true')
     steer(125 * math.cos(aim), 125 * math.sin(aim))
     page.evaluate('interceptionFixture.openingTarget()')
     page.wait_for_function("interceptionFixture.vanguard() === 'fired'")

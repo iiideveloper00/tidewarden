@@ -2,7 +2,7 @@ import { CORES, TAU } from './data'
 import { drawPilotLights } from './pilot-lights'
 import { drawSalvage } from './salvage'
 import { AFFIXES, CAPTAINS, frontAt, Kind, SPECIES } from './encounters'
-import { Game, RIPOSTE_COLOR, type Enemy } from './game'
+import { Game, RIPOSTE_COLOR, VANGUARD_WINDOW, type Enemy } from './game'
 import { drawRelay, RELAY_COLOR, RELAY_RADIUS } from './relay'
 import { CX, CY, H, W, clamp } from './space'
 import { Sprites } from './sprites'
@@ -192,6 +192,32 @@ export class Renderer {
     c.strokeStyle = inRange ? RIPOSTE_COLOR : '#96f3ff'
     c.lineWidth = 2
     c.stroke()
+    c.restore()
+  }
+  private drawBearing(angle: number, armed: boolean, incoming: boolean) {
+    const c = this.ctx, g = this.game
+    const dx = Math.cos(angle), dy = Math.sin(angle)
+    const distance = Math.min((CX - 22) / Math.abs(dx), ((dy < 0 ? CY : H - CY) - 22) / Math.abs(dy))
+    const crossfire = incoming && g.crossfire
+    c.save()
+    c.globalCompositeOperation = 'source-over'
+    c.translate(CX + dx * distance, CY + dy * distance)
+    c.rotate(angle)
+    c.fillStyle = armed ? '#302317ed' : crossfire ? '#1d152be8' : '#112534ed'
+    c.strokeStyle = armed ? '#ffd283' : crossfire ? '#ffc2f3' : '#91d9ff'
+    c.lineWidth = 2
+    c.fillRect(-17, -14, 34, 28)
+    c.strokeRect(-17, -14, 34, 28)
+    c.fillStyle = c.strokeStyle
+    if (armed) c.fillRect(-17, -14, 34 * clamp(1 - g.waveTime / VANGUARD_WINDOW, 0, 1), 3)
+    if (incoming) c.fillRect(-17, 11, 34 * clamp(1 - g.spawnTime / 0.8, 0, 1), 3)
+    for (const x of crossfire ? [-7, 3] : [0]) {
+      c.beginPath()
+      c.moveTo(x + 3, -6)
+      c.lineTo(x - 3, 0)
+      c.lineTo(x + 3, 6)
+      c.stroke()
+    }
     c.restore()
   }
   private circle(x: number, y: number, r: number, color: string, width = 1) {
@@ -508,6 +534,7 @@ export class Renderer {
     // The entire fleet uses the same pixel atlas. Switch its sampler once per batch.
     c.imageSmoothingEnabled = false
     const breach = g.bossBreach
+    const focusedBoss = !this.practice && !rejoining ? g.breachTarget : undefined
     for (const e of g.enemies.items) {
       if (!e.alive) continue
       const boss = e.boss >= 0
@@ -532,7 +559,9 @@ export class Renderer {
         -1, 0, creaturePose(e.age, e.id), hitExposure(e.flash, strength),
       )
       c.globalAlpha = 1
-      if (breach && e === g.boss && !e.submerged && !e.hidden) {
+      if (e === focusedBoss) {
+        this.markStraggler(e, true)
+      } else if (breach && e === g.boss && !e.submerged && !e.hidden) {
         const radius = e.r + 11
         c.strokeStyle = BREACH_GOLD
         c.lineWidth = 2
@@ -820,32 +849,12 @@ export class Renderer {
     if (g.pilot) drawPilotLights(c, g.pilot, g.time, g.save.quietLight, g.weather!.sector.color)
     if (g.salvage) drawSalvage(c, g.salvage)
     const incoming = this.practice ? undefined : g.reinforcementAngle
-    if (incoming !== undefined) {
-      const a = incoming
-      const dx = Math.cos(a), dy = Math.sin(a)
-      const distance = Math.min((CX - 22) / Math.abs(dx), ((dy < 0 ? CY : H - CY) - 22) / Math.abs(dy))
-      const linedUp = departureAim && g.vanguardStatus === 'ready'
-      c.save()
-      c.globalCompositeOperation = 'source-over'
-      c.translate(CX + dx * distance, CY + dy * distance)
-      c.rotate(a)
-      c.fillStyle = g.crossfire ? '#1d152be8' : '#112534ed'
-      c.strokeStyle = linedUp ? '#ffd283' : g.crossfire ? '#ffc2f3' : '#91d9ff'
-      c.lineWidth = 2
-      c.fillRect(-17, -14, 34, 28)
-      c.strokeRect(-17, -14, 34, 28)
-      c.fillStyle = c.strokeStyle
-      if (linedUp) c.fillRect(-17, -14, 34, 3)
-      c.fillRect(-17, 11, 34 * (1 - clamp(g.spawnTime / 0.8, 0, 1)), 3)
-      for (const x of g.crossfire ? [-7, 3] : [0]) {
-        c.beginPath()
-        c.moveTo(x + 3, -6)
-        c.lineTo(x - 3, 0)
-        c.lineTo(x + 3, 6)
-        c.stroke()
-      }
-      c.restore()
-    }
+    const armed = this.practice || g.phase !== 'battle' || rejoining && !departureAim
+      ? undefined : g.vanguardBearing
+    const sharedBearing = incoming !== undefined && armed !== undefined &&
+      Math.cos(incoming - armed) >= Math.cos(Math.PI / 10)
+    if (incoming !== undefined && !sharedBearing) this.drawBearing(incoming, false, true)
+    if (armed !== undefined) this.drawBearing(armed, true, sharedBearing)
     const last = !this.practice && (g.canCounterCurrent ? g.sweepTarget() : g.lastStraggler)
     if (last && g.canMarkStraggler(last)) this.markStraggler(last, g.canCounterCurrent ? g.inMainRange(last) : undefined)
     if (g.aiming || rejoining) {
