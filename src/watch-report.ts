@@ -29,6 +29,9 @@ export function afterwaveText(entry?: WatchEntry) {
   return [
     tail.blocks && '收尾攔彈 '+tail.blocks+' 發',
     tail.reserve > 0 && '收尾餘潮 ＋'+Math.round(tail.reserve * 10) / 10+'%',
+    tail.openingArrow && '留箭接戰 ×1',
+    tail.missedArrow === 'damage' && '收尾塔損 · 未能留箭',
+    tail.missedArrow === 'precision' && '收尾未精準攔截 · 未能留箭',
     tail.pilot && (entry.pilot === 'home' ? '清場後護送入港'
       : entry.pilot === 'missed' ? '燈船靠港逾時' : '燈船仍在航道'),
   ].filter(Boolean).join(' · ')

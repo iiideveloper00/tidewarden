@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
   const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION, OVERDRIVE_BLOCK_TIME, BURST_REFUND_CAP, SURGE_PRECISION,
-    WATCH_LOG_LIMIT, COMBO_RELAY_TIME, RIPOSTE_WINDOW } = await server.ssrLoadModule('/src/game.ts')
+    WATCH_LOG_LIMIT, COMBO_RELAY_TIME, RIPOSTE_WINDOW, OPENING_RIPOSTE_WINDOW } = await server.ssrLoadModule('/src/game.ts')
   const { RELAY_COST, RELAY_DURATION, RELAY_CAPACITY, RELAY_REFUND } = await server.ssrLoadModule('/src/relay.ts')
   const { VoyageRecorder } = await server.ssrLoadModule('/src/replay.ts')
   const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
@@ -42,15 +42,37 @@ try {
     g.fire(CX + 185, CY, Math.PI, 35, 9, true)
     g.step(dt)
     assert.equal(g.afterwaveThreat.count, 1)
+    assert(g.afterwaveThreat.time > 0 && g.afterwaveThreat.time < 1.8)
     assert.equal(g.phase, 'battle')
     g.targetAngle = 0
     g.targetRadius = 138
     for (let i = 0; i < 120 && g.phase === 'battle'; i++) g.step(dt)
     assert.equal(g.phase, 'upgrade')
-    assert.deepEqual(g.watchEntries()[0].afterwave, { blocks: 1, reserve: 2, pilot: false })
+    assert.deepEqual(g.watchEntries()[0].afterwave, {
+      blocks: 1, reserve: 2, pilot: false, openingArrow: true, missedArrow: undefined,
+    })
     assert.equal(g.tideReserve, 18)
+    assert.equal(g.openingArrowReady, true)
     g.choose(g.offers[0].id)
     assert.equal(g.settlingWave, false)
+    assert.equal(g.openingArrowReady, false)
+    assert.equal(g.riposteCount, 1)
+    assert(Math.abs(g.riposteTime - OPENING_RIPOSTE_WINDOW) < 1e-9)
+    g.time += OPENING_RIPOSTE_WINDOW + dt
+    assert.equal(g.riposteCount, 0)
+    g.waveEnd()
+    g.choose(g.offers[0].id)
+    assert.equal(g.riposteCount, 0)
+
+    const covered = run()
+    covered.budget = 0
+    covered.shield = 1
+    covered.targetAngle = -Math.PI / 2
+    covered.targetRadius = 120
+    covered.fire(CX + 185, CY, Math.PI, 110, 9, true)
+    for (let i = 0; i < 120 && covered.phase === 'battle'; i++) covered.step(dt)
+    assert.equal(covered.hullLoss, 0)
+    assert.equal(covered.watchEntries()[0].afterwave.missedArrow, 'precision')
 
     const hit = run()
     hit.budget = 0
@@ -63,6 +85,8 @@ try {
     assert(hit.watchEntries()[0].damage.shot > 0)
     assert.equal(hit.watchEntries()[0].afterwave.blocks, 1)
     assert.equal(hit.watchEntries()[0].afterwave.reserve, 0)
+    assert.equal(hit.watchEntries()[0].afterwave.missedArrow, 'damage')
+    assert.equal(hit.openingArrowReady, false)
 
     const fixed = new Game(g.save, sound, 'daily', 17)
     fixed.budget = 0

@@ -14,7 +14,7 @@ import { departureStatus, salvageCollection, supplyDock, watchRecap } from './sa
 import { oathBattleStatus, oathDock, oathSelection } from './oath-dock'
 import { FIND_DUST, FIND_ORDER, FINDS } from './salvage'
 import { forgeBench, forgeDock, routeFlags } from './pilot-dock'
-import { battleMarkup, updateHud, loadoutMarkup, pad, clock } from './battle-hud'
+import { battleMarkup, updateHud, loadoutMarkup, pad, clock, bearingAt } from './battle-hud'
 import { draftPreview } from './draft-preview'
 import { harborMarkup, stat, format, compactNumber } from './harbor'
 import { boardKey, enterRecord, names, stopwatch, voyageName, type Special } from './voyages'
@@ -346,7 +346,7 @@ function guide() {
     ['aim', '接彈、留燈與反潮', '金箭頭標出外圈來彈，斷開的小箭頭提示另一側。箭頭加上藍色虛線圈，代表目前彈道經過仍會亮著的留燈，可以先照顧另一邊。攔到兩發後，虛線扇面預估第三攔的反潮方向，首領在扇內時會被圈起。'],
     ['aim', '折潮箭與餘潮', '外圈精準攔截多蓄 3%，並存一發折潮箭，最多兩發，各保留四秒。箭形變成虛線代表剩一秒。折潮箭在首領破綻內造成傷害可多爭取 0.45 秒，剩餘時間最多三秒。光核攔彈、三連攔及滿燈的溢出潮汐全額存為餘潮，上限 18%。爆發與回護會補回餘潮。'])
   if (!game || game.canCounterCurrent) rows.splice(2, 0, ['bolt', '滿潮與首領斬殺線', '反潮打開破綻後，爆發按鈕會顯示還差多少潮汐。滿潮時，破潮爆發額外削去首領最大耐久的 8%。血條上的小三角標出可擊破的耐久線，按鈕轉金即可收尾。返航後可在戰報慢速重看關鍵交鋒。'])
-  if (!game || game.canCounterCurrent) rows.splice(3, 0, ['shield', '收尾攔彈與燈船', '最後一隻暗潮倒下後，金色箭頭會指向仍可能打中塔的餘彈。光核精準攔下餘彈、塔身在收尾時無新增損傷，可存最多 4% 餘潮。清場時仍在路上的燈船，最多再等 3.2 秒完成引航。'])
+  if (!game || game.canCounterCurrent) rows.splice(3, 0, ['shield', '收尾攔彈與燈船', '清場後，金色箭頭會指向仍可能打中塔的餘彈，底部顯示方向和倒數。用光核精準攔下餘彈且收尾期間塔身無新增損傷，可存最多 4% 餘潮，並帶一發折潮箭接戰。開打後 6 秒內主炮開火即可射出。清場時仍在路上的燈船最多再等 3.2 秒。'])
   if (!game || game.canCounterCurrent) rows.push(
     ['shield', '塔身告急時回護', '耐久剩 25% 或以下時，每波可用 80% 至未滿 100% 的潮汐緊急回護一次。仍可清除塔身附近敵彈並展開護環。受傷時塔旁的粉色箭頭會指出來向，整備和戰報會列出塔損來源。'],
     ['flag', '留燈與移燈', '花 30% 蓄潮把燈放在光核位置。每波可放一盞，持續 5 秒，擋滿 3 發便回潮 12%。光核移到燈圈外後，可點「移燈續亮」免費搬動一次，保留攔彈容量並延長 1.5 秒，剩餘時間最多 5 秒。搬動前可在按鈕上查看預計秒數。'],
@@ -481,6 +481,7 @@ function updateDeparture(g: Game) {
   const spentBurst = g.tide >= 100 && tide < 100
   const forecast = $('#draft-forecast')
   if (g.canCounterCurrent) orders.push('潮汐 ' + tide + '% · 餘潮 ' + reserve + '%')
+  if (g.openingArrowReady) orders.push('開場折潮箭 ×1')
   if (spentBurst) orders.push('爆發待補 ' + (100 - tide) + '%')
   forecast.classList.toggle('tide-spent', spentBurst)
   forecast.textContent = orders.join(' · ')
@@ -853,7 +854,10 @@ let resetTouch = () => {}
 function showRejoin(active: boolean, departure = false) {
   const signal = $('#rejoin-signal')
   signal.hidden = !active
-  signal.textContent = active ? (departure ? '增援即將抵達 · 拖曳迎擊' : '接回光核 · 可先拖曳瞄準') : ''
+  const angle = departure ? game?.reinforcementAngle : undefined
+  signal.textContent = !active ? '' : angle !== undefined
+    ? bearingAt(angle) + '方來潮 · 拖曳迎擊'
+    : '接回光核 · 可先拖曳瞄準'
 }
 function wireArena() {
   const canvas = $<HTMLCanvasElement>('#arena')
@@ -1356,7 +1360,7 @@ document.addEventListener('click', async (e) => {
         stagedUpgrade = undefined
         shut()
         $('#loadout').innerHTML = loadoutMarkup(game)
-        const preAim = game.incomingAngle !== undefined
+        const preAim = game.reinforcementAngle !== undefined
         resume(preAim, preAim)
       }
       break

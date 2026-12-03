@@ -18,7 +18,7 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.qu
 export const pad = (n: number) => String(n).padStart(2, '0')
 export const clock = (n: number) => Math.floor(n / 60) + ':' + pad(Math.floor(n) % 60)
 const bearings = ['東','東南','南','西南','西','西北','北','東北']
-const bearingAt = (angle: number) => bearings[(Math.round(angle * 4 / Math.PI) + 8) % 8]
+export const bearingAt = (angle: number) => bearings[(Math.round(angle * 4 / Math.PI) + 8) % 8]
 
 export function battleMarkup(game: Game) {
   const m = game.mode
@@ -107,7 +107,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const incoming = g.reinforcementAngle
     const threat = g.afterwaveThreat
     const label = threat ? '餘彈 ' + threat.count + ' · ' +
-        bearingAt(Math.atan2(threat.first.y - CY, threat.first.x - CX)) + '方'
+        bearingAt(Math.atan2(threat.first.y - CY, threat.first.x - CX)) + '方 · ' +
+        (Math.max(1, Math.ceil(threat.time * 10)) / 10).toFixed(1) + ' 秒'
       : g.afterwavePilot ? '清場 · 燈船靠港中'
       : remaining > 0 ? '殘敵 ' + remaining + bearing
       : g.canCounterCurrent && g.budget > 0

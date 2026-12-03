@@ -1431,7 +1431,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   font-variant-numeric: tabular-nums;
 }
 #field-opening { color: #f5dfa0; border-color: #a78b55; }
-#field-remaining.afterwave-threat { color: #ffe1a3; border-color: #e1ae62; }
+#field-remaining.afterwave-threat { color: #ffe1a3; border-color: #e1ae62; font-variant-numeric: tabular-nums; }
 #field-remaining.afterwave-pilot { color: #b9ffe8; border-color: #68ab9e; }
 #field-oath { color: #ead9ff; border-color: #9b83b9; }
 #field-oath.oath-missed { color: #ffc4bc; border-color: #ad6a71; }

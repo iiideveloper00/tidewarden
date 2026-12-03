@@ -27,6 +27,7 @@ type HullCause = keyof typeof HULL_CAUSES
 export type HullDamage = Partial<Record<HullCause, number>>
 const EMERGENCY_TIDE_COST = 80
 const AFTERWAVE_SECONDS = 1.8
+export const OPENING_RIPOSTE_WINDOW = 6
 const PILOT_APPROACH_SECONDS = 3.2
 export const AFTERWAVE_RESERVE = 4
 export type { Enemy } from './enemy-behavior'
@@ -89,7 +90,10 @@ export interface WatchEntry {
   loss: number
   damage: HullDamage
   emergencyRepair?: boolean
-  afterwave?: { blocks: number; reserve: number; pilot: boolean }
+  afterwave?: {
+    blocks: number; reserve: number; pilot: boolean; openingArrow?: boolean
+    missedArrow?: 'damage' | 'precision'
+  }
   blocks: number
   precision: number
   riposteHits: number
@@ -357,6 +361,8 @@ export class Game {
       (this.hullLoss > 0 || this.wave === this.oath.end && this.oath.progress === 0)
   }
   private waveCard?: string
+  private stowedRiposte = false
+  get openingArrowReady() { return this.phase === 'upgrade' && this.stowedRiposte }
   private afterwave?: {
     rounds: ReturnType<typeof shot>[]
     incoming: number
@@ -381,7 +387,7 @@ export class Game {
         time = arrival
       }
     }
-    if (first) return { first, count }
+    if (first) return { first, count, time: Math.min(time, tail.until - this.waveTime) }
   }
   get afterwavePilot() { return !!this.afterwave?.pilot && !!this.pilot?.underway }
   private beginAfterwave() {
@@ -405,6 +411,10 @@ export class Game {
       damage: { ...this.hullDamage }, emergencyRepair: this.emergencyRepairUsed || undefined,
       afterwave: tail && (tail.incoming || tail.pilot) ? {
         blocks: this.waveBlocks - tail.startBlocks, reserve: tail.reserve, pilot: tail.pilot,
+        ...(this.stowedRiposte ? { openingArrow: true } : {}),
+        missedArrow: cleared && tail.incoming && !this.stowedRiposte
+          ? this.hullLoss > tail.startLoss ? 'damage' : 'precision'
+          : undefined,
       } : undefined,
       blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
       riposteHits: this.riposteHits,
@@ -657,6 +667,8 @@ export class Game {
     this.precisionAtWaveStart = this.precisionBlocks
     this.precisionUntil = 0
     this.riposteExpiries.length = 0
+    if (this.stowedRiposte) this.riposteExpiries.push(this.time + OPENING_RIPOSTE_WINDOW)
+    this.stowedRiposte = false
     this.riposteHits = this.repairWardUntil = this.wardBlocks = 0
     this.counterCurrent = undefined
     this.breachUntil = 0
@@ -1443,7 +1455,11 @@ export class Game {
         this.overdriveUntil = Math.min(this.time + OVERDRIVE_DURATION, this.overdriveUntil + OVERDRIVE_BLOCK_TIME)
       this.pruneRipostes()
       if (this.riposteExpiries.length === RIPOSTE_CAPACITY) this.riposteExpiries.shift()
-      this.riposteExpiries.push(this.time + RIPOSTE_WINDOW)
+      // A carried arrow can have a longer remaining lifetime than a fresh catch.
+      const expiry = this.time + RIPOSTE_WINDOW
+      if (this.riposteExpiries.length && this.riposteExpiries[0] > expiry)
+        this.riposteExpiries.unshift(expiry)
+      else this.riposteExpiries.push(expiry)
       this.earnDefenseTide(PRECISION_BONUS)
       this.precisionBlocks++
       this.precisionUntil = this.time + PRECISION_FLASH
@@ -1665,8 +1681,10 @@ export class Game {
   }
   private waveEnd() {
     const tail = this.afterwave
-    if (tail?.precision && this.hullLoss === tail.startLoss)
+    if (tail?.precision && this.hullLoss === tail.startLoss) {
       tail.reserve = this.bankTide(AFTERWAVE_RESERVE)
+      this.stowedRiposte = true
+    }
     if (this.oath) {
       const progress = this.oathProgress + Number(this.oath.id === 'guard' && this.hullLoss === 0)
       this.oath.progress = progress

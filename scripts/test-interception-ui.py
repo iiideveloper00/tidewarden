@@ -44,6 +44,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.enemies.clear()
           game.bullets.clear()
         },
+        openingState() { return { time: game.waveTime, angle: game.targetAngle, arrows: game.riposteCount } },
         shootWest() { game.fire(CX - 154, CY, 0, 180, 4, true) },
         flank() { game.fire(CX - 228, CY, 0, 100, 4, true) },
         clearFlank() { for (const p of game.bullets.items) if (p.enemy && p.vx === 100) p.alive = false },
@@ -514,23 +515,39 @@ def play_afterwave(browser, url, screen=None):
     page.wait_for_timeout(320)
     page.evaluate('interceptionFixture.afterwave()')
     notice = page.locator('#field-remaining')
-    expect(notice).to_have_text('餘彈 1 · 東方', timeout=900)
+    expect(notice).to_have_text(re.compile(r'^餘彈 1 · 東方 · \d\.\d 秒$'), timeout=900)
     expect(notice).to_be_in_viewport(ratio=1)
     steer(145, 0)
     expect(page.locator('dialog')).to_have_attribute('data-page', 'upgrade')
     debrief = page.locator('.draft-debrief')
     debrief.locator('summary').tap()
     recap = debrief.locator('.draft-afterwave')
-    expect(recap).to_have_text('收尾攔彈 1 發 · 收尾餘潮 ＋4%')
+    expect(recap).to_have_text('收尾攔彈 1 發 · 收尾餘潮 ＋4% · 留箭接戰 ×1')
+    expect(page.locator('#draft-forecast')).to_contain_text('開場折潮箭 ×1')
     expect(recap).to_have_css('margin-left', '12px')
     if screen:
         page.locator('#toast.shown').wait_for(state='hidden')
         page.screenshot(path=str(screen), animations='disabled')
-    page.locator('[data-action=draft-retire]').tap()
+    page.locator('[data-action=choose]').first.tap()
+    page.locator('[data-action=launch-wave]').tap()
+    opening = page.locator('#rejoin-signal')
+    expect(opening).to_have_text(re.compile(r'[東南西北]+方來潮 · 拖曳迎擊'))
+    expect(opening).to_be_in_viewport(ratio=1)
+    expect(page.locator('#intercept-clock')).to_contain_text('折潮箭')
+    assert page.evaluate('interceptionFixture.openingState()').get('time') == 0
+    directions = ['東', '東南', '南', '西南', '西', '西北', '北', '東北']
+    aim = directions.index(opening.inner_text().split('方')[0]) * math.pi / 4
+    steer(125 * math.cos(aim), 125 * math.sin(aim))
+    aimed = page.evaluate('interceptionFixture.openingState()')
+    assert aimed['time'] == 0 and aimed['arrows'] == 1
+    assert math.cos(aimed['angle'] - aim) > .99, aimed
+    expect(opening).to_be_hidden()
+    page.locator('[data-action=pause]').tap()
     page.locator('dialog [data-action=retire]').tap()
     log = page.locator('.watch-log')
     log.locator('summary').tap()
     expect(log).to_contain_text('收尾餘潮 ＋4%')
+    expect(log).to_contain_text('留箭接戰 ×1')
 
     page.locator('[data-action=home]').tap()
     page.locator('[data-action=map]').first.tap()
