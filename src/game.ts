@@ -197,6 +197,7 @@ export class Game {
     return true
   }
   get surge() { return !!this.activeSurge }
+  get waveOrder() { return this.activeSurge }
   get crossfire() { return this.activeSurge === 'crossfire' }
   get crossfireAngle() { return this.frontAngle + this.crossfireSide * Math.PI }
   private hasOpeningFront(wave: number) { return !!this.passage && (wave === 2 || wave === 4) }

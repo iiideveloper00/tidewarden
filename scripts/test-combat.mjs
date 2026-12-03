@@ -14,8 +14,8 @@ try {
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
   const { flankIntercept, interceptTime, relayArrival, INTERCEPT_RADIUS, REPAIR_WARD_DURATION } = await server.ssrLoadModule('/src/interception.ts')
   const { draftPreview } = await server.ssrLoadModule('/src/draft-preview.ts')
-  const { readWatchScore, recordWatch, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
-  const { splitRecap } = await server.ssrLoadModule('/src/watch-report.ts')
+  const { readWatchScore, recordWatch, timedSplit, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
+  const { splitRecap, watchComparison } = await server.ssrLoadModule('/src/watch-report.ts')
   const dt = 1 / 60
   const origin = { x: CX + 90, y: CY }
   const sound = { play() {}, setScene() {} }
@@ -532,6 +532,9 @@ try {
     assert.deepEqual(readWatchScore(JSON.parse(JSON.stringify(score))), score)
     const old = { ...score, splits: [{ wave: 1, loss: 0, precision: 0, order: undefined }] }
     assert.deepEqual(readWatchScore(old), old)
+    assert.equal(timedSplit(old.splits[0], undefined), undefined)
+    assert.equal(timedSplit(score.splits[0], 'rapid'), undefined)
+    assert.equal(timedSplit(score.splits[0], undefined), 0)
     assert.match(splitRecap(game, { ...score, splits: [{ ...score.splits[0], ms: 1250 }] }), /快 1\.3 秒/)
     const next = { wave: 2, loss: 4, precision: 1, order: 'rapid' }
     const best = { ...score, waves: 2, splits: [...score.splits, next] }
@@ -544,6 +547,10 @@ try {
     game.choose(game.offers[0].id)
     game.waveEnd()
     assert.match(splitRecap(game, best), /接戰不同 · 急潮 → 一般/)
+    const current = watchScore(game)
+    const baseline = { ...best, splits: [{ ...current.splits[0], ms: 1250 }, { ...next, ms: 9000 }] }
+    assert.match(watchComparison(current, baseline, false), /1／1 波更快.*累計 快 1.3 秒/)
+    assert.doesNotMatch(watchComparison(current, old, false), /watch-pace-summary/)
   })
 
   check('開場戰術只在選卡時扣潮汐，潮幕先吸收塔損並在換波消失', () => {

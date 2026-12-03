@@ -9,7 +9,7 @@ import './tide-briefing.css'
 import { dailyOrders, settleOrders } from './daily-orders'
 import { openingBriefing, openingBudget, openingSelection, orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
 import { afterwaveText, hullDamageText, watchComparison, watchReport, splitRecap, nextWatchFocus, vanguardText } from './watch-report'
-import { recordWatch, watchScore, type WatchScore } from './watch-record'
+import { recordWatch, timedSplit, watchScore, type WatchScore } from './watch-record'
 import { departureStatus, salvageCollection, supplyDock, watchRecap } from './salvage-dock'
 import { oathBattleStatus, oathDock, oathSelection } from './oath-dock'
 import { FIND_DUST, FIND_ORDER, FINDS } from './salvage'
@@ -337,6 +337,7 @@ function guide() {
     ['bolt', '開場戰術', '星域與無盡清場後，可花 20% 潮汐部署突擊或潮幕。有方位預報的增援抵達前，可以先拖曳迎擊。'],
     ['pause', '回場先接舵', '暫停後回到戰場時，可先拖曳瞄準。提示消失後，光核移動，戰鬥及技能接著恢復。'],
     ['aim', '迎潮先手', '戰役與無盡出航時，拖向邊緣箭頭，直到顯示「先手炮就緒」。開打後 5 秒內，主炮對來潮一側的第一發會追蹤並造成雙倍傷害。'],
+    ['time', '同潮競速', '重挑同一來潮時，無盡會沿用記錄中的接戰指令，出航前仍可改選。接戰相同且有清場時間時，戰場會顯示距上次清場還有幾秒，逐波戰報則精確到 0.1 秒。'],
     [
       'layers',
       '每波選擇升級',
@@ -485,6 +486,10 @@ function updateDeparture(g: Game) {
   if (g.canCounterCurrent) orders.push('潮汐 ' + tide + '% · 餘潮 ' + reserve + '%')
   if (g.openingArrowReady) orders.push('開場折潮箭 ×1')
   if (spentBurst) orders.push('爆發待補 ' + (100 - tide) + '%')
+  const baseline = previousWatch?.splits.find(split => split.wave === next.wave)
+  const target = timedSplit(baseline, next.order)
+  if (target !== undefined) orders.push('追速 ' + (target / 1000).toFixed(1) + ' 秒')
+  else if (baseline?.ms !== undefined) orders.push('指令不同 · 暫停追速')
   forecast.classList.toggle('tide-spent', spentBurst)
   forecast.textContent = orders.join(' · ')
 }
@@ -495,7 +500,11 @@ function upgrades(reforged = false) {
   cancelAnimationFrame(frameId)
   resetTouch()
   const g = game
-  if (!reforged) stagedUpgrade = undefined
+  if (!reforged) {
+    stagedUpgrade = undefined
+    const order = previousWatch?.splits.find(split => split.wave === g.wave + 1)?.order
+    if (order && !g.isSurgeQueued(order)) g.toggleSurge(order)
+  }
   const comparison = splitRecap(g, previousWatch)
   const previousView = page === 'upgrade' ? readDraftView() : undefined
   const trackedPart = g.trackedPart
@@ -810,9 +819,12 @@ function leave() {
   sprites.warmInHarbor(() => !game && !lesson)
 }
 function hud(force = false) {
-  if (!game) return
-  void catalog(game)
-  lastHud = updateHud(game, lastHud, force, save.records.dailyOrders[game.dailyKey] ?? 0, rejoinTime > 0)
+  const g = game
+  if (!g) return
+  void catalog(g)
+  const split = previousWatch?.splits.find(split => split.wave === g.wave)
+  const pace = timedSplit(split, g.waveOrder)
+  lastHud = updateHud(g, lastHud, force, save.records.dailyOrders[g.dailyKey] ?? 0, rejoinTime > 0, pace)
 }
 function loop(t: number) {
   if (!game || !paint || evaluated) return
@@ -1336,7 +1348,11 @@ document.addEventListener('click', async (e) => {
         $('.draft-orders b').textContent = departureStatus(game)
         updateDeparture(game)
         const match = body.querySelector<HTMLButtonElement>('.match-tide')
-        if (match) match.setAttribute('aria-pressed', String((game.nextThreat.order ?? 'normal') === match.dataset.id))
+        if (match) {
+          const aligned = (game.nextThreat.order ?? 'normal') === match.dataset.id
+          match.setAttribute('aria-pressed', String(aligned))
+          match.textContent = match.textContent!.replace(/^(已對齊|對齊接戰)/, aligned ? '已對齊' : '對齊接戰')
+        }
       }
       break
     }

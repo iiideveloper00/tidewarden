@@ -2,12 +2,16 @@ import type { Game, WatchEntry } from './game'
 
 export const WATCH_LOG_LIMIT = 12
 
-interface WatchSplit {
+export interface WatchSplit {
   wave: number
   loss: number
   precision: number
   ms?: number
   order?: WatchEntry['order']
+}
+
+export function timedSplit(split: WatchSplit | undefined, order: WatchSplit['order']) {
+  return split && split.order === order ? split.ms : undefined
 }
 
 export interface WatchScore {

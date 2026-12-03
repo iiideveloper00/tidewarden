@@ -32,6 +32,10 @@
 .watch-comparison dd span {
   display:inline-block; min-width:3em; margin-inline-start:6px; color:#b2eade; font-size:.8rem;
 }
+.watch-pace-summary {
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 10px;
+  margin:6px 0 0; padding-top:8px; border-top:1px solid #476267; color:#b8e9fd;
+}
 .watch-log summary { min-height:44px; padding:8px 12px; cursor:pointer; list-style:none; }
 .watch-log summary::-webkit-details-marker { display:none; }
 .watch-log summary span::after { content:" ▾"; }

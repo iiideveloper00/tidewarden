@@ -28,7 +28,7 @@ export function battleMarkup(game: Game) {
     ${m==='daily' ? '<div class="sailing-strip daily-strip"><span></span><strong></strong></div>' : ''}
     ${typeof m==='string' && specialModes.includes(m as Special) ? '<div class="sailing-strip mode-strip"><span>'+names[m]+'</span><strong id="mode-signal">'+(game.trial ? rules(game.trial).map(([name])=>name).join(' · ') : '')+'</strong></div>' : ''}
     ${game.weather ? `<div class="sailing-strip" style="--accent:${game.weather.sector.color}"><span>${game.weather.sector.name} · 深潮 ${game.depth}</span><strong id="weather-signal"></strong></div>` : ''}
-    <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，按底部按鈕施放星潮爆發。"></canvas><div id="rejoin-signal" role="status" hidden></div>${game.sea ? '' : `<div class="field-readouts"><div class="field-status"><span id="field-remaining" hidden></span>${m === 'standard' ? '<span id="field-oath" hidden></span>' : ''}${game.canCounterCurrent ? '<span id="field-opening" hidden></span>' : ''}</div><div id="field-chain" hidden><b></b><span id="overdrive-clock" hidden></span><progress max="100" aria-label="連擊剩餘時間"></progress></div></div>`}${game.passage ? '<div id="pilot-signal" hidden>'+icon('flag',18)+'<div><small>'+PILOT_BOATS[game.passage.sector]+'</small><span role="status"></span></div><b></b></div>' : ''}</div>
+    <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，按底部按鈕施放星潮爆發。"></canvas><div id="rejoin-signal" role="status" hidden></div>${game.sea ? '' : `<div class="field-readouts"><div class="field-status"><span id="field-remaining" hidden></span>${m === 'standard' ? '<span id="field-oath" hidden></span>' : ''}${game.canCounterCurrent ? '<span id="field-opening" hidden></span><span id="field-pace" hidden></span>' : ''}</div><div id="field-chain" hidden><b></b><span id="overdrive-clock" hidden></span><progress max="100" aria-label="連擊剩餘時間"></progress></div></div>`}${game.passage ? '<div id="pilot-signal" hidden>'+icon('flag',18)+'<div><small>'+PILOT_BOATS[game.passage.sector]+'</small><span role="status"></span></div><b></b></div>' : ''}</div>
     ${game.sea ? '' : `<div class="defense-bar"><div class="intercept-strip"><span>${game.canCounterCurrent ? '攔彈反潮' : '連續攔彈'}</span><b id="intercept-count"></b><progress class="intercept-meter" max="${INTERCEPT_WINDOW}" value="0" aria-label="續攔剩餘時間"></progress><small id="intercept-clock"></small><b id="tide-reserve" hidden></b></div>${game.canCounterCurrent ? '<button id="relay" data-action="relay" aria-describedby="relay-tip"><strong>留燈擋彈</strong><small id="relay-tip"></small></button>' : ''}</div>`}
     <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button>${game.sea ? '' : '<button id="repair-tide" data-action="repair-tide" aria-describedby="repair-tip"><strong>回護</strong><small id="repair-tip"></small></button>'}</div><div class="wavefront" aria-hidden="true" hidden></div>
    </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
@@ -44,7 +44,19 @@ export function loadoutMarkup(g: Game) {
     : '<p class="muted">通過第一波後選擇升級。</p>'
 }
 
-export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false) {
+export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false, paceMs?: number) {
+  const pace = document.getElementById('field-pace')
+  if (pace) {
+    const remaining = (paceMs ?? 0) - g.waveTime * 1000
+    const label = paceMs === undefined || g.phase !== 'battle' || rejoining ? ''
+      : remaining >= 0 ? '距上次清場 ' + Math.ceil(remaining / 1000) + ' 秒'
+        : '超過上次 ' + Math.ceil(-remaining / 1000) + ' 秒'
+    if (pace.textContent !== label) {
+      pace.textContent = label
+      pace.hidden = !label
+      pace.dataset.late = String(remaining < 0)
+    }
+  }
   const chain = g.combo > 1 ? Math.ceil(100 * Math.max(0, g.comboTime) / g.comboWindow) : 0
   const burstReady = !rejoining && g.canBurst
   let burstTip = '擊破與攔彈蓄潮'
