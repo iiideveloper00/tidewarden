@@ -228,6 +228,21 @@ export class Renderer {
     c.arc(x, y, r, 0, TAU)
     c.stroke()
   }
+  private drawRelayLinkLane(c: CanvasRenderingContext2D) {
+    c.beginPath()
+    for (const y of [-5, 5]) {
+      c.moveTo(-15, y)
+      c.lineTo(-11, y - 4)
+      c.lineTo(-7, y)
+      c.lineTo(-11, y + 4)
+      c.closePath()
+    }
+    c.lineWidth = 4
+    c.strokeStyle = '#0b1722'
+    c.stroke()
+    c.fillStyle = RELAY_COLOR
+    c.fill()
+  }
   private drawSwitchLane(c: CanvasRenderingContext2D) {
     c.beginPath()
     c.moveTo(11, -6)
@@ -779,6 +794,7 @@ export class Renderer {
       const lamp = g.weather?.active('gravity') ? undefined : g.relay
       const covered = !!lamp && relayCovers(crossing, g.bullets.items, lamp, RELAY_RADIUS, g.slow)
       const flankCovered = !!lamp && !!flank && relayCovers(flank.round, g.bullets.items, lamp, RELAY_RADIUS, g.slow)
+      const showLink = !rejoining && !g.weather?.active('gravity')
       if (g.canCounterCurrent && g.interceptCount === INTERCEPT_TARGET - 1) {
         const boss = g.boss
         const visibleBoss = boss?.alive && !boss.hidden && !boss.submerged ? boss : undefined
@@ -847,7 +863,9 @@ export class Renderer {
         c.lineWidth = 2
         c.stroke()
         if (flankCovered) this.drawCoveredLane(c)
-        if (swap) this.drawSwitchLane(c)
+        if (showLink && !flankCovered && g.canLinkRelay(flank.round, roundTravelTime(flank.time, g.slow)))
+          this.drawRelayLinkLane(c)
+        else if (swap) this.drawSwitchLane(c)
         c.restore()
       }
       const blockRadius = 13 + g.lv('blade') * 2
@@ -877,7 +895,9 @@ export class Renderer {
       c.lineWidth = 2
       c.stroke()
       if (covered) this.drawCoveredLane(c)
-      if (swap) this.drawSwitchLane(c)
+      if (showLink && !covered && g.canLinkRelay(crossing, roundTravelTime(crossingTime, g.slow)))
+        this.drawRelayLinkLane(c)
+      else if (swap) this.drawSwitchLane(c)
       c.restore()
     }
     if (g.counterCurrent) drawCounterArc(c, g.counterCurrent, g.time, g.save.quietLight)

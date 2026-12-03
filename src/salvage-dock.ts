@@ -72,6 +72,7 @@ export function watchRecap(g: Game) {
   const defense = [
     g.relayPlaced && '留燈攔 '+g.relayCatches+' 發',
     g.relayArrow && '滿燈裝填折潮箭',
+    g.relayLink && '雙線合防 · 啟動超頻',
     g.relayRefund > 0 && (g.relayCatches === RELAY_CAPACITY ? '滿燈回潮 ＋' : '收燈回潮 ＋')+Math.round(g.relayRefund * 10) / 10+'%',
     g.wardBlocks > 0 && '回護擋彈 '+g.wardBlocks+' 發',
     g.counterSwept > 0 && '反潮掃彈 '+g.counterSwept+' 發',

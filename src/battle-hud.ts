@@ -48,7 +48,6 @@ export function loadoutMarkup(g: Game) {
 }
 
 export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false, paceTarget?: WatchSplit, sprintMark?: number, samePlan = false) {
-  updateCaptainHud(g, rejoining)
   const pace = document.getElementById('field-pace')
   if (pace) {
     const combat = paceTarget?.combatMs !== undefined
@@ -104,6 +103,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
       if ((p.x - CX) ** 2 + (p.y - CY) ** 2 <= radiusSquared) nearby++
     }
   }
+  updateCaptainHud(g, rejoining, hostile)
   if (g.sea) burstTip = g.tide >= 100 ? '輕點引來附近燈火' : '水波正在散開'
   else if (g.tide >= 100) {
     const boss = g.boss
@@ -234,6 +234,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   const precision = g.time < g.precisionUntil
   const switchLabel = rejoining ? '' : g.time < g.switchUntil ? '換線成功'
     : g.laneSwitchTime > 0 ? '換線 ' + Math.ceil(g.laneSwitchTime) + ' 秒' : ''
+  const relayLinked = !rejoining && g.time < g.relayLinkFlash
+  const relayLink = rejoining ? 0 : Math.ceil(g.relayLinkTime)
   const riposte = Math.ceil(g.firstRiposteTime)
   const riposteCount = g.riposteCount
   const sweepFeedback = g.counterLastSweep && g.counterCurrent && g.time < g.counterCurrent.until + 0.5
@@ -242,7 +244,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     ? (Math.ceil(g.pilot.remaining * 10) / 10).toFixed(1)
     : String(Math.ceil(g.pilot.remaining)))
   const key = [
-    burstTip, burstReady, bossFinish, repairTip, repairCost, g.criticalHull, g.canRepairTide, wardClock, rejoining, precision, switchLabel, riposte, riposteCount, g.tideReserve, g.surgeSeal,
+    burstTip, burstReady, bossFinish, repairTip, repairCost, g.criticalHull, g.canRepairTide, wardClock, rejoining, precision, switchLabel, relayLink, relayLinked, riposte, riposteCount, g.tideReserve, g.surgeSeal,
     g.wave,
     g.kills,
     Math.ceil(g.hp),
@@ -336,15 +338,18 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const count = $('#intercept-count')
     count.textContent = g.interceptCount + '／' + INTERCEPT_TARGET
     const primed = g.canCounterCurrent && g.interceptCount === INTERCEPT_TARGET - 1
-    count.previousElementSibling!.textContent = primed ? '下發反潮' : switchLabel || (g.canCounterCurrent ? '攔彈反潮' : '連續攔彈')
+    count.previousElementSibling!.textContent = primed ? '下發反潮' : relayLink ? '合防 ' + relayLink + ' 秒'
+      : switchLabel || (g.canCounterCurrent ? '攔彈反潮' : '連續攔彈')
     count.parentElement!.classList.toggle('active', g.interceptCount > 0)
     const counter = g.canCounterCurrent && g.counterCurrent && g.time < g.counterCurrent.until
     count.parentElement!.classList.toggle('countering', !!counter)
     count.parentElement!.classList.toggle('precision', precision || riposte > 0)
     count.parentElement!.classList.toggle('lane-switch', !primed && !!switchLabel)
     const interceptClock = $('#intercept-clock')
-    interceptClock.textContent = sweepFeedback ? '反潮掃彈 ' + sweepFeedback + ' 發'
+    count.parentElement!.classList.toggle('relay-link', !!relayLink || relayLinked)
+    interceptClock.textContent = relayLinked ? '雙線合防 · 超頻' : sweepFeedback ? '反潮掃彈 ' + sweepFeedback + ' 發'
       : riposte ? '折潮箭 ×'+riposteCount+' · '+(riposteCount === 2 ? '先 ' : '')+riposte+' 秒'
+      : relayLink ? '換線精準攔截'
       : precision ? '精準攔截' : counter ? '沿彈道反擊'
       : g.interceptCount ? Math.ceil(g.interceptTime) + ' 秒內續攔' : '循金箭頭攔彈'
     const reserve = $('#tide-reserve')

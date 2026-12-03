@@ -367,6 +367,53 @@ try {
     }
   })
 
+  check('雙線合防要求先由燈接塔彈，再在時限內換線精準攔，每波一次', () => {
+    const prepare = mode => {
+      const g = new Game(run().save, sound, mode, 17)
+      g.tide = 100
+      g.cores[0].x = CX + 135
+      g.cores[0].y = CY
+      g.placeRelay()
+      g.cores[0].x = CX - 135
+      return g
+    }
+    const lampShot = (g, y = CY) => {
+      g.fire(CX + 150, y, Math.PI, 120, 4, true)
+      g.shotStep(g.bullets.items.at(-1), dt)
+    }
+    const west = { x: CX - 135, y: CY, vx: 120, vy: 0 }
+    const g = prepare('standard')
+    lampShot(g, CY + 25)
+    assert.equal(g.relayLinkTime, 0)
+    lampShot(g)
+    assert.equal(g.relayLinkTime, 4)
+    assert.equal(g.canLinkRelay(west, 4), false)
+    g.intercept({ ...west, x: CX - 110 })
+    g.intercept({ ...west, x: CX + 135, vx: -120 })
+    assert.equal(g.overdriveTime, 0)
+    g.time = 1
+    g.intercept(west)
+    assert.equal(g.overdriveTime, OVERDRIVE_DURATION)
+    assert.equal(g.overdrives, 1)
+    assert.equal(g.relayLinkTime, 0)
+    lampShot(g)
+    g.intercept(west)
+    assert.equal(g.overdrives, 1)
+    g.waveEnd()
+    assert.equal(g.watchEntries().at(-1).relayLink, true)
+    g.choose(g.offers[0].id)
+    assert.equal(g.relayLink, false)
+    const expired = prepare('standard')
+    lampShot(expired)
+    expired.time = 4
+    expired.intercept(west)
+    assert.equal(expired.overdrives, 0)
+    const sprint = prepare('sprint')
+    lampShot(sprint)
+    sprint.intercept(west)
+    assert.equal(sprint.overdrives, 0)
+  })
+
   check('留燈預報遵守容量，部分回潮在熄燈與清場都只結算一次', () => {
     for (const end of ['expiry', 'clear', 'sprint']) {
       const g = end === 'sprint' ? new Game(run().save, sound, 'sprint', 17) : run()

@@ -403,6 +403,7 @@ function guide() {
   if (!game || game.canCounterCurrent) rows.push(
     ['shield', '塔身告急時回護', '耐久剩 25% 或以下時，每波可用 80% 至未滿 100% 的潮汐緊急回護一次。仍可清除塔身附近敵彈並展開護環。受傷時塔旁的粉色箭頭會指出來向，整備和戰報會列出塔損來源。'],
     ['flag', '留燈與移燈', '花 30% 蓄潮把燈放在光核位置。每波可放一盞，持續 5 秒，擋滿 3 發便回潮 12%。光核移到燈圈外後，可點「移燈續亮」免費搬動一次，保留攔彈容量並延長 1.5 秒，剩餘時間最多 5 秒。戰役與無盡中，光核旁的藍色點圈和按鈕會預估現有敵彈能接幾發。到期或清場時，接一至兩發每發回潮 3%；接滿三發會再裝填一支折潮箭，下次主炮鎖敵時射出。引力潮象中暫停落點預報。'],
+    ['bolt', '雙線合防', '星域戰役與無盡守夜中，留燈攔下撞塔來彈後會出現 4 秒合防倒數。沿藍色雙菱形提示換線，用光核在外圈精準攔截另一路，就能啟動 3 秒超頻。每波可成功一次。'],
     ['bolt', '接力與超頻', '清空當前敵群且還有增援時，連擊最多暫停 1.25 秒，可先換邊迎敵。每累積 8 連擊，主光核射速提升 30%，持續 3 秒。精準攔彈可延長仍在計時的連擊 0.7 秒。'],
     ['wave', '看增援換邊', '戰場邊緣的箭頭和讀秒會預告下一批第一隻敵人的來向。藍色單箭頭是一般增援，紫色雙箭頭是裂潮。'],
     ['aim', '掃尾接連擊', '剩 1–3 隻時，準星會指向距光核最近的可見敵人。虛線代表要靠近，實線代表已在主炮射程內。掃尾與增援空檔共用每次擊破最多 1.25 秒的連擊寬限。'],
@@ -482,6 +483,7 @@ function pause() {
     ${game.oath ? '<p class="pause-order">'+oathBattleStatus(game)+'</p>' : ''}
     ${game.surgeSeal ? '<p class="pause-order">潮印就緒 · 爆發加傷並回潮，回護增加修復與清彈範圍。</p>' : ''}
     ${game.relay ? '<p class="pause-order">留燈 · 還可擋 '+game.relay.capacity+' 發 · '+Math.ceil(game.relay.remaining)+' 秒 · '+(game.relayShifted ? '已移燈' : '可移一次')+'</p>' : ''}
+    ${game.relayLinkTime ? '<p class="pause-order">雙線合防 · '+Math.ceil(game.relayLinkTime)+' 秒內沿雙菱形提示換線，精準攔截可啟動超頻。</p>' : ''}
     ${game.salvage?.stage === 'working' ? '<p class="pause-order">'+FINDS[game.salvage.kind].name+' · '+FINDS[game.salvage.kind].hint+'</p>' : ''}
     ${game.sea ? '' : `<details class="pause-gear"><summary>本局裝配與戰況</summary><p>擊破 ${format(game.kills)}　·　護盾 ${game.shield} 格　·　最高連擊 ×${game.bestCombo}</p>${game.mode === 'standard' ? '<p>本局最長無損 '+game.bestClean+' 波 · 打撈 '+game.findsTotal+' 件 · 換補券 '+game.vouchers+' 張</p>' : ''}${game.passage ? '<p>燈船入港 '+game.escorted+'／2　·　待用燈芯 '+game.wicks+'</p>' : ''}<div>${loadoutMarkup(game)}</div></details>`}
     <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button>${practice ? '<button class="secondary" data-action="sprint-practice-retry">重練這一波</button>' : ''}${game.sea?'':'<button class="secondary" data-action="archive">'+icon('archive',16)+'暗潮圖鑑</button><button class="secondary" data-action="guide">'+icon('book',16)+'操作指南</button>'}<button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="${practice ? 'sprint-rig' : 'retire'}">${practice ? '返回疾潮短航' : '結算並返航'}</button></div>`,
@@ -771,12 +773,15 @@ async function finish(retired = false) {
   const replayLabel = voyage.passage ? '重挑同一來潮' : voyage.sea ? '再聽一程' : '再次守夜'
   const share = `<button class="share-entry secondary" data-action="share-card">${icon('share',18)}${mode === 'standard' ? '製作分享圖' : '製作戰績分享圖'}</button>`
   const rematch = mode === 'standard' ? '<button class="secondary" data-action="rematch">'+icon('flag',16)+'重挑同一來潮</button>' : ''
-  const actions = sprint ? `<div class="report-extras">${share}<button class="secondary" data-action="home">返回甲板</button></div>
-    <div class="result-actions sprint-repeat"><button class="secondary" data-action="sprint-rig">更換配裝</button><button class="primary" data-action="again">${icon('play',16)}再跑一航</button></div>` : `<div class="result-actions">${voyage.passage
-    ? `<button class="secondary" data-action="result-map">${icon('branch',16)}返回星圖</button>
-      <button class="${next ? 'secondary' : 'primary'}" data-action="again">${icon('play',15)}${replayLabel}</button>
-      ${next ? `<button class="primary next-passage" data-action="next-passage">${icon('play',15)}前往${next.name}</button>` : ''}`
-    : `${score ? rematch : share+'<button class="secondary" data-action="home">返回甲板</button>'}<button class="primary" data-action="again">${icon('play',15)}${mode === 'standard' ? '迎戰新來潮' : replayLabel}</button>`}</div>`
+  const homeAction = '<button class="secondary" data-action="home">返回甲板</button>'
+  const retry = `<button class="${next ? 'secondary' : 'primary'}" data-action="again">${icon('play',15)}${mode === 'standard' ? '迎戰新來潮' : replayLabel}</button>`
+  const actions = sprint ? `<div class="report-extras">${share}${homeAction}</div>
+    <div class="result-actions sprint-repeat"><button class="secondary" data-action="sprint-rig">更換配裝</button><button class="primary" data-action="again">${icon('play',16)}再跑一航</button></div>` : `<div class="report-extras">${share}
+    ${voyage.passage || score ? homeAction : ''}${next ? retry : ''}</div>
+    <nav class="result-actions report-dock" aria-label="返航後操作">${voyage.passage
+    ? `<button class="secondary" data-action="result-map">${icon('branch',16)}返回星圖</button>${next
+      ? `<button class="primary" data-action="next-passage">${icon('play',15)}前往${next.name}</button>` : retry}`
+    : (score ? rematch : homeAction) + retry}</nav>`
   if (voyage.sea) {
     modal('result','禪模式 · 水面拾燈',outcome,ribbons+'<p class="voyage-lead">燈火已靠岸。這是你第 '+save.records.zenVisits+' 次靜海航行。</p>'+actions,false)
     return
@@ -795,7 +800,6 @@ async function finish(retired = false) {
     <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
     <div class="report-chips">${combatChips(r)}</div>${damageChart(r.weapons,'本局武器傷害')}
     ${voyageMedals.length ? '<details class="awards-report"><summary>'+icon('star',17)+' 本航次獲得 '+voyageMedals.length+' 枚勳章<span>＋'+voyageMedals.reduce((sum,m)=>sum+m.dust,0)+' 星塵</span></summary>'+voyageMedals.map(m=>'<p>'+icon(m.icon,16)+m.title+'<b>'+(m.skin ? CORES[m.skin].name+'光核 · ' : '')+'＋'+m.dust+'</b></p>').join('')+'</details>' : ''}
-    ${voyage.passage || score ? '<div class="report-extras">'+share+'<button class="secondary" data-action="home">返回甲板</button></div>' : ''}
     ${score ? '<button class="secondary report-tide-code" data-action="report-tide-code">'+icon('share',16)+'分享來潮潮碼</button>' : ''}${actions}`,
     false,
   )

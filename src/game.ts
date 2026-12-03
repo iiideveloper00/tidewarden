@@ -112,6 +112,7 @@ export interface WatchEntry {
   relayCatches?: number
   relayRefund?: number
   relayArrow?: boolean
+  relayLink?: boolean
   wardBlocks?: number
   card?: string
   order?: SurgeOrder
@@ -282,6 +283,14 @@ export class Game {
   relayCatches = 0
   relayRefund = 0
   relayArrow = false
+  relayLink = false
+  relayLinkFlash = 0
+  private relayLane?: { angle: number; until: number }
+  get relayLinkTime() { return this.relayLane ? Math.max(0, this.relayLane.until - this.time) : 0 }
+  canLinkRelay(round: { vx: number; vy: number }, delay = 0) {
+    return !!this.relayLane && this.relayLinkTime > delay &&
+      switchesLane(this.relayLane.angle, round.vx, round.vy)
+  }
   get hasRelayBonuses() { return this.mode === 'standard' || !!this.passage }
   get relayPlacementForecast() {
     const shift = this.canShiftRelay
@@ -491,6 +500,7 @@ export class Game {
       relayCatches: this.relayPlaced ? this.relayCatches : undefined,
       relayRefund: this.relayRefund || undefined,
       relayArrow: this.relayArrow || undefined,
+      relayLink: this.relayLink || undefined,
       wardBlocks: this.wardBlocks || undefined,
       order: this.activeSurge, dust: this.waveSurgeDust,
       salvage: this.salvage && { name: FINDS[this.salvage.kind].find, stage: this.salvage.stage },
@@ -757,6 +767,9 @@ export class Game {
     this.waveStartOverdrives = this.overdrives
     this.relay = undefined
     this.relayPlaced = this.relayShifted = this.relayArrow = this.carryingCombo = false
+    this.relayLink = false
+    this.relayLinkFlash = 0
+    this.relayLane = undefined
     this.relayCatches = this.relayRefund = this.comboRelay = 0
     this.overdriveUntil = 0
     this.interceptCount = this.interceptTime = 0
@@ -1382,10 +1395,7 @@ export class Game {
     this.comboRelay = COMBO_RELAY_TIME
     this.carryingCombo = false
     if (this.canCounterCurrent && this.combo % OVERDRIVE_STEP === 0) {
-      this.overdriveUntil = this.time + OVERDRIVE_DURATION
-      this.overdrives++
-      this.audio.play('overdrive', this.cores[0].x)
-      this.ripple(this.cores[0].x, this.cores[0].y, 42, '#c9a5ff')
+      this.startOverdrive()
     }
     this.tide = Math.min(
       100,
@@ -1604,6 +1614,13 @@ export class Game {
       ? '滿燈回潮 ＋' + Number(this.relayRefund.toFixed(1)) + '%' : '滿燈 · 潮已滿'
     this.notify(clamp(relay.x, 65, W - 65), relay.y - 24, label, RELAY_COLOR)
   }
+  private startOverdrive() {
+    const core = this.cores[0]
+    this.overdriveUntil = this.time + OVERDRIVE_DURATION
+    this.overdrives++
+    this.audio.play('overdrive', core.x)
+    this.ripple(core.x, core.y, 42, '#c9a5ff')
+  }
   private intercept(p: ReturnType<typeof shot>) {
     this.blocks++
     this.audio.play('block', p.x)
@@ -1635,6 +1652,7 @@ export class Game {
       }
     }
     if (precision) {
+      const linked = this.canLinkRelay(p)
       const before = this.overdriveUntil
       if (this.overdriveTime > 0)
         this.overdriveUntil = Math.min(this.time + OVERDRIVE_DURATION, this.overdriveUntil + OVERDRIVE_BLOCK_TIME)
@@ -1656,8 +1674,15 @@ export class Game {
       this.precisionUntil = this.time + PRECISION_FLASH
       this.audio.play(crossed ? 'laneSwitch' : 'precision', p.x)
       this.ripple(p.x, p.y, 25, '#8dffdc', 0.4)
+      if (linked) {
+        this.relayLane = undefined
+        this.relayLink = true
+        this.relayLinkFlash = this.time + 1.2
+        this.startOverdrive()
+        this.haptics.play('block', this.save.haptics)
+      }
       this.notify(clamp(p.x, 62, W - 62), p.y - 18,
-        crossed ? (this.interceptCount === 0 ? '換線反潮' : '換線攔截') + (gained ? ' ＋' + Number(gained.toFixed(1)) + '%' : '')
+        linked ? '雙線合防 · 超頻' : crossed ? (this.interceptCount === 0 ? '換線反潮' : '換線攔截') + (gained ? ' ＋' + Number(gained.toFixed(1)) + '%' : '')
           : this.interceptCount === 0 ? '精準反潮' : this.overdriveUntil > before ? '攔截續超頻' : '精準攔截',
         crossed ? '#c8b3ff' : '#8dffdc')
     }
@@ -1811,6 +1836,8 @@ export class Game {
       if (relay && d2(p, relay) <= RELAY_RADIUS ** 2) {
         p.alive = false
         this.relayCatches++
+        if (this.hasRelayBonuses && !this.relayLink && Number.isFinite(hullArrival(p, this.slow)))
+          this.relayLane = { angle: Math.atan2(-p.vy, -p.vx), until: this.time + SWITCH_WINDOW }
         this.audio.play('relayCatch', p.x)
         this.ripple(p.x, p.y, 18, RELAY_COLOR, 0.28)
         if (--relay.capacity === 0) this.settleRelay()

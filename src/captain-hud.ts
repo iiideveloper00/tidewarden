@@ -21,6 +21,7 @@ export const captainMarkup = `<section class="captain-readout" aria-label="首�
     <i></i><b class="captain-threshold"></b><b class="captain-threshold"></b><em hidden></em>
   </div>
   <p class="captain-cue" hidden></p>
+  <p class="captain-clearance" hidden></p>
   <div class="captain-breach" hidden><span></span><progress max="${BREACH_WINDOW}" aria-label="追擊破綻剩餘時間"></progress></div>
 </section>`
 
@@ -28,7 +29,7 @@ function write(node: Element, label: string) {
   if (node.textContent !== label) node.textContent = label
 }
 
-export function updateCaptainHud(g: Game, rejoining: boolean) {
+export function updateCaptainHud(g: Game, rejoining: boolean, hostileRounds: number) {
   const root = document.querySelector<HTMLElement>('.captain-readout')
   if (!root) return
   const boss = g.boss
@@ -40,11 +41,13 @@ export function updateCaptainHud(g: Game, rejoining: boolean) {
   const meter = root.querySelector<HTMLElement>('.captain-meter')!
   const breach = root.querySelector<HTMLElement>('.captain-breach')!
   const cue = root.querySelector<HTMLElement>('.captain-cue')!
+  const clearance = root.querySelector<HTMLElement>('.captain-clearance')!
   const heading = root.querySelector('.captain-line strong')!
   const detail = root.querySelector('.captain-line span')!
   meter.hidden = aftermath
   root.classList.toggle('aftermath', aftermath)
   if (!boss?.alive) {
+    clearance.hidden = true
     const guards = g.enemies.items.reduce((count, enemy) => count + Number(enemy.alive), 0)
     write(heading, '首領擊破')
     write(detail, guards ? '護衛 ' + guards : '')
@@ -63,6 +66,15 @@ export function updateCaptainHud(g: Game, rejoining: boolean) {
   const full = g.tide >= 100
   const threshold = full ? g.burstBossDamage(boss) : 0
   const finish = full && boss.hp <= threshold
+  const forecast = full && !rejoining && g.canCounterCurrent
+  let guards = 0
+  if (forecast)
+    for (const e of g.enemies.items) if (e.alive && e.boss < 0) guards++
+  const rounds = forecast ? hostileRounds : 0
+  const clearText = [guards ? '清 ' + guards + ' 護衛' : '', rounds ? '消 ' + rounds + ' 發敵彈' : '',
+    forecast && g.burstHeal > 0 ? '回復 ' + Math.ceil(g.burstHeal) + ' 耐久' : ''].filter(Boolean).join(' · ')
+  write(clearance, clearText ? '爆發 · ' + clearText : '')
+  clearance.hidden = !clearText
   const remaining = g.bossBreach
   const focused = !rejoining && !!g.breachTarget
   root.style.setProperty('--captain-color', g.save.colorAssist ? '#f4b6cb' : info.color)

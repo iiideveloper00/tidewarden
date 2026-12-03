@@ -271,6 +271,8 @@ def campaign(page, relative):
     expect(log.locator('li').last).to_contain_text('燈船入港')
     next_route = button(page, 'next-passage')
     expect(next_route).to_have_text('前往垂井雙星')
+    expect(page.locator('.report-dock')).to_be_in_viewport(ratio=1)
+    assert next_route.bounding_box()['height'] >= 48
     next_route.tap()
     expect(page.locator('#hud-wave')).to_have_text('01／5')
     expect(page.locator('.sailing-strip')).to_contain_text('垂井雙星 · 深潮 0')

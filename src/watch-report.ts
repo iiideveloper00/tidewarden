@@ -146,6 +146,7 @@ export function watchReport(game: Game, previous?: WatchScore) {
         entry.order && (entry.order === 'crossfire' ? '裂潮' : '急潮') + (entry.dust ? ' ＋'+entry.dust+' 星塵' : ''),
         haul, !entry.afterwave?.pilot && pilot, opening, entry.relayCatches !== undefined && '留燈攔 '+entry.relayCatches+' 發',
         entry.relayArrow && '滿燈裝填折潮箭',
+        entry.relayLink && '雙線合防 · 啟動超頻',
         entry.relayRefund && (entry.relayCatches === RELAY_CAPACITY ? '滿燈回潮 ＋' : '收燈回潮 ＋')+Math.round(entry.relayRefund * 10) / 10+'%',
         entry.wardBlocks && '回護擋彈 '+entry.wardBlocks+' 發',
         entry.emergencyRepair && '已用緊急回護',

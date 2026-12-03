@@ -1375,6 +1375,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 }
 .captain-meter.finish em { background: #ffdf9c; }
 .captain-cue { margin: 0; color: #c8e5ed; }
+.captain-clearance { margin: 0; color: #aff5df; font-variant-numeric: tabular-nums; }
 .captain-cue.warning, .captain-meter.finish + .captain-cue, .captain-breach { color: #ffe0a1; }
 .captain-breach {
   border-top: 1px solid #725841; padding-top: 5px; flex-wrap: wrap; gap: 4px 8px;
@@ -1429,6 +1430,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 .intercept-strip.countering { background: #463825; color: #fff1c9; }
 .intercept-strip.precision { background: #15322e; color: #a8ffe4; }
 .intercept-strip.lane-switch > span { color: #dbcaff; }
+.intercept-strip.relay-link > :is(span, small) { color: #c4ddff; font-weight: 700; }
 #tide-reserve { border-inline-start: 1px solid #466761; padding-inline-start: 7px; color: #a8ffe4; white-space: nowrap; }
 #tide-reserve.full { color: #ffe1a1; }
 #surge-seal { color: #ffe1a1; white-space: nowrap; }

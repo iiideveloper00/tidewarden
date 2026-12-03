@@ -99,6 +99,14 @@ dialog.sheet { scroll-padding-block:12px calc(52px + env(safe-area-inset-bottom)
 .practice-entry .ico:last-child { margin-left:auto; }
 .practice-entry .ico:first-child { margin-left:9px; }
 .report-screen .result-actions { display:grid; grid-template-columns:1fr 1fr; gap:7px; bottom:0; padding-bottom:max(10px,env(safe-area-inset-bottom)); }
+.report-screen .result-actions.report-dock {
+  grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);
+  margin-inline:-4px;
+  padding:8px 4px max(6px,env(safe-area-inset-bottom));
+  border-top:1px solid #3c575c;
+  box-shadow:0 -5px 14px #0a152199;
+}
+.report-screen .report-dock button { min-height:48px; min-width:0; padding-inline:6px; }
 .result-actions .share-entry { grid-column:1/-1; }
 .result-actions .next-passage { grid-column:1/-1; min-height:48px; }
 .report-extras { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 6px; }
