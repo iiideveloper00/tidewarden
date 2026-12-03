@@ -6,6 +6,7 @@ export const RELAY_SHIFT_EXTENSION = 1.5
 export const RELAY_RADIUS = 40
 export const RELAY_CAPACITY = 3
 export const RELAY_REFUND = 12
+export const RELAY_PARTIAL_REFUND = 3
 export const RELAY_COLOR = '#a5c9ff'
 
 export interface RelayLight extends Point {

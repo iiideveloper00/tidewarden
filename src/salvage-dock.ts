@@ -1,3 +1,4 @@
+import { RELAY_CAPACITY } from './relay'
 import { FAMILIES, type Family } from './data'
 import { CLEAN_TIDE, CLEAN_WAVES, SURGE_DUST, SURGE_CLEAN_DUST, CROSSFIRE_DUST, CROSSFIRE_CLEAN_DUST, SURGE_PRECISION, type Game } from './game'
 import { icon } from './icons'
@@ -70,7 +71,8 @@ export function watchRecap(g: Game) {
     (g.surgeBonus === 'clean' ? ' · 含無損獎金' : g.surgeBonus === 'precision' ? ' · 含精準獎金' : '') : ''
   const defense = [
     g.relayPlaced && '留燈攔 '+g.relayCatches+' 發',
-    g.relayRefund > 0 && '滿燈回潮 ＋'+Math.round(g.relayRefund * 10) / 10+'%',
+    g.relayArrow && '滿燈裝填折潮箭',
+    g.relayRefund > 0 && (g.relayCatches === RELAY_CAPACITY ? '滿燈回潮 ＋' : '收燈回潮 ＋')+Math.round(g.relayRefund * 10) / 10+'%',
     g.wardBlocks > 0 && '回護擋彈 '+g.wardBlocks+' 發',
     g.counterSwept > 0 && '反潮掃彈 '+g.counterSwept+' 發',
     g.sealBursts > 0 && '潮印爆發 '+g.sealBursts+' 次',

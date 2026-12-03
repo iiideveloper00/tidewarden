@@ -896,6 +896,24 @@ export class Renderer {
     c.globalAlpha = 1
     this.wake(col)
     if (g.relay) drawRelay(c, g.relay)
+    const relayForecast = this.practice || rejoining ? undefined : g.relayPlacementForecast
+    if (relayForecast) {
+      const core = g.cores[0]
+      c.save()
+      c.globalCompositeOperation = 'source-over'
+      c.strokeStyle = RELAY_COLOR
+      c.globalAlpha = 0.8
+      c.lineWidth = 1.5
+      c.setLineDash([2, 5])
+      c.beginPath()
+      c.arc(core.x, core.y, RELAY_RADIUS, 0, TAU)
+      c.stroke()
+      c.setLineDash([])
+      c.fillStyle = RELAY_COLOR
+      for (let i = 0; i < relayForecast; i++)
+        c.fillRect(core.x + (i - (relayForecast - 1) / 2) * 8 - 2, core.y + 25, 4, 3)
+      c.restore()
+    }
     if (g.pilot) drawPilotLights(c, g.pilot, g.time, g.save.quietLight, g.weather!.sector.color)
     if (g.salvage) drawSalvage(c, g.salvage)
     const incoming = this.practice ? undefined : g.reinforcementAngle

@@ -211,8 +211,10 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const shift = g.canShiftRelay
     const seconds = light ? Math.ceil(light.remaining) : 0
     const shifted = shift ? Math.ceil(g.shiftedRelayTime) : seconds
-    const tip = light ? light.capacity + ' 發 · ' + seconds + (shifted > seconds ? '→' + shifted : '') + ' 秒'
-      : g.relayRefund > 0 ? '回潮 ＋' + Math.round(g.relayRefund * 10) / 10 + '%'
+    const forecast = rejoining ? undefined : g.relayPlacementForecast
+    const tip = forecast ? '預接 ' + forecast + ' 發' + (light ? ' · ' + shifted + ' 秒' : ' · ' + RELAY_COST + '%')
+      : light ? light.capacity + ' 發 · ' + seconds + (shifted > seconds ? '→' + shifted : '') + ' 秒'
+      : g.relayRefund > 0 ? (g.relayCatches < RELAY_CAPACITY ? '收燈 ＋' : '回潮 ＋') + Math.round(g.relayRefund * 10) / 10 + '%'
         : g.relayPlaced ? '本波攔 ' + g.relayCatches + ' 發' : RELAY_COST + '% · 返' + RELAY_REFUND + '%'
     const disabled = rejoining || !(light ? shift : g.canPlaceRelay)
     const title = relay.querySelector('strong')!
@@ -221,6 +223,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     if (title.textContent !== action) title.textContent = action
     if (relay.disabled !== disabled) relay.disabled = disabled
     relay.classList.toggle('deployed', !!light)
+    relay.classList.toggle('forecast', !!forecast)
     relay.classList.toggle('shift-ready', shift)
     relay.classList.toggle('refunded', g.relayRefund > 0)
     const status = $('#relay-tip')

@@ -332,6 +332,7 @@ try {
     g.oath = { id: 'intercept', end: g.wave + 1, progress: 0 }
     for (let i = 1; i < RELAY_CAPACITY; i++) fireAtLight()
     assert.equal(g.tide, charge)
+    const arrowsBeforeFull = g.riposteCount
     g.tide = 98
     fireAtLight()
     assert.equal(g.relay, undefined)
@@ -340,6 +341,7 @@ try {
     assert.equal(g.tide, 100)
     assert.equal(g.tideReserve, 18)
     assert.equal(g.relayRefund, RELAY_REFUND)
+    assert.equal(g.riposteCount, arrowsBeforeFull + 1)
     g.fire(CX + 140, CY, Math.PI, 60, 6, true)
     g.shotStep(g.bullets.items.at(-1), dt)
     assert.equal(g.relayCatches, RELAY_CAPACITY)
@@ -351,6 +353,7 @@ try {
     g.waveEnd()
     assert.equal(g.watchEntries().at(-1).relayCatches, RELAY_CAPACITY)
     assert.equal(g.watchEntries().at(-1).relayRefund, RELAY_REFUND)
+    assert.equal(g.watchEntries().at(-1).relayArrow, true)
     g.choose(g.offers[0].id)
     assert.equal(g.placeRelay(), true)
     g.spawnTime = 100
@@ -361,6 +364,38 @@ try {
       const fixed = new Game(g.save, sound, mode, 17)
       fixed.tide = 100
       assert.equal(fixed.placeRelay(), false)
+    }
+  })
+
+  check('留燈預報遵守容量，部分回潮在熄燈與清場都只結算一次', () => {
+    for (const end of ['expiry', 'clear', 'sprint']) {
+      const g = end === 'sprint' ? new Game(run().save, sound, 'sprint', 17) : run()
+      const core = g.cores[0]
+      Object.assign(core, { x: CX + 140, y: CY })
+      g.tide = 100
+      assert.equal(g.relayPlacementForecast, end === 'sprint' ? undefined : 0)
+      for (let i = 0; i < 4; i++) g.fire(CX + 140 + 21 * i, CY + 23, Math.PI, 100, 4, true)
+      g.fire(CX - 200, CY, 0, 150, 4, true)
+      assert.equal(g.relayPlacementForecast, end === 'sprint' ? undefined : RELAY_CAPACITY)
+      assert.equal(g.useRelay(), true)
+      assert.equal(g.relayPlacementForecast, undefined)
+      g.shotStep(g.bullets.items[0], dt, 13 ** 2)
+      assert.equal(g.relayCatches, 1)
+      assert.equal(g.riposteCount, 0)
+      assert.equal(g.relayRefund, 0)
+      g.bullets.clear()
+      g.tide = 99
+      g.spawnTime = 100
+      if (end !== 'clear') {
+        g.relay.remaining = dt / 2
+        g.step(dt)
+      }
+      if (end !== 'sprint') g.waveEnd()
+      assert.equal(g.relay, undefined)
+      assert.equal(g.relayRefund, end === 'sprint' ? 0 : 3)
+      assert.equal(g.tideReserve, end === 'sprint' ? 0 : 2)
+      assert.equal(g.riposteCount, 0)
+      if (end !== 'sprint') assert.equal(g.watchEntries().at(-1).relayRefund, 3)
     }
   })
 
@@ -844,7 +879,7 @@ try {
     }
   })
 
-  check('折潮箭只由精準攔截充能，由主炮鎖敵消耗，命中獨立入帳', () => {
+  check('精準攔截可裝填折潮箭，由主炮鎖敵消耗，命中獨立入帳', () => {
     const g = run()
     const incoming = { x: CX + INTERCEPT_RADIUS, y: CY, vx: -120, vy: 0 }
     const arrows = () => g.bullets.items.filter(p => p.alive && p.weapon === 'riposte')

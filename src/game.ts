@@ -14,11 +14,11 @@ import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
 import { BREACH_MULTIPLIER, BREACH_RIPOSTE_EXTENSION, BREACH_WINDOW, COUNTER_FLASH, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS, counterSweeps, inCounterArc, type CounterArc } from './interception'
-import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, SWITCH_BONUS, SWITCH_WINDOW, TIDE_RESERVE_MAX, hullArrival, isPrecisionIntercept, switchesLane } from './interception'
+import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, relayArrival, SWITCH_BONUS, SWITCH_WINDOW, TIDE_RESERVE_MAX, hullArrival, isPrecisionIntercept, switchesLane } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
 import { SPRINT_BOSS, SPRINT_KITS, SPRINT_SEED, SPRINT_WAVES, sprintPracticeKey, sprintPracticeLoadout, type SprintKit, type SprintWave } from './sprint'
-import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, RELAY_REFUND, RELAY_SHIFT_EXTENSION, type RelayLight } from './relay'
+import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, RELAY_REFUND, RELAY_PARTIAL_REFUND, RELAY_SHIFT_EXTENSION, type RelayLight } from './relay'
 export { WATCH_LOG_LIMIT } from './watch-record'
 export type { Voyage } from './voyages'
 
@@ -111,6 +111,7 @@ export interface WatchEntry {
   breachBursts: number
   relayCatches?: number
   relayRefund?: number
+  relayArrow?: boolean
   wardBlocks?: number
   card?: string
   order?: SurgeOrder
@@ -280,6 +281,22 @@ export class Game {
   relay?: RelayLight
   relayCatches = 0
   relayRefund = 0
+  relayArrow = false
+  get hasRelayBonuses() { return this.mode === 'standard' || !!this.passage }
+  get relayPlacementForecast() {
+    const shift = this.canShiftRelay
+    if (!this.hasRelayBonuses || (!shift && !this.canPlaceRelay) || this.weather?.active('gravity')) return
+    const { x, y } = this.cores[0]
+    const lamp = { x, y, remaining: shift ? this.shiftedRelayTime : RELAY_DURATION }
+    const slots = this.relay?.capacity ?? RELAY_CAPACITY
+    let count = 0
+    const slow = Math.max(0, this.slow)
+    for (const p of this.bullets.items) {
+      if (!p.alive || !p.enemy || !Number.isFinite(relayArrival(p, lamp, RELAY_RADIUS, slow))) continue
+      if (++count === slots) break
+    }
+    return count
+  }
   relayPlaced = false
   relayShifted = false
   private comboRelay = 0
@@ -473,6 +490,7 @@ export class Game {
       breachBursts: this.breachBursts - this.waveStartBreachBursts,
       relayCatches: this.relayPlaced ? this.relayCatches : undefined,
       relayRefund: this.relayRefund || undefined,
+      relayArrow: this.relayArrow || undefined,
       wardBlocks: this.wardBlocks || undefined,
       order: this.activeSurge, dust: this.waveSurgeDust,
       salvage: this.salvage && { name: FINDS[this.salvage.kind].find, stage: this.salvage.stage },
@@ -738,7 +756,7 @@ export class Game {
     this.waveStartBreachBursts = this.breachBursts
     this.waveStartOverdrives = this.overdrives
     this.relay = undefined
-    this.relayPlaced = this.relayShifted = this.carryingCombo = false
+    this.relayPlaced = this.relayShifted = this.relayArrow = this.carryingCombo = false
     this.relayCatches = this.relayRefund = this.comboRelay = 0
     this.overdriveUntil = 0
     this.interceptCount = this.interceptTime = 0
@@ -1550,6 +1568,42 @@ export class Game {
     this.notify(CX, CY - 40, (sealed ? '潮印回護' : emergency ? '緊急回護' : '回護') + ' ＋' + Math.round(amount), CYAN)
     return true
   }
+  private loadRiposte() {
+    this.pruneRipostes()
+    if (this.riposteExpiries.length === RIPOSTE_CAPACITY) this.riposteExpiries.shift()
+    const expiry = this.time + RIPOSTE_WINDOW
+    // A carried arrow can have a longer lifetime than a fresh catch.
+    if (this.riposteExpiries.length && this.riposteExpiries[0] > expiry)
+      this.riposteExpiries.unshift(expiry)
+    else this.riposteExpiries.push(expiry)
+  }
+  private settleRelay() {
+    const relay = this.relay
+    if (!relay) return
+    this.relay = undefined
+    const full = relay.capacity === 0
+    const refund = full ? RELAY_REFUND : this.hasRelayBonuses ? this.relayCatches * RELAY_PARTIAL_REFUND : 0
+    if (refund === 0) return
+    this.relayRefund = this.earnDefenseTide(refund)
+    if (!full) {
+      if (this.relayRefund > 0) {
+        this.ripple(relay.x, relay.y, RELAY_RADIUS, RELAY_COLOR, 0.35)
+        this.notify(clamp(relay.x, 65, W - 65), relay.y - 24,
+          '收燈回潮 ＋' + Number(this.relayRefund.toFixed(1)) + '%', RELAY_COLOR)
+      }
+      return
+    }
+    if (this.hasRelayBonuses) {
+      this.loadRiposte()
+      this.relayArrow = true
+      this.haptics.play('block', this.save.haptics)
+    }
+    this.audio.play('relayFull', relay.x)
+    this.ripple(relay.x, relay.y, RELAY_RADIUS + 12, RELAY_COLOR, 0.5)
+    const label = this.relayArrow ? '滿燈 · 折潮箭' : this.relayRefund > 0
+      ? '滿燈回潮 ＋' + Number(this.relayRefund.toFixed(1)) + '%' : '滿燈 · 潮已滿'
+    this.notify(clamp(relay.x, 65, W - 65), relay.y - 24, label, RELAY_COLOR)
+  }
   private intercept(p: ReturnType<typeof shot>) {
     this.blocks++
     this.audio.play('block', p.x)
@@ -1584,13 +1638,7 @@ export class Game {
       const before = this.overdriveUntil
       if (this.overdriveTime > 0)
         this.overdriveUntil = Math.min(this.time + OVERDRIVE_DURATION, this.overdriveUntil + OVERDRIVE_BLOCK_TIME)
-      this.pruneRipostes()
-      if (this.riposteExpiries.length === RIPOSTE_CAPACITY) this.riposteExpiries.shift()
-      // A carried arrow can have a longer remaining lifetime than a fresh catch.
-      const expiry = this.time + RIPOSTE_WINDOW
-      if (this.riposteExpiries.length && this.riposteExpiries[0] > expiry)
-        this.riposteExpiries.unshift(expiry)
-      else this.riposteExpiries.push(expiry)
+      this.loadRiposte()
       this.earnDefenseTide(PRECISION_BONUS)
       const crossed = this.isLaneSwitch(p)
       let gained = 0
@@ -1765,14 +1813,7 @@ export class Game {
         this.relayCatches++
         this.audio.play('relayCatch', p.x)
         this.ripple(p.x, p.y, 18, RELAY_COLOR, 0.28)
-        if (--relay.capacity === 0) {
-          this.relay = undefined
-          this.relayRefund = this.earnDefenseTide(RELAY_REFUND)
-          this.audio.play('relayFull', p.x)
-          this.ripple(relay.x, relay.y, RELAY_RADIUS + 12, RELAY_COLOR, 0.5)
-          this.notify(clamp(relay.x, 65, W - 65), relay.y - 24,
-            this.relayRefund > 0 ? '滿燈回潮 ＋' + Math.round(this.relayRefund * 10) / 10 + '%' : '滿燈 · 潮已滿', RELAY_COLOR)
-        }
+        if (--relay.capacity === 0) this.settleRelay()
         return
       }
       if (d2(p, center) < 19 ** 2) {
@@ -1842,6 +1883,7 @@ export class Game {
     return !!this.atDestination && this.budget === 0 && !this.enemies.items.some(e => e.alive)
   }
   private waveEnd() {
+    this.settleRelay()
     const tail = this.afterwave
     if (tail?.precision && this.hullLoss === tail.startLoss) {
       tail.reserve = this.bankTide(AFTERWAVE_RESERVE)
@@ -2141,7 +2183,7 @@ export class Game {
     this.comboRelay -= grace
     this.comboTime -= dt - grace
     if (this.comboTime <= 0) this.combo = 0
-    if (this.relay && (this.relay.remaining -= dt) <= 0) this.relay = undefined
+    if (this.relay && (this.relay.remaining -= dt) <= 0) this.settleRelay()
     this.interceptTime = Math.max(0, this.interceptTime - dt)
     if (this.interceptTime === 0) this.interceptCount = 0
     this.banner -= dt

@@ -15,8 +15,8 @@ def make_helm(page, relative=False, session=None):
         session = page.context.new_cdp_session(page)
     thumb = [87 * math.cos(-math.pi * .22), 87 * math.sin(-math.pi * .22)]
 
-    def move(dx, dy, dock=False):
-        rect = page.locator('#arena').bounding_box()
+    def move(dx, dy, dock=False, timeout=None):
+        rect = page.locator('#arena').bounding_box(timeout=timeout)
         k = min(rect['width'] / 400, rect['height'] / 620)
         if session:
             x, y = rect['x'] + rect['width'] * .5, rect['y'] + rect['height'] * .68
@@ -115,7 +115,13 @@ def run_route(page, relative=False, screens=None, retire_after_rescue=False):
             if page.locator('dialog[open]').count():
                 break
             a = (.8*i - 1.6)
-            move(math.cos(a)*99, math.sin(a)*99)
+            try:
+                move(math.cos(a)*99, math.sin(a)*99, timeout=1000)
+            except PlaywrightTimeout:
+                # A clear can remove the arena between the dialog check and the swipe.
+                if page.locator('dialog[open]').count():
+                    break
+                raise
             i += 1
             page.wait_for_timeout(320)
         if wave == 5:

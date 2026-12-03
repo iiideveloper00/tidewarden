@@ -62,6 +62,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         vanguard() { return game.vanguardStatus },
         urgent() { game.fire(CX - 108, CY, 0, 138, 4, true) },
         laneState() { return [game.laneSwitches, game.switchTide, game.laneSwitchTime] },
+        clearRelayPreview() { game.bullets.clear() },
         shootWest() { game.fire(CX - 154, CY, 0, 180, 4, true) },
         flank() { game.fire(CX - 228, CY, 0, 100, 4, true) },
         clearFlank() { for (const p of game.bullets.items) if (p.enemy && p.vx === 100) p.alive = false },
@@ -595,6 +596,12 @@ def play_relay(browser, url, relative, screens):
     move(124, 0)
     page.wait_for_function('interceptionFixture.coreX() > 118')
     relay = page.locator('#relay')
+    page.evaluate('interceptionFixture.shoot()')
+    expect(relay.locator('small')).to_contain_text('預接 1 發')
+    assert relay.evaluate('e=>e.scrollWidth <= e.clientWidth+1')
+    if screens and relative:
+        page.screenshot(path=str(screens / 'relay-preview.png'))
+    page.evaluate('interceptionFixture.clearRelayPreview()')
     relay.tap()
     expect(relay).to_be_disabled()
     expect(page.locator('#hud-tide')).to_have_text('35%')
@@ -616,7 +623,10 @@ def play_relay(browser, url, relative, screens):
     assert relay.bounding_box()['height'] >= 44
     page.evaluate('interceptionFixture.waitToShift()')
     expect(page.locator('#relay-tip')).to_contain_text('2→4 秒')
+    page.evaluate('interceptionFixture.flank()')
+    expect(page.locator('#relay-tip')).to_have_text('預接 1 發 · 4 秒')
     assert relay.evaluate('e=>e.scrollWidth <= e.clientWidth+1')
+    page.evaluate('interceptionFixture.clearFlank()')
     relay.tap()
     expect(relay).to_contain_text('留燈已移')
     expect(page.locator('#relay-tip')).to_contain_text('2 發')
@@ -633,12 +643,14 @@ def play_relay(browser, url, relative, screens):
     expect(relay).to_contain_text('滿燈')
     expect(page.locator('#relay-tip')).to_have_text('回潮 ＋12%')
     expect(page.locator('#hud-tide')).to_have_text('47%')
+    expect(page.locator('#intercept-clock')).to_contain_text('折潮箭')
     page.evaluate('interceptionFixture.finishWave()')
     summary = page.locator('.draft-debrief')
     expect(page.locator('.card-slot').first).to_be_in_viewport(ratio=1)
     summary.locator('summary').tap()
     expect(summary).to_contain_text('留燈攔 3 發')
     expect(summary).to_contain_text('滿燈回潮 ＋12%')
+    expect(summary).to_contain_text('滿燈裝填折潮箭')
     page.locator('[data-action=recipes]').tap()
     page.locator('.sheet-return button').tap()
     expect(summary).to_have_attribute('open', '')
@@ -930,6 +942,7 @@ if __name__ == '__main__':
     parser.add_argument('--screens', type=Path)
     parser.add_argument('--afterwave-only', action='store_true')
     parser.add_argument('--lane-only', action='store_true')
+    parser.add_argument('--relay-only', action='store_true')
     args = parser.parse_args()
     if args.screens:
         args.screens.mkdir(parents=True, exist_ok=True)
@@ -942,6 +955,10 @@ if __name__ == '__main__':
                 for engine in engines:
                     browser = getattr(pw, engine).launch(**({'channel': 'chrome'} if engine == 'chromium' else {}))
                     try:
+                        if args.relay_only:
+                            play_relay(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
+                            print(engine, '390×844 relay forecasting, touch, arrow and reports passed', flush=True)
+                            continue
                         if not args.afterwave_only:
                             play_lane_switch(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium')
                             print(engine, '390×844 lane swap, urgent catch, pause and report passed', flush=True)

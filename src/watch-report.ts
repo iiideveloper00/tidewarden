@@ -1,3 +1,4 @@
+import { RELAY_CAPACITY } from './relay'
 import { HULL_CAUSES, type Game, type HullDamage, type WatchEntry } from './game'
 import { DRILLS, type Drill } from './drills'
 import { WATCH_LOG_LIMIT, comparablePace, paceText, watchSplit, type WatchScore } from './watch-record'
@@ -144,7 +145,8 @@ export function watchReport(game: Game, previous?: WatchScore) {
         entry.sealRepairs && '潮印回護 '+entry.sealRepairs+' 次',
         entry.order && (entry.order === 'crossfire' ? '裂潮' : '急潮') + (entry.dust ? ' ＋'+entry.dust+' 星塵' : ''),
         haul, !entry.afterwave?.pilot && pilot, opening, entry.relayCatches !== undefined && '留燈攔 '+entry.relayCatches+' 發',
-        entry.relayRefund && '滿燈回潮 ＋'+Math.round(entry.relayRefund * 10) / 10+'%',
+        entry.relayArrow && '滿燈裝填折潮箭',
+        entry.relayRefund && (entry.relayCatches === RELAY_CAPACITY ? '滿燈回潮 ＋' : '收燈回潮 ＋')+Math.round(entry.relayRefund * 10) / 10+'%',
         entry.wardBlocks && '回護擋彈 '+entry.wardBlocks+' 發',
         entry.emergencyRepair && '已用緊急回護',
         entry.riposteHits > 0 && '折潮箭命中 '+entry.riposteHits+' 發',

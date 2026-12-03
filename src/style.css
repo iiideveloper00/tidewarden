@@ -1415,6 +1415,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 #relay strong { font-size: .875rem; }
 #relay small { color: inherit; white-space: nowrap; font-size: .69rem; font-variant-numeric: tabular-nums; }
 #relay:disabled { color: #b9cbdc; border-color: #385063; background: #182731; opacity: 1; }
+#relay.forecast:enabled { border-color: #a5c9ff; color: #e3f2ff; background: #243c57; }
 #relay.deployed { border-color: #a5c9ff; color: #d4e3ff; background: #212e4c; }
 #relay.shift-ready:enabled { border-color: #9cf6e5; color: #dcfff5; background: #204c55; }
 #relay.refunded { border-color: #9cf6e5; color: #dcfff5; background: #204047; }
