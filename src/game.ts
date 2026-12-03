@@ -28,6 +28,7 @@ export type HullDamage = Partial<Record<HullCause, number>>
 const EMERGENCY_TIDE_COST = 80
 const AFTERWAVE_SECONDS = 1.8
 export const OPENING_RIPOSTE_WINDOW = 6
+export const VANGUARD_WINDOW = 5
 const PILOT_APPROACH_SECONDS = 3.2
 export const AFTERWAVE_RESERVE = 4
 export type { Enemy } from './enemy-behavior'
@@ -35,6 +36,7 @@ function shot() {
   return {
     alive: false,
     weapon: 'shot' as Weapon,
+    vanguard: false,
     x: 0,
     y: 0,
     vx: 0,
@@ -90,6 +92,7 @@ export interface WatchEntry {
   loss: number
   damage: HullDamage
   emergencyRepair?: boolean
+  vanguard?: 'ready' | 'fired' | 'expired'
   afterwave?: {
     blocks: number; reserve: number; pilot: boolean; openingArrow?: boolean
     missedArrow?: 'damage' | 'precision'
@@ -178,6 +181,21 @@ export class Game {
   private activeSurge?: SurgeOrder
   private crossfireSide = 0
   private roamingEntryAngle?: number
+  private vanguardAngle?: number
+  private vanguardFired = false
+  get vanguardStatus() {
+    if (this.vanguardFired) return 'fired'
+    if (this.vanguardAngle !== undefined) return this.waveTime < VANGUARD_WINDOW ? 'ready' : 'expired'
+  }
+  aimsAtReinforcement() {
+    const bearing = this.reinforcementAngle
+    return bearing !== undefined && Math.cos(bearing - this.targetAngle) >= Math.cos(Math.PI / 8)
+  }
+  armVanguard() {
+    if (this.waveTime !== 0 || this.vanguardAngle !== undefined || !this.aimsAtReinforcement()) return false
+    this.vanguardAngle = this.reinforcementAngle
+    return true
+  }
   get surge() { return !!this.activeSurge }
   get crossfire() { return this.activeSurge === 'crossfire' }
   get crossfireAngle() { return this.frontAngle + this.crossfireSide * Math.PI }
@@ -408,7 +426,7 @@ export class Game {
     const tail = this.afterwave
     return {
       wave: this.wave, seconds: this.waveTime, kills: this.waveKills, loss: this.hullLoss,
-      damage: { ...this.hullDamage }, emergencyRepair: this.emergencyRepairUsed || undefined,
+      damage: { ...this.hullDamage }, emergencyRepair: this.emergencyRepairUsed || undefined, vanguard: this.vanguardStatus,
       afterwave: tail && (tail.incoming || tail.pilot) ? {
         blocks: this.waveBlocks - tail.startBlocks, reserve: tail.reserve, pilot: tail.pilot,
         ...(this.stowedRiposte ? { openingArrow: true } : {}),
@@ -683,6 +701,8 @@ export class Game {
       ? new PilotLights(this.seed, this.passage.sector, this.wave) : undefined
     this.burstMusic = 0
     this.waveTime = 0
+    this.vanguardAngle = undefined
+    this.vanguardFired = false
     this.afterwave = undefined
     this.phase = 'battle'
     this.spawned = 0
@@ -949,6 +969,7 @@ export class Game {
     if (hostile && this.depth >= 5) speed *= 1.2
     if (!hostile) speed *= 1 + 0.05 * this.perm('swift')
     p.weapon = weapon
+    p.vanguard = false
     p.x = x
     p.y = y
     p.vx = Math.cos(a) * speed
@@ -999,21 +1020,32 @@ export class Game {
       const launch = drone ? 'drone' : echo ? 'echo' : satellite ? 'satellite' : visible ? 'prism' :
         split ? 'split' : this.lv('pierce') ? 'pierce' : this.lv('seek') ? 'seek' : 'shot'
       this.audio.play(launch, s.x)
+      const bearing = this.vanguardAngle
+      const vanguard = !drone && !echo && !satellite && bearing !== undefined && this.vanguardStatus === 'ready' &&
+        Math.cos(Math.atan2(target.y - CY, target.x - CX) - bearing) >= Math.cos(Math.PI / 4)
       for (let i = 0; i < count; i++) {
         const lock = locks.length ? locks[i % locks.length] : undefined
-        this.fire(
+        const boosted = vanguard && i === 0
+        const round = this.fire(
           s.x,
           s.y,
-          lock
+          boosted ? a : lock
             ? Math.atan2(lock.y - s.y, lock.x - s.x) + (i - (count - 1) / 2) * 0.025
             : a + (i - (count - 1) / 2) * 0.17,
           245 + 40 * this.lv('speed'),
-          damage,
+          boosted ? damage * 2 : damage,
           false,
-          this.lv('seek') + (lock ? 2 : 0) + (drone ? 1 : 0),
-          lock?.id,
+          boosted ? Math.max(3, this.lv('seek')) : this.lv('seek') + (lock ? 2 : 0) + (drone ? 1 : 0),
+          boosted ? target.id : lock?.id,
           drone ? 'drone' : echo ? 'echo' : lock ? 'prism' : i > 0 ? 'split' : s === this.cores[0] ? 'shot' : 'satellite',
         )
+        if (boosted && round) {
+          round.vanguard = true
+          this.vanguardFired = true
+          this.audio.play('vanguard', s.x)
+          this.ripple(s.x, s.y, 30, GOLD, .35)
+          this.notify(s.x, s.y - 16, '先手炮', GOLD)
+        }
       }
       if (!drone && !echo && !satellite && this.riposteTime > 0) {
         const round = this.fire(s.x, s.y, a, 330 + 40 * this.lv('speed'),

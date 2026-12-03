@@ -8,7 +8,7 @@ import './salvage.css'
 import './tide-briefing.css'
 import { dailyOrders, settleOrders } from './daily-orders'
 import { openingBriefing, openingBudget, openingSelection, orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
-import { afterwaveText, hullDamageText, watchComparison, watchReport, splitRecap, nextWatchFocus } from './watch-report'
+import { afterwaveText, hullDamageText, watchComparison, watchReport, splitRecap, nextWatchFocus, vanguardText } from './watch-report'
 import { recordWatch, watchScore, type WatchScore } from './watch-record'
 import { departureStatus, salvageCollection, supplyDock, watchRecap } from './salvage-dock'
 import { oathBattleStatus, oathDock, oathSelection } from './oath-dock'
@@ -72,6 +72,8 @@ let selectedCore = save.skin,
   hudTick = 0,
   lastHud = ''
 let rejoinTime = 0
+const PRE_AIM_SECONDS = 1.15
+let departureAim = false
 let activeDay = dateKey()
 let route: Passage = { sector: nextSector(save.campaign), depth: 0 }
 let mapScroll = 0, crewFromMap = false, previewKeeper = save.campaign.keeper
@@ -334,6 +336,7 @@ function guide() {
     ['bolt', '滿潮如何出手', '爆發按鈕會顯示可擊破的明敵數或首領耐久削減量。回護可修復最多 22 點耐久並清除塔身附近的敵彈。星域與無盡另有 2.5 秒護環，可擋住下一發命中塔身的敵彈。兩招共用滿潮。'],
     ['bolt', '開場戰術', '星域與無盡清場後，可花 20% 潮汐部署突擊或潮幕。有方位預報的增援抵達前，可以先拖曳迎擊。'],
     ['pause', '回場先接舵', '暫停後回到戰場時，可先拖曳瞄準。提示消失後，光核移動，戰鬥及技能接著恢復。'],
+    ['aim', '迎潮先手', '戰役與無盡出航時，拖向邊緣箭頭，直到顯示「先手炮就緒」。開打後 5 秒內，主炮對來潮一側的第一發會追蹤並造成雙倍傷害。'],
     [
       'layers',
       '每波選擇升級',
@@ -411,7 +414,6 @@ function pause() {
   paused = true
   cancelAnimationFrame(frameId)
   resetTouch()
-  rejoinTime = 0
   showRejoin(false)
   game.haptics.cancel()
   sound.setScene('pause')
@@ -515,7 +517,8 @@ function upgrades(reforged = false) {
     <div><dt>潮汐</dt><dd>${Math.floor(g.tide)}%</dd><small>餘潮 ${Math.floor(g.tideReserve)}%</small></div>
     <div><dt>護盾</dt><dd>${g.shield} 格</dd><small>${g.lv('shield') ? '上限 ' + g.lv('shield') + ' 格' : '可藉裝配取得'}</small></div></dl>` : ''
   const damage = hullDamageText(g.hullDamage)
-  const afterwave = afterwaveText(g.watchEntries(false).at(-1))
+  const entry = g.watchEntries(false).at(-1)
+  const afterwave = [vanguardText(entry), afterwaveText(entry)].filter(Boolean).join(' · ')
   const debrief = `<details class="tide-brief draft-debrief"><summary>本波戰況 <b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '無損'} · ${Math.ceil(g.waveTime)} 秒</b></summary>${watchRecap(g)}${afterwave ? '<p class="draft-afterwave">'+afterwave+'</p>' : ''}${damage ? '<p class="draft-damage">'+damage+'</p>' : ''}</details>`
   const draftNote = g.trial?.beam ? '本週僅提供光束升級。' : ''
   const time=g.splits.at(-1), best=save.records.boards.rush?.[0]?.splits?.[g.wave-1]
@@ -525,7 +528,7 @@ function upgrades(reforged = false) {
     'upgrade',
     '第 ' + pad(g.wave) + ' 波　／　防線穩固',
     '選擇升級',
-    `${split}<div class="draft-controls"><div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${departure ? `<button class="draft-orders secondary" data-action="draft-orders">${icon('flag',16)}<span>出航指令</span><b>${departure}</b>${icon('chevron',14)}</button>` : ''}${openingBriefing(g)}${oathDock(g)}${readiness}${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}${reserve}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
+    `${split}<div class="draft-controls"><div class="draft-heading">${tideBriefing(g)}<button data-action="recipes">${icon('book',15)}裝配與配方</button></div>${draftNote ? '<p class="mode-note">'+draftNote+'</p>' : ''}${trackLine}<div class="upgrade-list ${reforged || save.intensity === 0 ? 'still' : ''}">${g.offers.map((c, i) => {
       const recipe = g.recipes.find(e => e.base === c.id || e.id === c.id)
       const hint = recipe && !g.lv(recipe.id) ? (c.rarity === 'evolved' ? cardName(recipe.base) + ' → ' + recipe.name :
         '進化 ' + Math.min(5, g.lv(recipe.base) + 1) + '／5 · ' + cardName(recipe.partner) + (g.lv(recipe.partner) ? ' ✓' : ' 未裝配')) : ''
@@ -536,7 +539,9 @@ function upgrades(reforged = false) {
       <span class="card-back" aria-hidden="true">${logo}</span>
       <span class="upgrade"><i class="card-emblem">${icon(c.icon, 29)}</i><span class="card-copy">
       <small><b>${RARITIES[c.rarity]}</b> · ${i === 0 && g.signatureCard?.id === c.id ? '專武補給' : FAMILIES[c.family]}${c.rarity === 'evolved' ? '' : ' · ' + (g.lv(c.id) ? g.lv(c.id) + ' → ' : '') + (g.lv(c.id) + 1) + ' 級'}</small><strong>${c.name}</strong><em class="draft-preview">${draftPreview(g, c)}</em>${hint ? '<span class="recipe-hint">'+hint+'</span>' : ''}${trackedPart === c.id ? '<span class="recipe-hint tracked-part">指定進化零件</span>' : ''}${g.isSuppliedCard(c.id) ? '<span class="recipe-hint supplied-part">本次換入</span>' : ''}
-    ${g.isCarriedUpgrade(c) ? '<span class="recipe-hint carried-upgrade">上波保留</span>' : ''}</span>${icon('chevron', 14)}</span></span></button>${hold}</div>`}).join('')}</div>${forgeBench(g)}${comparison}${debrief}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div>
+    ${g.isCarriedUpgrade(c) ? '<span class="recipe-hint carried-upgrade">上波保留</span>' : ''}</span>${icon('chevron', 14)}</span></span></button>${hold}</div>`}).join('')}</div>${reserve}
+    ${readiness}${departure ? `<button class="draft-orders secondary" data-action="draft-orders">${icon('flag',16)}<span>出航指令</span><b>${departure}</b>${icon('chevron',14)}</button>` : ''}${openingBriefing(g)}${oathDock(g)}
+    ${forgeBench(g)}${comparison}${debrief}${duty ? '<p class="mode-note">'+duty.join(' · ')+'</p>' : ''}${supplyDock(g)}<div class="draft-footer"><button class="quiet" data-action="draft-retire">結算並返航</button></div>
     <section class="departure-dock" aria-label="出航確認">${forgeDock(g)}
       <div class="departure-plan" role="status"><strong id="draft-plan"></strong><small id="draft-forecast"></small></div>
       <button class="primary" id="draft-launch" data-action="launch-wave" disabled>先選一張升級卡</button>
@@ -773,8 +778,11 @@ function resume(rejoin = page === 'pause', departure = false) {
   paused = false
   prevTime = performance.now()
   accumulator = 0
-  rejoinTime = rejoin && !game.sea ? 1.15 : 0
-  showRejoin(rejoinTime > 0, departure)
+  if (departure || rejoinTime === 0) {
+    departureAim = departure
+    rejoinTime = rejoin && !game.sea ? PRE_AIM_SECONDS : 0
+  }
+  showRejoin(rejoinTime > 0)
   if (rejoinTime === 0) game.scoreBattle()
   hud(true)
   cancelAnimationFrame(frameId)
@@ -784,6 +792,7 @@ function resume(rejoin = page === 'pause', departure = false) {
 function leave() {
   cancelAnimationFrame(frameId)
   rejoinTime = 0
+  departureAim = false
   resetTouch()
   resetTouch = () => {}
   game?.haptics.cancel()
@@ -813,11 +822,13 @@ function loop(t: number) {
   if (!paused && rejoinTime > 0) {
     rejoinTime = Math.max(0, rejoinTime - elapsed)
     if (rejoinTime === 0) {
+      if (departureAim) game.armVanguard()
+      departureAim = false
       showRejoin(false)
       game.scoreBattle()
       hud(true)
-    }
-    paint.draw(rejoinTime > 0)
+    } else showRejoin(true)
+    paint.draw(rejoinTime > 0, departureAim)
     frameId = requestAnimationFrame(loop)
     return
   }
@@ -851,13 +862,17 @@ function loop(t: number) {
   if (!paused) frameId = requestAnimationFrame(loop)
 }
 let resetTouch = () => {}
-function showRejoin(active: boolean, departure = false) {
+function showRejoin(active: boolean) {
   const signal = $('#rejoin-signal')
   signal.hidden = !active
-  const angle = departure ? game?.reinforcementAngle : undefined
-  signal.textContent = !active ? '' : angle !== undefined
-    ? bearingAt(angle) + '方來潮 · 拖曳迎擊'
+  const angle = active && departureAim ? game?.reinforcementAngle : undefined
+  const aligned = angle !== undefined && game!.aimsAtReinforcement()
+  const label = !active ? '' : angle !== undefined
+    ? bearingAt(angle) + '方來潮 · ' + (aligned ? '先手炮就緒' : '拖曳迎擊')
     : '接回光核 · 可先拖曳瞄準'
+  if (signal.textContent !== label) signal.textContent = label
+  signal.classList.toggle('aligned', aligned)
+  if (active) signal.style.setProperty('--aim-progress', String(rejoinTime / PRE_AIM_SECONDS))
 }
 function wireArena() {
   const canvas = $<HTMLCanvasElement>('#arena')
@@ -926,6 +941,7 @@ function launch(m: Voyage, { rematch, fromDeck = false }: { rematch?: WatchScore
   watchFromDeck = fromDeck
   paused = false
   rejoinTime = 0
+  departureAim = false
   evaluated = false
   lastHud = ''
   voyageMedals = []
@@ -946,11 +962,15 @@ function launch(m: Voyage, { rematch, fromDeck = false }: { rematch?: WatchScore
   }
   wireArena()
   $('#loadout').innerHTML = loadoutMarkup(game)
+  hudTick = 0
+  if (game.reinforcementAngle !== undefined) {
+    resume(true, true)
+    return
+  }
   hud(true)
   $('#arena').focus({ preventScroll: true })
   prevTime = performance.now()
   accumulator = 0
-  hudTick = 0
   frameId = requestAnimationFrame(loop)
 }
 const navigationSounds: Record<string, Cue> = {

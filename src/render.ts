@@ -14,6 +14,7 @@ import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
 import { BREACH_WINDOW, COUNTER_HALF_ANGLE, INTERCEPT_TARGET, drawCounterArc, drawRepairWard, flankIntercept, inCounterArc, interceptTime, relayArrival, roundTravelTime } from './interception'
+import { VANGUARD_GOLD, traceVanguard } from './shot-art'
 
 const BREACH_GOLD = '#ffdc8a'
 
@@ -348,7 +349,7 @@ export class Renderer {
       this.circle(e.x, e.y, 10 + e.windup * 22, col, 2)
     } else this.sight(e.x, e.y, CX, CY, col)
   }
-  draw(rejoining = false) {
+  draw(rejoining = false, departureAim = false) {
     if (this.tier !== this.game.renderTier) this.resizeBuffer()
     const c = this.ctx,
       g = this.game,
@@ -609,6 +610,7 @@ export class Renderer {
     let crossing: (typeof g.bullets.items)[number] | undefined
     let crossingTime = Infinity
     let arrows: Path2D | undefined
+    let vanguard: Path2D | undefined
     for (let layer = 0; layer < 4; layer++) {
       const hostile = layer >= 2,
         hot = layer % 2 === 1,
@@ -634,6 +636,13 @@ export class Renderer {
       c.beginPath()
       for (const p of g.bullets.items) {
         if (!p.alive || p.enemy !== hostile) continue
+        if (p.vanguard) {
+          if (hot) {
+            vanguard ??= new Path2D()
+            traceVanguard(vanguard, p.x, p.y, p.vx, p.vy)
+          }
+          continue
+        }
         if (p.weapon === 'riposte') {
           if (hot) {
             arrows ??= new Path2D()
@@ -672,6 +681,11 @@ export class Renderer {
       c.strokeStyle = RIPOSTE_COLOR
       c.lineWidth = 2
       c.stroke(arrows)
+    }
+    if (vanguard) {
+      c.strokeStyle = VANGUARD_GOLD
+      c.lineWidth = 2.2
+      c.stroke(vanguard)
     }
     const tail = !this.practice && !crossing ? g.afterwaveThreat : undefined
     if (tail) {
@@ -804,7 +818,7 @@ export class Renderer {
       const a = incoming
       const dx = Math.cos(a), dy = Math.sin(a)
       const distance = Math.min((CX - 22) / Math.abs(dx), ((dy < 0 ? CY : H - CY) - 22) / Math.abs(dy))
-      const linedUp = rejoining && Math.cos(a - g.targetAngle) >= Math.cos(Math.PI / 8)
+      const linedUp = departureAim && g.aimsAtReinforcement()
       c.save()
       c.globalCompositeOperation = 'source-over'
       c.translate(CX + dx * distance, CY + dy * distance)
@@ -832,7 +846,7 @@ export class Renderer {
       const x = CX + Math.cos(g.targetAngle) * g.targetRadius,
         y = CY + Math.sin(g.targetAngle) * g.targetRadius
       for (let i = 0; i < 4; i++) {
-        c.strokeStyle = col + '93'
+        c.strokeStyle = departureAim && g.aimsAtReinforcement() ? '#ffd283' : col + '93'
         c.lineWidth = 1
         c.beginPath()
         c.arc(x, y, 15, (i * Math.PI) / 2 + 0.18, (i * Math.PI) / 2 + 0.72)

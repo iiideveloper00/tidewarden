@@ -1,4 +1,4 @@
-import { OVERDRIVE_STEP, type Game } from './game'
+import { OVERDRIVE_STEP, VANGUARD_WINDOW, type Game } from './game'
 import { RELAY_CAPACITY, RELAY_COST, RELAY_REFUND } from './relay'
 import { icon, logo } from './icons'
 import { daily, CARDS, EVOLUTIONS } from './data'
@@ -122,8 +122,11 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     tail.classList.toggle('afterwave-pilot', !threat && g.afterwavePilot)
     const opening = document.getElementById('field-opening')
     if (opening) {
-      const label = g.phase !== 'battle' ? '' : g.openingTime > 0 ? '突擊 · '+Math.ceil(g.openingTime)+' 秒'
+      const tactic = g.phase !== 'battle' ? '' : g.openingTime > 0 ? '突擊 · '+Math.ceil(g.openingTime)+' 秒'
         : g.openingGuard > 0 ? '潮幕 · '+g.openingGuard+' 點' : ''
+      const vanguard = g.phase === 'battle' && g.vanguardStatus === 'ready'
+        ? '先手炮 ' + Math.ceil(VANGUARD_WINDOW - g.waveTime) + ' 秒' : ''
+      const label = tactic && vanguard ? tactic + ' · ' + vanguard : tactic || vanguard
       if (opening.textContent !== label) {
         opening.textContent = label
         opening.hidden = !label

@@ -45,6 +45,15 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.bullets.clear()
         },
         openingState() { return { time: game.waveTime, angle: game.targetAngle, arrows: game.riposteCount } },
+        openingTarget() {
+          const a = game.reinforcementAngle
+          game.spawnTime = 120
+          const target = game.spawn(0, -1, { x: CX + Math.cos(a) * 160, y: CY + Math.sin(a) * 160 })
+          target.speed = 0
+          target.attack = 120
+          target.hp = target.max = 1000
+        },
+        vanguard() { return game.vanguardStatus },
         shootWest() { game.fire(CX - 154, CY, 0, 180, 4, true) },
         flank() { game.fire(CX - 228, CY, 0, 100, 4, true) },
         clearFlank() { for (const p of game.bullets.items) if (p.enemy && p.vx === 100) p.alive = false },
@@ -511,6 +520,8 @@ def play_afterwave(browser, url, screen=None):
     page.goto(url)
     page.locator('[data-action=start]').first.tap()
     steer = make_helm(page)
+    opening = page.locator('#rejoin-signal')
+    expect(opening).to_be_hidden()
     steer(0, -100)
     page.wait_for_timeout(320)
     page.evaluate('interceptionFixture.afterwave()')
@@ -522,7 +533,7 @@ def play_afterwave(browser, url, screen=None):
     debrief = page.locator('.draft-debrief')
     debrief.locator('summary').tap()
     recap = debrief.locator('.draft-afterwave')
-    expect(recap).to_have_text('收尾攔彈 1 發 · 收尾餘潮 ＋4% · 留箭接戰 ×1')
+    expect(recap).to_contain_text('收尾攔彈 1 發 · 收尾餘潮 ＋4% · 留箭接戰 ×1')
     expect(page.locator('#draft-forecast')).to_contain_text('開場折潮箭 ×1')
     expect(recap).to_have_css('margin-left', '12px')
     if screen:
@@ -530,8 +541,7 @@ def play_afterwave(browser, url, screen=None):
         page.screenshot(path=str(screen), animations='disabled')
     page.locator('[data-action=choose]').first.tap()
     page.locator('[data-action=launch-wave]').tap()
-    opening = page.locator('#rejoin-signal')
-    expect(opening).to_have_text(re.compile(r'[東南西北]+方來潮 · 拖曳迎擊'))
+    expect(opening).to_have_text(re.compile(r'[東南西北]+方來潮 · (拖曳迎擊|先手炮就緒)'))
     expect(opening).to_be_in_viewport(ratio=1)
     expect(page.locator('#intercept-clock')).to_contain_text('折潮箭')
     assert page.evaluate('interceptionFixture.openingState()').get('time') == 0
@@ -541,18 +551,33 @@ def play_afterwave(browser, url, screen=None):
     aimed = page.evaluate('interceptionFixture.openingState()')
     assert aimed['time'] == 0 and aimed['arrows'] == 1
     assert math.cos(aimed['angle'] - aim) > .99, aimed
+    expect(opening).to_contain_text('先手炮就緒')
+    page.locator('[data-action=pause]').tap()
+    assert page.evaluate('interceptionFixture.openingState()') == aimed
+    assert opening.is_hidden()
+    paused_progress = float(opening.evaluate("el => el.style.getPropertyValue('--aim-progress')"))
+    page.wait_for_timeout(400)
+    page.locator('[data-action=resume]').tap()
+    expect(opening).to_contain_text('先手炮就緒')
+    resumed_progress = float(opening.evaluate("el => el.style.getPropertyValue('--aim-progress')"))
+    assert 0 < resumed_progress <= paused_progress
     expect(opening).to_be_hidden()
+    page.evaluate('interceptionFixture.openingTarget()')
+    page.wait_for_function("interceptionFixture.vanguard() === 'fired'")
     page.locator('[data-action=pause]').tap()
     page.locator('dialog [data-action=retire]').tap()
     log = page.locator('.watch-log')
     log.locator('summary').tap()
     expect(log).to_contain_text('收尾餘潮 ＋4%')
     expect(log).to_contain_text('留箭接戰 ×1')
+    expect(log).to_contain_text('已打出先手炮')
 
     page.locator('[data-action=home]').tap()
     page.locator('[data-action=map]').first.tap()
     page.locator('[data-action=sector][data-id="0"]').tap()
     page.locator('[data-action=campaign-start]').tap()
+    expect(page.locator('#rejoin-signal')).to_be_visible()
+    expect(page.locator('#rejoin-signal')).to_be_hidden()
     page.evaluate('interceptionFixture.calmField()')
     expect(notice).to_have_text('清場 · 燈船靠港中', timeout=900)
     signal = page.locator('#pilot-signal')

@@ -990,8 +990,8 @@ dialog::backdrop {
 .draft-heading, .salvage-line { display: flex; align-items: center; gap: 8px; }
 .draft-heading { align-items: start; }
 .draft-heading .tide-brief { flex: 1; min-width: 0; margin: 0; }
+.tide-bearing { white-space: nowrap; }
 .draft-heading button { flex: none; white-space: nowrap; }
-.draft-heading + .draft-orders.secondary { margin-block-start: 8px; }
 .draft-footer { flex: none; display: flex; justify-content: center; margin-top: 4px; }
 .draft-footer button { min-height: 44px; padding: 6px 16px; }
 .draft-heading button, .archive-tabs button {
@@ -1346,9 +1346,10 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 }
 #rejoin-signal:not([hidden])::after {
   content: ''; position: absolute; inset: auto 0 0; height: 2px; background: #90dcbf;
-  transform-origin: left; animation: rejoin-progress 1.15s linear both;
+  transform-origin: left; transform: scaleX(var(--aim-progress, 1));
 }
-@keyframes rejoin-progress { to { transform: scaleX(0); } }
+#rejoin-signal.aligned { border-color: #ffd283; color: #ffe4b4; }
+#rejoin-signal.aligned::after { background: #ffd283; }
 .defense-bar {
   display: flex; align-items: stretch; background: #0b1821;
 }
@@ -1905,6 +1906,12 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
   background: linear-gradient(115deg, #28514b, var(--tint));
 }
 .card-slot[aria-pressed='true'] .card-copy > strong::after {
-  content: ' ?';
-  color: #b8ffe6;
+  content: '';
+  display: inline-block;
+  width: .55em;
+  height: .32em;
+  margin-inline-start: .5em;
+  border: solid #b8ffe6;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-.18em) rotate(-45deg);
 }

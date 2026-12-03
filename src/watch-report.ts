@@ -37,6 +37,12 @@ export function afterwaveText(entry?: WatchEntry) {
   ].filter(Boolean).join(' · ')
 }
 
+export function vanguardText(entry?: WatchEntry) {
+  return entry?.vanguard === 'fired' ? '已打出先手炮'
+    : entry?.vanguard === 'expired' ? '先手炮逾時'
+    : entry?.vanguard === 'ready' ? '先手炮未出手' : ''
+}
+
 export function nextWatchFocus(game: Game, won: boolean, retired: boolean) {
   if (!game.canCounterCurrent || retired || (!game.hullLoss && !game.blocks && !game.bosses && game.wave < 2)) return ''
   const breach = game.bossBreaches
@@ -66,7 +72,10 @@ function splitText(entry: WatchEntry, previous: WatchScore) {
   if (split.order !== last.order) {
     return '接戰不同 · ' + orderName(last.order) + ' → ' + orderName(split.order)
   }
-  return '塔損 ' + last.loss + ' → ' + split.loss + ' · 精準攔截 ' + last.precision + ' → ' + split.precision
+  const delta = last.ms === undefined || split.ms === undefined ? undefined : split.ms - last.ms
+  const pace = delta === undefined ? '' : Math.abs(delta) < 50 ? ' · 同速'
+    : ' · ' + (delta < 0 ? '快 ' : '慢 ') + (Math.round(Math.abs(delta) / 100) / 10).toFixed(1) + ' 秒'
+  return '塔損 ' + last.loss + ' → ' + split.loss + ' · 精準攔截 ' + last.precision + ' → ' + split.precision + pace
 }
 
 export function splitRecap(game: Game, previous?: WatchScore) {
@@ -77,7 +86,7 @@ export function splitRecap(game: Game, previous?: WatchScore) {
   const next = previous.splits.find(split => split.wave === game.wave + 1)
   const recap = comparison ? '<span><b>同潮對照</b> '+comparison+'</span>'
     : game.waves === previous.waves + 1 ? '<span><b>已超過對照航次的清場波數</b></span>' : ''
-  const target = next ? `<span><b>下波基準</b> ${orderName(next.order)} · ${next.loss ? '塔損 '+next.loss : '無損'} · 精準攔截 ${next.precision}</span>`
+  const target = next ? `<span><b>下波基準</b> ${orderName(next.order)} · ${next.loss ? '塔損 '+next.loss : '無損'} · 精準攔截 ${next.precision}${next.ms === undefined ? '' : ' · '+(next.ms / 1000).toFixed(1)+' 秒'}</span>`
     : game.waves === previous.waves ? '<span><b>再清一波即可超過對照航次</b></span>' : ''
   const match = next && game.surgeOffer
     ? `<button class="secondary match-tide" data-action="match-tide" data-id="${next.order ?? 'normal'}"
@@ -98,6 +107,7 @@ export function watchReport(game: Game, previous?: WatchScore) {
         : '潮幕擋下 '+Math.ceil(entry.opening.value)+' 點')
       const highlights = [
         afterwaveText(entry),
+        vanguardText(entry),
         entry.order && (entry.order === 'crossfire' ? '裂潮' : '急潮') + (entry.dust ? ' ＋'+entry.dust+' 星塵' : ''),
         haul, !entry.afterwave?.pilot && pilot, opening, entry.relayCatches !== undefined && '留燈攔 '+entry.relayCatches+' 發',
         entry.relayRefund && '滿燈回潮 ＋'+Math.round(entry.relayRefund * 10) / 10+'%',

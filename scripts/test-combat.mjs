@@ -31,6 +31,50 @@ try {
     console.log('✓', name)
   }
 
+  check('先手炮只強化來潮一側的首發主炮，可與折潮箭同時放出', () => {
+    const g = run()
+    const bearing = g.reinforcementAngle
+    g.targetAngle = bearing + Math.PI
+    assert.equal(g.armVanguard(), false)
+    g.targetAngle = bearing
+    assert.equal(g.armVanguard(), true)
+    assert.equal(g.armVanguard(), false)
+
+    const core = g.cores[0]
+    const flank = dummy(g, core.x + 5, core.y)
+    flank.x = CX - Math.cos(bearing) * 90
+    flank.y = CY - Math.sin(bearing) * 90
+    core.x = flank.x
+    core.y = flank.y
+    g.grid.rebuild(g.enemies.items)
+    g.salvo()
+    assert.equal(g.vanguardStatus, 'ready')
+    assert.equal(g.bullets.items[0].damage, g.baseShotDamage())
+
+    flank.alive = false
+    core.x = CX + Math.cos(bearing) * 90
+    core.y = CY + Math.sin(bearing) * 90
+    const target = dummy(g, CX + Math.cos(bearing) * 140, CY + Math.sin(bearing) * 140)
+    g.bullets.clear()
+    g.riposteExpiries.push(4)
+    g.salvo()
+    assert.equal(g.vanguardStatus, 'fired')
+    assert.deepEqual(g.bullets.items.map(p => [p.weapon, p.lockId]), [['shot', target.id], ['riposte', target.id]])
+    assert.equal(g.bullets.items[0].damage, g.baseShotDamage() * 2)
+    g.salvo()
+    assert.equal(g.bullets.items.at(-1).damage, g.baseShotDamage())
+    g.waveEnd()
+    assert.equal(g.watchEntries(false).at(-1).vanguard, 'fired')
+    g.choose(g.offers[0].id)
+    assert.equal(g.vanguardStatus, undefined)
+
+    const expired = run()
+    expired.targetAngle = expired.reinforcementAngle
+    assert.equal(expired.armVanguard(), true)
+    expired.waveTime = 5
+    assert.equal(expired.vanguardStatus, 'expired')
+  })
+
   check('餘彈收尾：只等待有危險的來彈、精準攔截入帳、敵彈照常扣耐久', () => {
     const g = run()
     g.budget = 0
@@ -486,6 +530,9 @@ try {
     game.waveEnd()
     const score = watchScore(game)
     assert.deepEqual(readWatchScore(JSON.parse(JSON.stringify(score))), score)
+    const old = { ...score, splits: [{ wave: 1, loss: 0, precision: 0, order: undefined }] }
+    assert.deepEqual(readWatchScore(old), old)
+    assert.match(splitRecap(game, { ...score, splits: [{ ...score.splits[0], ms: 1250 }] }), /快 1\.3 秒/)
     const next = { wave: 2, loss: 4, precision: 1, order: 'rapid' }
     const best = { ...score, waves: 2, splits: [...score.splits, next] }
     assert.deepEqual(readWatchScore({ ...best, splits: [...best.splits, next, null, { ...next, wave: 3 }] }), best)

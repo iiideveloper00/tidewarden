@@ -6,6 +6,7 @@ interface WatchSplit {
   wave: number
   loss: number
   precision: number
+  ms?: number
   order?: WatchEntry['order']
 }
 
@@ -30,13 +31,15 @@ export function readWatchScore(raw: unknown): WatchScore | undefined {
     if (!split || !count(split.wave) || split.wave < 1 || split.wave > waves || !count(split.loss) || !count(split.precision)) continue
     if (clean.some(other => other.wave === split.wave)) continue
     const order = split.order === 'rapid' || split.order === 'crossfire' ? split.order : undefined
-    clean.push({ wave: split.wave, loss: split.loss, precision: split.precision, order })
+    const ms = count(split.ms) ? { ms: split.ms } : {}
+    clean.push({ wave: split.wave, loss: split.loss, precision: split.precision, ...ms, order })
   }
   return { seed, waves, kills, precision, splits: clean }
 }
 
 export function watchSplit(entry: WatchEntry): WatchSplit {
-  return { wave: entry.wave, loss: Math.ceil(entry.loss), precision: entry.precision, order: entry.order }
+  return { wave: entry.wave, loss: Math.ceil(entry.loss), precision: entry.precision,
+    ms: Math.round(entry.seconds * 1000), order: entry.order }
 }
 
 export function watchScore(game: Game): WatchScore {
