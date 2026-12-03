@@ -13,7 +13,7 @@ import { LanternSea } from './lanterns'
 import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
-import { BREACH_MULTIPLIER, BREACH_RIPOSTE_EXTENSION, BREACH_WINDOW, COUNTER_FLASH, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS, inCounterArc, type CounterArc } from './interception'
+import { BREACH_MULTIPLIER, BREACH_RIPOSTE_EXTENSION, BREACH_WINDOW, COUNTER_FLASH, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS, counterSweeps, inCounterArc, type CounterArc } from './interception'
 import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, SWITCH_BONUS, SWITCH_WINDOW, TIDE_RESERVE_MAX, hullArrival, isPrecisionIntercept, switchesLane } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
@@ -102,6 +102,7 @@ export interface WatchEntry {
   blocks: number
   precision: number
   laneSwitches?: number
+  counterSwept?: number
   switchTide?: number
   riposteHits: number
   breaches: number
@@ -320,6 +321,9 @@ export class Game {
   private breachUntil = 0
   get bossBreach() { return this.boss?.alive ? Math.max(0, this.breachUntil - this.time) : 0 }
   counterCurrent?: CounterArc
+  counterSwept = 0
+  counterLastSweep = 0
+  get canSweepCounter() { return this.canCounterCurrent && (this.mode === 'standard' || !!this.passage) }
   get counterReach() { return this.weather?.active('mist') ? FOG_REACH : COUNTER_REACH }
 
   get trackingStragglers() {
@@ -452,6 +456,7 @@ export class Game {
       } : undefined,
       blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
       laneSwitches: this.laneSwitches || undefined, switchTide: this.switchTide || undefined,
+      counterSwept: this.counterSwept || undefined,
       riposteHits: this.riposteHits,
       breaches: this.bossBreaches - this.waveStartBreaches,
       breachBursts: this.breachBursts - this.waveStartBreachBursts,
@@ -735,6 +740,7 @@ export class Game {
     this.stowedRiposte = false
     this.riposteHits = this.repairWardUntil = this.wardBlocks = 0
     this.counterCurrent = undefined
+    this.counterSwept = this.counterLastSweep = 0
     this.breachUntil = 0
     this.hullLoss = 0
     this.hullDamage = {}
@@ -1538,7 +1544,7 @@ export class Game {
       this.audio.play(this.canCounterCurrent ? 'counter' : 'interceptChain', p.x)
       this.haptics.play('block', this.save.haptics)
       this.ripple(p.x, p.y, 36, GOLD, 0.42)
-      if (this.canCounterCurrent) this.releaseCounterCurrent(p)
+      if (this.canCounterCurrent) this.releaseCounterCurrent(p, precision)
       if (!precision) {
         const banked = Math.round((this.tideReserve - reserve) * 10) / 10
         const feedback = banked > 0 ? '餘潮 ＋' + banked + '%'
@@ -1581,9 +1587,20 @@ export class Game {
         crossed ? '#c8b3ff' : '#8dffdc')
     }
   }
-  private releaseCounterCurrent(p: Point & { vx: number; vy: number }) {
+  private releaseCounterCurrent(p: Point & { vx: number; vy: number }, precision: boolean) {
     const angle = Math.atan2(-p.vy, -p.vx)
     const arc = this.counterCurrent = { x: p.x, y: p.y, angle, reach: this.counterReach, until: this.time + COUNTER_FLASH }
+    this.counterLastSweep = 0
+    if (precision && this.canSweepCounter) {
+      for (const round of this.bullets.items) {
+        if (round === p || !counterSweeps(arc, round)) continue
+        round.alive = false
+        this.counterLastSweep++
+        // Keep the effect legible without scaling the particle cost with dense volleys.
+        if (this.counterLastSweep <= 6) this.emit(round.x, round.y, 4, GOLD, 52)
+      }
+      this.counterSwept += this.counterLastSweep
+    }
     const power = 20 + this.wave * 2
     const enemies = this.enemies.items
     for (let i = 0, count = enemies.length; i < count; i++) {

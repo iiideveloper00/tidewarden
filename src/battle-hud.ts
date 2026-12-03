@@ -228,6 +228,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     : g.laneSwitchTime > 0 ? '換線 ' + Math.ceil(g.laneSwitchTime) + ' 秒' : ''
   const riposte = Math.ceil(g.firstRiposteTime)
   const riposteCount = g.riposteCount
+  const sweepFeedback = g.counterLastSweep && g.counterCurrent && g.time < g.counterCurrent.until + 0.5
+    ? g.counterLastSweep : 0
   const pilotClock = g.pilot && (g.afterwavePilot
     ? (Math.ceil(g.pilot.remaining * 10) / 10).toFixed(1)
     : String(Math.ceil(g.pilot.remaining)))
@@ -245,7 +247,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     g.combo,
     g.interceptCount,
     Math.ceil(g.interceptTime),
-    g.canCounterCurrent && !!g.counterCurrent && g.time < g.counterCurrent.until,
+    g.canCounterCurrent && !!g.counterCurrent && g.time < g.counterCurrent.until, sweepFeedback,
     g.spawned,
     g.budget,
     g.musicScene,
@@ -331,7 +333,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     count.parentElement!.classList.toggle('precision', precision || riposte > 0)
     count.parentElement!.classList.toggle('lane-switch', !primed && !!switchLabel)
     const interceptClock = $('#intercept-clock')
-    interceptClock.textContent = riposte ? '折潮箭 ×'+riposteCount+' · '+(riposteCount === 2 ? '先 ' : '')+riposte+' 秒'
+    interceptClock.textContent = sweepFeedback ? '反潮掃彈 ' + sweepFeedback + ' 發'
+      : riposte ? '折潮箭 ×'+riposteCount+' · '+(riposteCount === 2 ? '先 ' : '')+riposte+' 秒'
       : precision ? '精準攔截' : counter ? '沿彈道反擊'
       : g.interceptCount ? Math.ceil(g.interceptTime) + ' 秒內續攔' : '循金箭頭攔彈'
     const reserve = $('#tide-reserve')

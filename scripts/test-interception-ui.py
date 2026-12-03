@@ -32,6 +32,11 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.hurt(60)
         },
         shoot() { game.fire(CX + 210, CY, Math.PI, 122, 4, true) },
+        sweepVolley() {
+          game.fire(CX + 200, CY, Math.PI, 122, 4, true)
+          game.fire(CX + 223, CY - 10, Math.PI, 122, 4, true)
+          game.fire(CX + 232, CY + 10, Math.PI, 122, 4, true)
+        },
         bossWindup(seconds) { game.boss.attack = seconds },
         afterwave() {
           game.budget = 0
@@ -86,6 +91,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         battleTime() { return game.time },
         aim() { return game.targetAngle },
         reflected() { return game.weapons.counter?.damage },
+        swept() { return game.counterSwept },
         breach() { return game.bossBreach },
         counterReplayOffset() {
           const frame = lastClip?.frames.find(f => f.counter && f.breach)
@@ -294,18 +300,33 @@ def play(browser, url, relative, screens):
         if progress == '0／3':
             expect(page.locator('.intercept-strip > span')).to_have_text('下發反潮')
             page.evaluate("""() => {
-                const arc = CanvasRenderingContext2D.prototype.arc
-                CanvasRenderingContext2D.prototype.arc = function(x,y,r,start,end) {
+                const ctx = CanvasRenderingContext2D.prototype
+                const arc = ctx.arc
+                ctx.arc = function(x,y,r,start,end) {
                     if (r === 176 && this.getLineDash().length === 2) window.sawCounterForecast = true
                     return arc.call(this,x,y,r,start,end)
                 }
+                const stroke = ctx.stroke
+                ctx.stroke = function(...args) {
+                    if (this.strokeStyle === '#8effdf' && this.lineWidth === 1.5) window.sawSweep = true
+                    return stroke.apply(this, args)
+                }
+                const clock = document.querySelector('#intercept-clock')
+                new MutationObserver(() => {
+                    if (clock.textContent.startsWith('反潮掃彈')) window.sweepReadout = clock.textContent
+                }).observe(clock, {childList: true})
             }""")
-        page.evaluate('interceptionFixture.shoot()')
+        page.evaluate('interceptionFixture.sweepVolley()' if progress == '0／3' else 'interceptionFixture.shoot()')
         if progress == '0／3':
             page.wait_for_function('window.sawCounterForecast === true')
+            page.wait_for_function('window.sawSweep === true')
             if screens and relative:
                 page.screenshot(path=str(screens / 'counter-forecast.png'))
         expect(count).to_have_text(progress)
+        if progress == '0／3':
+            assert page.evaluate('interceptionFixture.swept()') == 2
+            assert page.evaluate('window.sweepReadout') == '反潮掃彈 2 發'
+            assert clock.evaluate('e => e.scrollWidth <= e.clientWidth')
         if progress == '2／3':
             expect(clock).to_contain_text('折潮箭 ×2 · 先')
     page.evaluate('interceptionFixture.shoot()')
@@ -378,6 +399,7 @@ def play(browser, url, relative, screens):
     expect(page.locator('.report-chips')).to_contain_text('回護 1')
     page.locator('.watch-log summary').tap()
     expect(page.locator('.watch-log')).to_contain_text('回護擋彈 1 發')
+    expect(page.locator('.watch-log')).to_contain_text('反潮掃彈 2 發')
     offset = page.evaluate('interceptionFixture.counterReplayOffset()')
     assert offset is not None and offset > 0
     page.locator('[data-action=report-clip]').tap()
@@ -900,7 +922,7 @@ if __name__ == '__main__':
                         play_breach_retry(browser, f'http://127.0.0.1:{server.server_port}/', screen)
                         print(engine, '390×844 breach, highlight playback and persistence, report, retry and steering passed', flush=True)
                         play(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
-                        print(engine, '390×844 touch interception, expiry, repair, burst and report passed', flush=True)
+                        print(engine, '390×844 touch interception, sweep forecast and report, expiry, repair and burst passed', flush=True)
                         play_draft(browser, f'http://127.0.0.1:{server.server_port}/', args.screens, engine == 'chromium')
                         play_tempo(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium')
                         print(engine, '390x844 ready volley, overdrive HUD and burst refund passed', flush=True)

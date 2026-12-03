@@ -1141,6 +1141,27 @@ try {
     assert.equal(relayArrival(round, { x: CX - 50, y: CY, remaining: 4 }, 40, 0), Infinity)
   })
 
+  check('只有戰役和無盡的第三發精準反潮會清除扇面內的撞塔來彈', () => {
+    for (const [mode, radius, swept] of [['standard', 135, true], ['standard', 110, false], ['sprint', 135, false], ['daily', 135, false]]) {
+      const g = new Game({ talents: {}, effects: false, haptics: false }, sound, mode, 17)
+      const trigger = { x: CX + radius, y: CY, vx: -100, vy: 0 }
+      const sameLane = g.fire(CX + 190, CY + 10, Math.PI, 100, 4, true)
+      const miss = g.fire(CX + 190, CY + 25, Math.PI, 100, 4, true)
+      const opposite = g.fire(CX - 190, CY, 0, 100, 4, true)
+      const friendly = g.fire(CX + 190, CY, Math.PI, 100, 4, false)
+      const behind = g.fire(CX + 90, CY, Math.PI, 100, 4, true)
+      g.intercept(trigger)
+      g.intercept(trigger)
+      assert.equal(sameLane.alive, true)
+      g.intercept(trigger)
+      assert.deepEqual([sameLane.alive, miss.alive, opposite.alive, friendly.alive, behind.alive],
+        [!swept, true, true, true, true])
+      assert.equal(g.watchEntries().at(-1).counterSwept, swept ? 1 : undefined)
+      assert.equal(g.blocks, 3)
+      assert.equal(g.precisionBlocks, mode !== 'daily' && radius >= 124 ? 3 : 0)
+    }
+  })
+
   check('折潮箭命中可續首領破綻，回放保留反潮與剩餘窗口', () => {
     const g = run()
     const boss = g.boss = g.spawn(Kind.Skate, 0, { x: CX + 180, y: CY })

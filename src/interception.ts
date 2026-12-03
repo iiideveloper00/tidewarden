@@ -94,6 +94,23 @@ export function inCounterArc(arc: Omit<CounterArc, 'until'>, target: { x: number
     dx * Math.cos(arc.angle) + dy * Math.sin(arc.angle) >= distance * Math.cos(COUNTER_HALF_ANGLE)
 }
 
+// Only approaching hull threats are swept. The visual preview and combat use
+// the same cone, so parallel rounds that would miss the hull remain in play.
+export function counterSweeps(arc: Omit<CounterArc, 'until'>, round: LiveRound) {
+  return round.alive && round.enemy && onHullCourse(round) && inCounterArc(arc, round)
+}
+
+export function forecastSweep<T extends LiveRound>(arc: Omit<CounterArc, 'until'>, rounds: readonly T[],
+  trigger: T, travel: number) {
+  const targets: T[] = []
+  for (const round of rounds) {
+    if (round === trigger || !round.alive || !round.enemy || round.life <= travel || !onHullCourse(round)) continue
+    const projected = { x: round.x + round.vx * travel, y: round.y + round.vy * travel }
+    if (inCounterArc(arc, projected)) targets.push(round)
+  }
+  return targets
+}
+
 export function drawCounterArc(c: CanvasRenderingContext2D, arc: CounterArc, time: number, quiet: boolean) {
   const left = (arc.until - time) / COUNTER_FLASH
   if (left <= 0) return

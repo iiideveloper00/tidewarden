@@ -9,7 +9,7 @@ import type { Soundscape } from './audio'
 import type { Sprites } from './sprites'
 
 export const DRILLS = {
-  intercept: { name: '跨線精準攔截', icon: 'aim', brief: '在外圈接住三發，練習連續換線蓄潮。' },
+  intercept: { name: '跨線精準攔截', icon: 'aim', brief: '在外圈換線蓄潮，用第三發反潮掃掉後續彈幕。' },
   breach: { name: '反潮斬殺', icon: 'bolt', brief: '用第三攔打開首領破綻，趁窗口接爆發。' },
   relay: { name: '留燈換線', icon: 'flag', brief: '先讓燈接一發，再移燈接住另一側的兩發。' },
 } as const
@@ -100,16 +100,21 @@ export function runDrill(body: HTMLElement, save: Save, sound: Soundscape, sprit
       finish(false, '來彈穿過這一側。金箭頭一亮，就把光核帶到外圈等它。')
     } else if (game.precisionBlocks === lanes.length) {
       if (!breach) finish(true, '三側精準接彈，完成 ' + game.laneSwitches +
-        ' 次換線，額外蓄 ' + game.switchTide + '% 潮汐。')
+        ' 次換線，額外蓄 ' + game.switchTide + '% 潮汐，反潮掃彈 ' + game.counterSwept + ' 發。')
       else if (game.bossBreach <= 0) finish(false, '破綻已合攏。第三攔一中，就把拇指移到爆發鍵。')
       else instruct('破綻打開了', '趁首領仍在破綻中，按下金色的破潮爆發。')
     } else {
       if (!round?.alive && game.time >= nextShot) {
         shoot(lanes[game.precisionBlocks])
+        if (!breach && game.precisionBlocks === 2) {
+          game.fire(CX - 12, CY - 225, Math.PI / 2, 62, 8, true)
+          game.fire(CX + 12, CY - 245, Math.PI / 2, 62, 8, true)
+        }
         nextShot = game.time + 1.8
       }
       instruct('接住' + ['左', '右', '上'][game.precisionBlocks] + '側來彈',
         game.precisionBlocks === 2 && breach ? '潮已滿，先扣住爆發。看虛線扇面，讓第三攔朝上打回首領。' :
+          game.precisionBlocks === 2 ? '看扇面內的青色括號，接住最前那發，反潮會掃掉後面的彈。' :
           game.precisionBlocks === 0 ? '循金箭頭把光核拖到外圈。接住後，準備轉向下一側。' :
             `沿著帶短線的紫箭頭換邊。${SWITCH_WINDOW} 秒內精準接下一發，多蓄 ${SWITCH_BONUS}% 潮汐。`)
     }

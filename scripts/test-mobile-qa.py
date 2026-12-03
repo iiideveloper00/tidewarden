@@ -186,6 +186,7 @@ def drills(pilot, engine):
     intercept()
     expect(heading).to_have_text('演練達標')
     expect(page.locator('#drill-tip')).to_contain_text('完成 2 次換線，額外蓄 8% 潮汐')
+    expect(page.locator('#drill-tip')).to_contain_text('反潮掃彈 2 發')
     exit_drill()
 
     start('breach')

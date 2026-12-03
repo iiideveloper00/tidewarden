@@ -13,7 +13,7 @@ import { Bloom } from './bloom'
 import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
-import { BREACH_WINDOW, COUNTER_HALF_ANGLE, INTERCEPT_RADIUS, INTERCEPT_TARGET, URGENT_ROUND_WINDOW, drawCounterArc, drawRepairWard, flankIntercept, hullArrival, inCounterArc, interceptTime, relayCovers, roundTravelTime } from './interception'
+import { BREACH_WINDOW, COUNTER_HALF_ANGLE, INTERCEPT_RADIUS, INTERCEPT_TARGET, URGENT_ROUND_WINDOW, drawCounterArc, drawRepairWard, flankIntercept, forecastSweep, hullArrival, inCounterArc, interceptTime, relayCovers, roundTravelTime } from './interception'
 import { aimedVolleyPending } from './bosses'
 import { VANGUARD_GOLD, traceVanguard } from './shot-art'
 
@@ -789,14 +789,21 @@ export class Renderer {
           ? { x: flank.x, y: flank.y, angle: Math.atan2(-flank.round.vy, -flank.round.vx), reach } : undefined
         const primaryBreach = !!(visibleBoss && primary && inCounterArc(primary, visibleBoss))
         const secondaryBreach = !!(visibleBoss && secondary && inCounterArc(secondary, visibleBoss))
-        const arc = secondaryBreach && !primaryBreach ? secondary : primary ?? secondary
+        // Gravity bends future trajectories, so only show sweep targets for straight volleys.
+        const sweep = g.canSweepCounter && !g.weather?.active('gravity')
+        const primaryTargets = sweep && primary ? forecastSweep(primary, g.bullets.items, crossing, crossingTime) : []
+        const secondaryTargets = sweep && secondary && flank
+          ? forecastSweep(secondary, g.bullets.items, flank.round, flank.time) : []
+        const chooseSecondary = !primaryBreach && (secondaryBreach || secondaryTargets.length > primaryTargets.length)
+        const arc = chooseSecondary ? secondary : primary ?? secondary
         if (arc) {
           const opensBreach = primaryBreach || secondaryBreach
+          const targets = chooseSecondary ? secondaryTargets : primaryTargets
           c.save()
           c.globalCompositeOperation = 'source-over'
           c.setLineDash([4, 6])
-          c.strokeStyle = opensBreach ? '#ffda8e' : '#dbc8a78c'
-          c.lineWidth = opensBreach ? 2 : 1.5
+          c.strokeStyle = opensBreach ? '#ffda8e' : targets.length ? '#8effdf' : '#dbc8a78c'
+          c.lineWidth = opensBreach || targets.length ? 2 : 1.5
           c.beginPath()
           c.moveTo(arc.x, arc.y)
           c.arc(arc.x, arc.y, arc.reach, arc.angle - COUNTER_HALF_ANGLE, arc.angle + COUNTER_HALF_ANGLE)
@@ -807,6 +814,17 @@ export class Renderer {
             c.arc(visibleBoss.x, visibleBoss.y, visibleBoss.r + 12, 0, TAU)
             c.stroke()
           }
+          c.setLineDash([])
+          c.strokeStyle = '#8effdf'
+          c.lineWidth = 1.5
+          c.beginPath()
+          for (const target of targets) {
+            c.moveTo(target.x - 6, target.y - 4)
+            c.lineTo(target.x - 6, target.y + 4)
+            c.moveTo(target.x + 6, target.y - 4)
+            c.lineTo(target.x + 6, target.y + 4)
+          }
+          c.stroke()
           c.restore()
         }
       }

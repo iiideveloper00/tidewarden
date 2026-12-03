@@ -72,6 +72,7 @@ export function watchRecap(g: Game) {
     g.relayPlaced && '留燈攔 '+g.relayCatches+' 發',
     g.relayRefund > 0 && '滿燈回潮 ＋'+Math.round(g.relayRefund * 10) / 10+'%',
     g.wardBlocks > 0 && '回護擋彈 '+g.wardBlocks+' 發',
+    g.counterSwept > 0 && '反潮掃彈 '+g.counterSwept+' 發',
   ].filter(Boolean).join(' · ')
   return `<div class="watch-recap">${icon(g.hullLoss ? 'wave' : 'shield',16)}<b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '連續無損 '+g.cleanStreak+' 波'}</b><span>擊破 ${g.waveKills} · 攔彈 ${g.waveBlocks}</span>${pace}${defense ? '<span>'+defense+'</span>' : ''}${opening ? '<span class="opening-outcome">'+opening+'</span>' : ''}${g.wavePrecisionBlocks ? '<span class="clean-outcome">精準攔截 '+g.wavePrecisionBlocks+' 發</span>' : ''}${tide ? '<span class="clean-outcome">'+tide+'</span>' : ''}${reward ? '<span class="haul-outcome">'+reward+'</span>' : ''}${haul}</div>`
 }
