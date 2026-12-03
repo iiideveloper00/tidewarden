@@ -18,7 +18,7 @@ import { forgeBench, forgeDock, routeFlags } from './pilot-dock'
 import { battleMarkup, updateHud, loadoutMarkup, pad, clock, bearingAt } from './battle-hud'
 import { draftPreview } from './draft-preview'
 import { harborMarkup, sprintDeckLabel, stat, format, compactNumber } from './harbor'
-import { bestSprintPlan, boardKey, enterRecord, names, stopwatch, voyageName, type Special } from './voyages'
+import { bestSprintPlan, boardKey, enterRecord, names, sprintPlanRecord, stopwatch, voyageName, type Entry, type Special } from './voyages'
 import { boardMarkup, dockArt, rules, specialDock, specialModes } from './voyage-dock'
 import { isSprintKit, isSprintWave, readSprintKit, readSprintPlans, readSprintPractice, SPRINT_KITS, SPRINT_WAVES, sprintDelta, sprintPaceTarget, sprintPracticeKey, sprintPracticeLoadout, storeSprintKit, storeSprintPlan, storeSprintPractice, validSprintPicks, type SprintWave } from './sprint'
 import { sprintPlanMarkup, sprintPracticeBrief, sprintReport } from './sprint-dock'
@@ -91,6 +91,8 @@ let opener: HTMLButtonElement | undefined
 let special: Special = 'rush', shownBoard = 'rush'
 let sprintKit = readSprintKit()
 let sprintPlan: readonly string[] = []
+let sprintReference: Entry | undefined
+const sameSprintPlan = (picks: readonly string[]) => sprintReference !== undefined && picks.every((card, i) => card === sprintPlan[i])
 const practiceTimes = readSprintPractice()
 const sprintPlans = readSprintPlans()
 let sprintPlanReturnScroll = 0
@@ -403,7 +405,7 @@ function guide() {
   if (!game || game.mode === 'standard') rows.push(['wave', '急潮與裂潮', '補給有接戰機會時，從「出航指令」擇一接戰。急潮加快增援，裂潮從兩側輪攻，可循紫色雙箭頭換邊。清場時，無損或精準攔截達標都能領取額外星塵。急潮需攔 1 發，裂潮需攔 2 發。再點一次可取消接戰。'])
   if (!game || game.passage) rows.push(['flag', '替燈船引航', '戰役第一、三波有船求援。把主光核依序停在①和②的燈圈，每救回一艘可取得一枚燈芯。波間可用燈芯精鍛派任武器，再從三張卡選一張。'])
   if (!game || game.earnsCleanTide) rows.push(['shield', '連守蓄潮', '戰役與無盡中，每連續 '+CLEAN_WAVES+' 波無損清場，補給時最多額外蓄 '+CLEAN_TIDE+'% 潮汐。護盾擋下的傷害仍算無損。'])
-  if (!game || game.mode === 'sprint') rows.push(['time', '疾潮短航', '三波全清才入榜。前兩波顯示燈牌配速，斬冠顯示實際燈牌期限。出航前可安排兩輪補給，也可用「再跑一航」沿用這次選卡。單段演練可比較不同補給的清場時間。'])
+  if (!game || game.mode === 'sprint') rows.push(['time', '疾潮短航', '三波全清才入榜。安排補給可查看九組正式紀錄。帶有紀錄的補給出航會追同組時間；改卡後改追配裝榜。前兩波顯示燈牌配速，斬冠顯示實際燈牌期限。'])
   modal(
     'guide',
     '漂流燈塔',
@@ -533,10 +535,13 @@ function updateDeparture(g: Game) {
   const target = timedSplit(baseline, next.order)
   if (g.mode === 'sprint') {
     const time = g.sprintSplits.at(-1)!
-    const mark = save.records.boards['sprint/' + g.sprintKit]?.[0]?.splits?.[g.wave - 1]
+    const matching = sameSprintPlan(g.sprintDraftPicks)
+    const mark = (matching ? sprintReference : save.records.boards['sprint/' + g.sprintKit]?.[0])?.splits?.[g.wave - 1]
     const gold = sprintPaceTarget(0, g.wave)!
-    orders.unshift(stopwatch(time) + (mark === undefined ? '' : ' · 較最佳 ' + sprintDelta(time - mark)),
+    orders.unshift(stopwatch(time) + (mark === undefined ? '' : (matching ? ' · 較同補給 ' : ' · 較最佳 ') + sprintDelta(time - mark)),
       gold.name + '配速 · ' + sprintDelta(time - gold.ms))
+    if (matching && card && card.id !== sprintPlan[g.wave - 1]) orders.push('改裝後追配裝榜')
+    else if (matching) orders.push('下一波同補給基準 ' + stopwatch(sprintReference!.splits![g.wave]))
   }
   if (target !== undefined) orders.push((baseline?.combatMs === undefined ? '全波追速 ' : '清敵追速 ') + (target / 1000).toFixed(1) + ' 秒')
   else if (baseline?.ms !== undefined || baseline?.combatMs !== undefined) orders.push('指令不同 · 暫停追速')
@@ -676,6 +681,8 @@ async function finish(retired = false) {
   const sprint = mode === 'sprint'
   const recordKey = sprint ? 'sprint/' + voyage.sprintKit : boardKey(mode,voyage.trial?.key ?? voyage.dailyKey)
   const sprintBest = sprint ? save.records.boards[recordKey]?.[0] : undefined
+  let sprintPreviousSegments: readonly number[] | undefined
+  let sprintPreviousPlan: Entry | undefined
   const ms = won && (mode === 'rush' || sprint)
     ? (sprint ? voyage.sprintSplits : voyage.splits).at(-1)! : Math.round(r.time*1000)
   const entry = {day:dateKey(),ms,cleared:won,waves:mode==='rush'?r.bosses:r.waves,kills:voyage.sea?.count ?? r.kills,
@@ -690,6 +697,10 @@ async function finish(retired = false) {
   let freshOrders = 0
   await catalog(voyage)
   const ranked = await editProfile(() => {
+    if (sprint) {
+      sprintPreviousSegments = save.records.sprintSegments[voyage.sprintKit]
+      sprintPreviousPlan = sprintPlanRecord(save.records, voyage.sprintKit, voyage.sprintDraftPicks)
+    }
     const rank = enterRecord(save.records,recordKey,entry)
     if (voyage.sea) {save.records.zenVisits++; return rank}
     const log = save.campaign
@@ -765,7 +776,7 @@ async function finish(retired = false) {
     'result',
     place+(voyage.trial?'　／　'+voyage.trial.key:'')+(sprint?' · '+SPRINT_KITS[voyage.sprintKit].name:''),
     outcome,
-    `${sprint ? sprintReport(voyage.sprintSplits, sprintBest, voyage.sprintDraftPicks, save.records.sprintSegments[voyage.sprintKit]) + ribbons : ribbons + nextWatchFocus(voyage, won, retired)}${newWatchBest ? '<p class="watch-split watch-personal-best">刷新同潮最佳航次</p>' : ''}${comparison}${splits}${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
+    `${sprint ? sprintReport(voyage.sprintSplits, sprintBest, voyage.sprintDraftPicks, save.records.sprintSegments[voyage.sprintKit], sprintPreviousSegments, sprintPreviousPlan) + ribbons : ribbons + nextWatchFocus(voyage, won, retired)}${newWatchBest ? '<p class="watch-split watch-personal-best">刷新同潮最佳航次</p>' : ''}${comparison}${splits}${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
     <div class="reward">${icon('gem', 32)}<div><small>本局航行星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
     ${watchReport(voyage, previousWatch)}
     ${voyage.oathDust ? '<p class="oath-recap"><strong>守夜誓約</strong><span>已計入航行星塵 ＋'+voyage.oathDust+'</span></p>' : ''}
@@ -822,7 +833,9 @@ function currentSprintPlan() {
   return sprintPlans[sprintKit] ?? sprintPracticeLoadout(sprintKit, 3, bestSprintPlan(save.records, sprintKit)?.sprintPicks)
 }
 function showSprintPlan() {
-  modal('sprint-plan', '疾潮短航 · ' + SPRINT_KITS[sprintKit].name, '安排補給', sprintPlanMarkup(sprintKit, currentSprintPlan(), practiceTimes))
+  const comparison = page === 'sprint-plan' && body.querySelector<HTMLDetailsElement>('.sprint-comparison')?.open === true
+  modal('sprint-plan', '疾潮短航 · ' + SPRINT_KITS[sprintKit].name, '安排補給',
+    sprintPlanMarkup(sprintKit, currentSprintPlan(), practiceTimes, save.records, comparison))
 }
 function back() {
   if (page === 'sprint-plan') {
@@ -947,9 +960,10 @@ function hud(force = false) {
   void catalog(g)
   const split = previousWatch?.splits.find(split => split.wave === g.wave)
   const pace = split?.order === g.waveOrder ? split : undefined
+  const matching = g.mode === 'sprint' && g.sprintPractice === undefined && sameSprintPlan(g.sprintDraftPicks)
   const sprintMark = g.sprintPracticeRecord !== undefined ? practiceTimes.get(g.sprintPracticeRecord)
-    : g.mode === 'sprint' ? save.records.boards['sprint/' + g.sprintKit]?.[0]?.splits?.[g.wave - 1] : undefined
-  lastHud = updateHud(g, lastHud, force, save.records.dailyOrders[g.dailyKey] ?? 0, rejoinTime > 0, pace, sprintMark)
+    : g.mode === 'sprint' ? (matching ? sprintReference : save.records.boards['sprint/' + g.sprintKit]?.[0])?.splits?.[g.wave - 1] : undefined
+  lastHud = updateHud(g, lastHud, force, save.records.dailyOrders[g.dailyKey] ?? 0, rejoinTime > 0, pace, sprintMark, matching)
 }
 function loop(t: number) {
   if (!game || !paint || evaluated) return
@@ -1079,6 +1093,8 @@ function launch(m: Voyage, { rematch, fromDeck = false, seed, practice, practice
   shut()
   mode = m
   sprintPlan = m === 'sprint' && practice === undefined ? [...plan] : []
+  sprintReference = sprintPlanRecord(save.records, sprintKit, sprintPlan)
+  if (!sprintReference?.splits) sprintReference = undefined
   previousWatch = rematch
   watchFromDeck = fromDeck
   paused = false
@@ -1152,16 +1168,23 @@ document.addEventListener('click', async (e) => {
         showSprintPlan()
       }
       break
-    case 'sprint-plan-pick': {
+    case 'sprint-plan-pick':
+    case 'sprint-plan-combo': {
       if (page !== 'sprint-plan') break
       const [stage, card] = id.split('/')
-      if (stage !== '0' && stage !== '1') break
-      const picks = [...currentSprintPlan()]
-      picks[Number(stage)] = card
+      const picks = id.split('/')
+      if (a === 'sprint-plan-pick') {
+        if (stage !== '0' && stage !== '1') break
+        picks.splice(0, picks.length, ...currentSprintPlan())
+        picks[Number(stage)] = card
+      }
       if (!validSprintPicks(sprintKit, picks)) break
+      const scroll = dialog.scrollTop
       sprintPlans[sprintKit] = picks
       storeSprintPlan(sprintKit, picks)
       showSprintPlan()
+      dialog.scrollTop = scroll
+      body.querySelector<HTMLElement>(`[data-action="${a}"][data-id="${id}"]`)?.focus({ preventScroll: true })
       break
     }
     case 'sprint-plan-start':
@@ -1348,7 +1371,10 @@ document.addEventListener('click', async (e) => {
     case 'again':
       if (page === 'result' && game) {
         if (game.passage) launch(game.passage, { rematch: watchScore(game) })
-        else if (mode === 'sprint') launch('sprint', { plan: game.sprintDraftPicks })
+        else if (mode === 'sprint') {
+          const picks = game.sprintDraftPicks
+          launch('sprint', { plan: [...picks, ...sprintPlan.slice(picks.length)] })
+        }
         else start(mode)
       }
       break

@@ -46,7 +46,7 @@ export function loadoutMarkup(g: Game) {
     : '<p class="muted">通過第一波後選擇升級。</p>'
 }
 
-export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false, paceTarget?: WatchSplit, sprintMark?: number) {
+export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false, paceTarget?: WatchSplit, sprintMark?: number, samePlan = false) {
   const pace = document.getElementById('field-pace')
   if (pace) {
     const combat = paceTarget?.combatMs !== undefined
@@ -64,10 +64,11 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const rankLabel = g.wave === SPRINT_WAVES.length ? '截止' : '配速'
     const secondsLeft = (ms: number) => (Math.ceil(ms / 100) / 10).toFixed(1)
     const sprintRemaining = (rank?.ms ?? sprintMark ?? 0) - now
+    const benchmark = practice ? '演練最佳' : samePlan ? '同補給基準' : '累計基準'
     const sprintLabel = sprintMark === undefined && !rank ? '' : sprintRemaining >= 0
-      ? (rank ? '距' + rank.name + rankLabel + ' ' : practice ? '距演練最佳 ' : '距累計基準 ') + secondsLeft(sprintRemaining) + ' 秒'
+      ? (rank ? '距' + rank.name + rankLabel + ' ' : '距' + benchmark + ' ') + secondsLeft(sprintRemaining) + ' 秒'
         + (parallelRank ? ' · ' + parallelRank.name + ' ' + secondsLeft(parallelRank.ms - now) + ' 秒' : '')
-      : (practice ? '較演練最佳 ' : '累計較基準 ') + sprintDelta(-sprintRemaining)
+      : '較' + benchmark + ' ' + sprintDelta(-sprintRemaining)
     const label = g.phase !== 'battle' || rejoining ? '' : sprintMark !== undefined || rank
       ? sprintLabel
       : cleared !== undefined && (combat || target === undefined)

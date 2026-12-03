@@ -48,18 +48,35 @@ export interface Entry { ms:number; waves:number; kills:number; day:string; clea
 export interface Records {
   boards: Record<string,Entry[]>
   sprintSegments: Partial<Record<SprintKit, number[]>>
+  sprintPlans: Partial<Record<SprintKit, Record<string, Entry>>>
   rushProgress: number
   zenVisits: number
   bestWatch: number
   finds: Record<SalvageKind, number>
   dailyOrders: OrderLedger
 }
-export const emptyRecords = (): Records => ({ boards:{}, sprintSegments:{}, rushProgress:0, zenVisits:0, bestWatch:0, finds:{net:0, spool:0, ray:0}, dailyOrders:{} })
+export const emptyRecords = (): Records => ({ boards:{}, sprintSegments:{}, sprintPlans:{}, rushProgress:0, zenVisits:0, bestWatch:0, finds:{net:0, spool:0, ray:0}, dailyOrders:{} })
 export const isSprintBoard = (key: string) => key.startsWith('sprint/') && isSprintKit(key.slice(7))
 export const bestSprintPlan = (records: Records, kit: string) =>
   records.boards['sprint/' + kit]?.find(entry => entry.sprintPicks)
+export const sprintPlanRecord = (records: Records, kit: SprintKit, picks: readonly string[]) =>
+  validSprintPicks(kit, picks) ? records.sprintPlans[kit]?.[picks.join('/')] : undefined
 const validKey = /^(rush|zen|standard|(daily|weekly)\/\d{4}-\d{2}-\d{2}|map\/[0-4]\/(10|[0-9]))$/
 const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+function retainSprintPlan(records: Records, kit: SprintKit, entry: Entry) {
+  const picks = entry?.sprintPicks
+  if (!validSprintPicks(kit, picks) || entry.cleared !== true || entry.waves !== SPRINT_WAVES.length ||
+    !whole(entry.ms) || !entry.ms || !whole(entry.kills) ||
+    typeof entry.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(entry.day)) return
+  const plans = records.sprintPlans[kit] ??= {}
+  const key = picks.join('/')
+  if (plans[key] && plans[key].ms <= entry.ms) return
+  const { ms, waves, kills, day } = entry
+  const splits = entry.splits
+  plans[key] = { ms, waves, kills, day, cleared: true, sprintPicks: [...picks] }
+  if (Array.isArray(splits) && splits.length === SPRINT_WAVES.length && splits.at(-1) === ms &&
+    splits.every((time, i) => whole(time) && time > (splits[i - 1] ?? 0))) plans[key].splits = [...splits]
+}
 function retainSprintSegments(records: Records, kit: SprintKit, splits: readonly number[]) {
   if (splits.length !== SPRINT_WAVES.length || !splits.every((ms, i) => whole(ms) && ms > (splits[i - 1] ?? 0))) return
   const previous = records.sprintSegments[kit]
@@ -84,6 +101,9 @@ export function readRecords(raw?: Partial<Records> | null) {
     if (isSprintKit(kit) && Array.isArray(times) && times.length === SPRINT_WAVES.length &&
       SPRINT_WAVES.every((_, i) => whole(times[i]) && times[i] > 0)) r.sprintSegments[kit] = [...times]
   }
+  for (const [kit, plans] of Object.entries(raw?.sprintPlans ?? {})) {
+    if (isSprintKit(kit) && plans) for (const entry of Object.values(plans)) retainSprintPlan(r, kit, entry)
+  }
   for (const [key,rows] of Object.entries(raw?.boards ?? {})) {
     const sprint = isSprintBoard(key)
     if (!(validKey.test(key) || sprint) || !Array.isArray(rows)) continue
@@ -100,7 +120,10 @@ export function readRecords(raw?: Partial<Records> | null) {
     })
     const kit = key.slice(7)
     if (sprint && isSprintKit(kit)) {
-      for (const entry of r.boards[key] ?? []) if (entry.splits) retainSprintSegments(r, kit, entry.splits)
+      for (const entry of r.boards[key] ?? []) {
+        retainSprintPlan(r, kit, entry)
+        if (entry.splits) retainSprintSegments(r, kit, entry.splits)
+      }
     }
   }
   return r
@@ -113,8 +136,10 @@ export function enterRecord(r: Records, key: string, entry: Entry) {
     : key === 'zen' ? !entry.ms : !entry.kills && !entry.waves) return
   const rows = r.boards[key] ??= []
   const kit = key.slice(7)
-  if (isSprintBoard(key) && isSprintKit(kit) && entry.splits?.at(-1) === entry.ms)
-    retainSprintSegments(r, kit, entry.splits)
+  if (isSprintBoard(key) && isSprintKit(kit)) {
+    retainSprintPlan(r, kit, entry)
+    if (entry.splits?.at(-1) === entry.ms) retainSprintSegments(r, kit, entry.splits)
+  }
   const best = !rows.length || compare(key,entry,rows[0]) < 0
   rows.push(entry)
   rows.sort((a,b)=>compare(key,a,b))

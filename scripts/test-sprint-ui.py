@@ -117,6 +117,8 @@ def verify(page, url, kit, relative, screens):
     assert save['dust'] > 390 and save['talents']['armor'] == 4
     assert best['cleared'] and best['waves'] == 3 and best['splits'][-1] == best['ms']
     assert best['sprintPicks'] == planned
+    assert save['records']['sprintPlans'][kit]['/'.join(planned)] == best
+    expect(modal.locator('.sprint-summary')).to_contain_text('建立同補給正式紀錄')
     assert sum(save['records']['sprintSegments'][kit]) == best['ms']
     expect(modal.locator('.sprint-summary li').first).to_contain_text('單波最佳')
     expect(modal.locator('.sprint-summary li').last).to_contain_text('補給')
@@ -125,13 +127,15 @@ def verify(page, url, kit, relative, screens):
     expect(modal.locator('.ranking li')).to_have_count(1)
     modal.locator('.sheet-return button').tap()
     button('again').tap()
-    expect(page.locator('#field-pace')).to_contain_text('距累計基準')
+    expect(page.locator('#field-pace')).to_contain_text('距同補給基準')
     clear_wave(1)
     expect(modal.locator('.card-slot[aria-pressed=true]')).to_have_attribute('data-id', best['sprintPicks'][0])
     expect(button('launch-wave')).to_be_enabled()
     modal.locator('.card-slot').last.tap()
     expect(modal.locator('.card-slot').last).to_have_attribute('aria-pressed', 'true')
+    expect(modal.locator('#draft-forecast')).to_contain_text('改裝後追配裝榜')
     button('launch-wave').tap()
+    expect(page.locator('#field-pace')).to_contain_text('距累計基準')
     clear_wave(2)
     expect(modal.locator('.card-slot[aria-pressed=true]')).to_have_attribute('data-id', best['sprintPicks'][1])
     button('launch-wave').tap()
@@ -200,6 +204,15 @@ def verify(page, url, kit, relative, screens):
     button('sprint-plan').tap()
     assert [choice.get_attribute('data-id').split('/')[1]
             for choice in modal.locator('[data-action="sprint-plan-pick"][aria-pressed="true"]').all()] == planned
+    expect(modal.locator('.personal-line')).to_contain_text('同補給正式最佳')
+    modal.locator('.sprint-comparison summary').tap()
+    expect(modal.locator('[data-action="sprint-plan-combo"]')).to_have_count(9)
+    expect(modal.locator('.sprint-comparison summary')).to_contain_text('1／9')
+    modal.locator('[data-action="sprint-plan-combo"]').last.tap()
+    expect(modal.locator('.sprint-comparison')).to_have_attribute('open', '')
+    expect(modal.locator('.personal-line')).to_contain_text('尚無完航')
+    button('sprint-plan-combo', '/'.join(planned)).tap()
+    expect(button('sprint-plan-start')).to_be_in_viewport(ratio=1)
     modal.locator('.sheet-return button').tap()
     modal.locator('.sprint-segment-records summary').tap()
     expect(modal.locator('.sprint-segment-records dd').first).to_be_visible()

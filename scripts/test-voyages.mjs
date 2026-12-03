@@ -5,7 +5,7 @@ const server = await createServer({server:{middlewareMode:true,hmr:false,watch:n
 try {
   const load = name=>server.ssrLoadModule('/src/'+name+'.ts')
   const { Game } = await load('game')
-  const { weeklyTrial, emptyRecords, enterRecord, readRecords, bestSprintPlan } = await load('voyages')
+  const { weeklyTrial, emptyRecords, enterRecord, readRecords, bestSprintPlan, sprintPlanRecord } = await load('voyages')
   const { VoyageRecorder } = await load('replay')
   const { ROTATION } = await load('encounters')
   const { SPRINT_BOSS, SPRINT_KITS, SPRINT_KIT_IDS, SPRINT_SEED, sprintRank, sprintPracticeKey, sprintMedalTarget, sprintCombinations, sprintPaceTarget } = await load('sprint')
@@ -82,6 +82,7 @@ try {
     const mixed = readRecords({ boards: { [key]: [withPlan, legacyBest] } })
     assert.deepEqual(mixed.boards[key][0], legacyBest)
     assert.deepEqual(bestSprintPlan(mixed, kit), withPlan)
+    assert.deepEqual(sprintPlanRecord(mixed, kit, withPlan.sprintPicks), withPlan)
     for (const malformed of [[], ['invalid', 'invalid'], [null, 'shield'], [...withPlan.sprintPicks].reverse()]) {
       assert.deepEqual(readRecords({ boards: { [key]: [{ ...clear, sprintPicks: malformed }] } }).boards[key][0], clear)
     }
@@ -96,9 +97,14 @@ try {
   const legacy = readRecords({ boards: { 'sprint/lance': [legacyRow] } })
   assert.deepEqual(legacy.sprintSegments.lance, [7000, 9000, 8000])
   for (let i = 0; i < 10; i++) enterRecord(legacy, 'sprint/lance', legacyRow)
-  enterRecord(legacy, 'sprint/lance', { ...legacyRow, ms: 25000, splits: [6000, 18000, 25000] })
+  const offBoard = { ...legacyRow, ms: 25000, splits: [6000, 18000, 25000], sprintPicks: ['tempo', 'echo'] }
+  enterRecord(legacy, 'sprint/lance', offBoard)
+  enterRecord(legacy, 'sprint/lance', { ...offBoard, ms: 26000 })
   assert.ok(legacy.boards['sprint/lance'].every(row => row.ms === 24000))
   assert.deepEqual(readRecords(legacy).sprintSegments.lance, [6000, 9000, 7000])
+  assert.deepEqual(sprintPlanRecord(readRecords(legacy), 'lance', offBoard.sprintPicks), offBoard)
+  assert.match(sprintReport(offBoard.splits, legacyRow, offBoard.sprintPicks, [6000, 9000, 7000],
+    [7000, 9000, 8000], { ...offBoard, ms: 26000 }), /刷新同補給最佳[\s\S]*破浪[\s\S]*單波新紀錄/)
   assert.equal(sprintRank(24001), '銀燈')
   assert.equal(sprintMedalTarget(21000, 21000), undefined)
   assert.equal(sprintMedalTarget(21001, 21000)?.name, '金燈')

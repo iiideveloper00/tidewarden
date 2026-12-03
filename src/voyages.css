@@ -21,6 +21,7 @@
 .sprint-split-title { display:flex; align-items:center; justify-content:space-between; gap:6px; }
 .sprint-split-title button { min-height:44px; padding:4px 12px; }
 .sprint-summary li b { text-align:right; color:#d6f2e8; font-variant-numeric:tabular-nums; }
+.sprint-summary li .sprint-new-segment { color:#ffdb9b; }
 .sprint-practice-pick { margin-block:8px; border-block:1px solid #344f54; }
 .sprint-practice-pick summary { min-height:46px; padding:12px 8px; color:#b8f6e8; cursor:pointer; }
 .sprint-practice-link { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:46px; margin-block:6px; text-align:left; }
@@ -38,7 +39,8 @@
 }
 .sprint-comparison-row strong { font-variant-numeric:tabular-nums; }
 .sprint-comparison-row[aria-pressed=true] { color:#bdfff0; background:#234740; border-color:#87d7c1; }
-.sprint-comparison[open] + .sprint-practice-launch {
+.sprint-comparison[open] + .sprint-practice-launch,
+dialog[data-page="sprint-plan"] .sprint-practice-launch {
   position:sticky; bottom:0; z-index:2; padding:3px 0 max(5px, env(safe-area-inset-bottom));
   border-top:1px solid #3c575c; background:#101f29;
 }
