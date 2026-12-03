@@ -556,6 +556,7 @@ export class Game {
   focusY = CY
   finisher: 'burst' | 'boss' = 'burst'
   defeatedBoss = -1
+  bossDefeatedThisWave = false
   aiming = false
   angle = -Math.PI * 0.22
   targetAngle = this.angle
@@ -734,6 +735,7 @@ export class Game {
     this.roamingEntryAngle = undefined
     this.weather?.reset()
     this.boss = undefined
+    this.bossDefeatedThisWave = false
     this.encounters = this.waveRandom(this.wave)
     const openingFront = this.hasOpeningFront(this.wave)
     this.frontAngle = this.crossfire || openingFront ? this.waveRandom(this.wave)() * TAU
@@ -1341,6 +1343,7 @@ export class Game {
         for (const shot of this.bullets.items) if (shot.enemy) shot.alive = false
       }
       this.defeatedBoss = e.boss
+      this.bossDefeatedThisWave = true
       this.boss = undefined
       this.ripple(e.x, e.y, 142, GOLD, 0.8)
       this.finishShot('boss', e.x, e.y)

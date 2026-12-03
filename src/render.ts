@@ -14,6 +14,7 @@ import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
 import { BREACH_WINDOW, COUNTER_HALF_ANGLE, INTERCEPT_TARGET, drawCounterArc, drawRepairWard, flankIntercept, inCounterArc, interceptTime, relayArrival, roundTravelTime } from './interception'
+import { aimedVolleyPending } from './bosses'
 import { VANGUARD_GOLD, traceVanguard } from './shot-art'
 
 const BREACH_GOLD = '#ffdc8a'
@@ -105,6 +106,7 @@ export class Renderer {
     readonly game: Game,
     private readonly wavefront: HTMLElement,
     private readonly practice = false,
+    private readonly externalCaptainHud = false,
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!
     this.sky = new Seascape(game.seed, game.visualSector)
@@ -323,6 +325,10 @@ export class Renderer {
       c.globalAlpha = 1
     }
     const col = this.game.save.colorAssist ? '#ffd176' : e.boss >= 0 ? CAPTAINS[e.boss].color : '#ff9b9b'
+    if (aimedVolleyPending(e)) {
+      this.sight(e.x, e.y, CX, CY, col + 'b3')
+      this.circle(e.x, e.y, e.r + 5 + e.attack * 19, col, 1.5)
+    }
     if (e.boss === 5 && e.repeat > 0) {
       this.sight(e.otherX, e.anchorY, CX, CY, col)
       this.circle(e.otherX, e.anchorY, 5 + 10 * e.repeat, col, 2)
@@ -956,7 +962,7 @@ export class Renderer {
     }
     c.globalAlpha = 1
     c.setTransform(k, 0, 0, k, this.ox * this.ratio, this.oy * this.ratio)
-    if (g.boss?.alive) {
+    if (!this.externalCaptainHud && g.boss?.alive) {
       const b = g.boss
       c.fillStyle = '#0d1222cc'
       c.fillRect(70, 15, 260, 28)

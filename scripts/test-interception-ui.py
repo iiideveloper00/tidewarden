@@ -32,6 +32,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.hurt(60)
         },
         shoot() { game.fire(CX + 210, CY, Math.PI, 122, 4, true) },
+        bossWindup(seconds) { game.boss.attack = seconds },
         afterwave() {
           game.budget = 0
           game.enemies.clear()
@@ -176,6 +177,14 @@ def play(browser, url, relative, screens):
     count, clock = page.locator('#intercept-count'), page.locator('#intercept-clock')
     hp = page.locator('#hud-hp')
     expect(hp).to_have_text('52 / 100')
+    captain = page.locator('.captain-readout')
+    expect(captain.locator('.captain-line strong')).to_have_text('旋幕水母 · 旋幕')
+    expect(captain.get_by_role('meter')).to_have_attribute('aria-valuenow', '100')
+    expect(captain.locator('.captain-meter em')).to_be_hidden()
+    assert captain.evaluate('e => e.scrollWidth <= e.clientWidth')
+    page.evaluate('interceptionFixture.bossWindup(0.7)')
+    expect(captain.locator('.captain-cue')).to_have_text('旋彈展開 · 優先接直射彈')
+    page.evaluate('interceptionFixture.bossWindup(120)')
     expect(repair).to_be_disabled()
     boxes = [page.locator('.pause-pad').bounding_box(), burst.bounding_box(), repair.bounding_box()]
     for box in boxes:
@@ -207,6 +216,7 @@ def play(browser, url, relative, screens):
     meter = page.locator('.intercept-meter')
     assert 0 < meter.evaluate('e=>e.value') <= 4
     page.locator('[data-action=pause]').tap()
+    expect(page.locator('.pause-captain')).to_contain_text('優先攔截直指燈塔的光彈')
     frozen = clock.text_content()
     frozen_meter = meter.evaluate('e=>e.value')
     page.wait_for_timeout(1100)
@@ -240,7 +250,8 @@ def play(browser, url, relative, screens):
     assert page.locator('.intercept-strip').evaluate('e=>e.scrollWidth <= e.clientWidth')
     stored = float(reserve.text_content().split('＋')[1].rstrip('%'))
     assert page.evaluate('interceptionFixture.reflected()') == 22
-    expect(clock).to_contain_text('追擊破綻')
+    expect(captain.locator('.captain-breach')).to_contain_text('破綻 ＋25%')
+    assert 0 < captain.get_by_role('progressbar').evaluate('e => e.value') <= 3
     page.evaluate('interceptionFixture.firePrimary()')
     page.wait_for_function('interceptionFixture.riposteHits() === 1')
     page.locator('[data-action=pause]').tap()
@@ -260,6 +271,7 @@ def play(browser, url, relative, screens):
     expect(burst).to_be_enabled()
     page.evaluate('interceptionFixture.nearRound()')
     expect(page.locator('#burst-tip')).to_have_text('破潮 · 首領 −34%')
+    assert abs(float(captain.locator('.captain-meter em').evaluate('e => e.style.left').strip('%')) - 34) < 0.01
     expect(page.locator('#repair-tip')).to_have_text('＋22 · 清彈 1')
     assert page.locator('.thumb-bar').evaluate('e=>e.scrollWidth <= e.clientWidth')
     if screens and relative:
@@ -278,6 +290,9 @@ def play(browser, url, relative, screens):
     expect(burst).to_be_enabled()
     page.evaluate('interceptionFixture.lowBoss()')
     expect(page.locator('#burst-tip')).to_have_text('可擊破首領')
+    expect(captain.locator('.captain-line strong')).to_have_text('旋幕水母 · 逆潮')
+    expect(captain.locator('.captain-cue')).to_have_text('滿潮 · 爆發可擊破')
+    expect(captain.locator('.captain-meter')).to_have_class('captain-meter finish')
     arena = page.locator('#arena').bounding_box()
     point = (arena['x'] + 180, arena['y'] + arena['height'] * .7)
     page.touchscreen.tap(*point)
@@ -285,6 +300,9 @@ def play(browser, url, relative, screens):
     expect(burst).to_be_enabled()
     burst.tap()
     expect(burst).to_be_disabled()
+    expect(captain.locator('.captain-line strong')).to_have_text('首領擊破')
+    expect(captain.locator('.captain-cue')).to_contain_text('仍有增援')
+    expect(captain.get_by_role('meter')).to_be_hidden()
     assert page.evaluate('interceptionFixture.counters()') == [5, 1, 1, 1]
     page.locator('[data-action=pause]').tap()
     page.locator('[data-action=retire]').tap()

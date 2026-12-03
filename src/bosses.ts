@@ -4,6 +4,10 @@ import { deepBossStep } from './deep-bosses'
 import { TAU } from './data'
 import { center, CX, CY, d2 } from './space'
 
+export function aimedVolleyPending(e: Enemy) {
+  return e.boss >= 0 && e.boss < 4 && e.boss !== 2 && e.attack > 0 && e.attack <= 0.75
+}
+
 export function stepBoss(game: Game, e: Enemy, dt: number) {
   const tier = e.hp / e.max <= 0.33 ? 3 : e.hp / e.max <= 0.66 ? 2 : 1
   if (tier > e.stage) {

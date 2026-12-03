@@ -1350,6 +1350,48 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 }
 #rejoin-signal.aligned { border-color: #ffd283; color: #ffe4b4; }
 #rejoin-signal.aligned::after { background: #ffd283; }
+.captain-readout {
+  --captain-color: #f4b6cb;
+  position: absolute; inset: 7px 12px auto; max-width: 325px; margin-inline: auto;
+  display: grid; gap: 6px; padding: 7px 10px;
+  background: #0e1928f2; border: 1px solid #694958; border-radius: 8px;
+  color: #f5e6eb; font: 650 .75rem/1.25 var(--sans); font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.captain-readout[hidden], .captain-breach[hidden] { display: none; }
+.captain-line, .captain-breach { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.captain-line strong { color: var(--captain-color); }
+.captain-line span { white-space: nowrap; }
+.captain-meter { position: relative; height: 5px; border-radius: 3px; background: #473646; }
+.captain-meter i {
+  position: absolute; inset: 0; border-radius: inherit; background: var(--captain-color);
+  transform-origin: left; transform: scaleX(var(--captain-hp, 1));
+}
+.captain-threshold { position: absolute; inset: -1px auto -1px 33%; width: 2px; background: #111b2b; }
+.captain-threshold + .captain-threshold { left: 66%; }
+.captain-meter em {
+  position: absolute; top: -3px; width: 9px; height: 10px; transform: translateX(-50%);
+  clip-path: polygon(0 0, 100% 0, 50% 100%); background: #c5ffe9;
+}
+.captain-meter.finish em { background: #ffdf9c; }
+.captain-cue { margin: 0; color: #c8e5ed; }
+.captain-cue.warning, .captain-meter.finish + .captain-cue, .captain-breach { color: #ffe0a1; }
+.captain-breach {
+  border-top: 1px solid #725841; padding-top: 5px; flex-wrap: wrap; gap: 4px 8px;
+}
+.captain-breach progress {
+  appearance: none; flex: 1 1 45px; min-width: 35px; height: 5px; border: 0;
+  border-radius: 3px; overflow: hidden; background: #493a37; color: #ffd080;
+}
+.captain-breach progress::-webkit-progress-bar { background: #493a37; }
+.captain-breach progress::-webkit-progress-value { background: #ffd080; }
+.captain-breach progress::-moz-progress-bar { background: #ffd080; }
+.captain-readout.aftermath { --captain-color: #aef2dc; border-color: #4d8e83; }
+.pause-captain {
+  margin: 0 0 10px; padding: 9px 11px; border: 1px solid #765262;
+  border-radius: 7px; background: #211c2a; color: #f5dbe4;
+}
+.pause-captain p { margin: 4px 0 0; color: #e0cbd6; }
 .defense-bar {
   display: flex; align-items: stretch; background: #0b1821;
 }
