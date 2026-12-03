@@ -818,13 +818,13 @@ export class Renderer {
       const a = incoming
       const dx = Math.cos(a), dy = Math.sin(a)
       const distance = Math.min((CX - 22) / Math.abs(dx), ((dy < 0 ? CY : H - CY) - 22) / Math.abs(dy))
-      const linedUp = departureAim && g.aimsAtReinforcement()
+      const linedUp = departureAim && g.vanguardStatus === 'ready'
       c.save()
       c.globalCompositeOperation = 'source-over'
       c.translate(CX + dx * distance, CY + dy * distance)
       c.rotate(a)
       c.fillStyle = g.crossfire ? '#1d152be8' : '#112534ed'
-      c.strokeStyle = linedUp ? '#a4f7cd' : g.crossfire ? '#ffc2f3' : '#91d9ff'
+      c.strokeStyle = linedUp ? '#ffd283' : g.crossfire ? '#ffc2f3' : '#91d9ff'
       c.lineWidth = 2
       c.fillRect(-17, -14, 34, 28)
       c.strokeRect(-17, -14, 34, 28)
@@ -846,7 +846,7 @@ export class Renderer {
       const x = CX + Math.cos(g.targetAngle) * g.targetRadius,
         y = CY + Math.sin(g.targetAngle) * g.targetRadius
       for (let i = 0; i < 4; i++) {
-        c.strokeStyle = departureAim && g.aimsAtReinforcement() ? '#ffd283' : col + '93'
+        c.strokeStyle = departureAim && g.vanguardStatus === 'ready' ? '#ffd283' : col + '93'
         c.lineWidth = 1
         c.beginPath()
         c.arc(x, y, 15, (i * Math.PI) / 2 + 0.18, (i * Math.PI) / 2 + 0.72)

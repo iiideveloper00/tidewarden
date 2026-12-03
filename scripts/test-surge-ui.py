@@ -207,7 +207,7 @@ def endless(page, relative, crossfire=False, use_guard=False, session=None):
     saved_tide.tap()
     pace = page.locator('#field-pace')
     expect(pace).to_be_visible()
-    expect(pace).to_contain_text('距上次清場')
+    expect(pace).to_contain_text('距清敵基準')
     clear_wave(page, make_helm(page, relative, session), use_burst=False)
     first_draft = cards.evaluate_all('cards => cards.map(card => card.dataset.id)')
     assert first_draft == original_draft
@@ -240,13 +240,14 @@ def endless(page, relative, crossfire=False, use_guard=False, session=None):
     for action in ['rematch', 'again']:
         box = button(page, action).bounding_box()
         assert box and box['height'] >= 44 and box['y'] + box['height'] <= 844 - (34 if relative else 0), (action, box)
-    button(page, 'rematch').tap()
+    expect(button(page, 'retry-baseline')).to_be_visible()
+    button(page, 'retry-baseline').tap()
     expect(page.locator('#hud-wave')).to_have_text('01')
     clear_wave(page, make_helm(page, relative, session), use_burst=False)
     assert cards.evaluate_all('cards => cards.map(card => card.dataset.id)') == first_draft
     button(page, 'draft-retire').tap()
     button(page, 'retire').tap()
-    expect(page.locator('.watch-comparison dl')).to_contain_text('2 → 1')
+    expect(page.locator('.watch-comparison dl')).to_contain_text('3 → 1')
     assert page.locator('dialog').evaluate('e => e.scrollWidth <= e.clientWidth + 1')
     button(page, 'again').tap()
     expect(pace).to_be_hidden()

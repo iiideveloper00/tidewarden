@@ -1,3 +1,4 @@
+import { paceText, type WatchSplit } from './watch-record'
 import { OVERDRIVE_STEP, VANGUARD_WINDOW, type Game } from './game'
 import { RELAY_CAPACITY, RELAY_COST, RELAY_REFUND } from './relay'
 import { icon, logo } from './icons'
@@ -44,18 +45,27 @@ export function loadoutMarkup(g: Game) {
     : '<p class="muted">通過第一波後選擇升級。</p>'
 }
 
-export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false, paceMs?: number) {
+export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false, paceTarget?: WatchSplit) {
   const pace = document.getElementById('field-pace')
   if (pace) {
-    const remaining = (paceMs ?? 0) - g.waveTime * 1000
-    const label = paceMs === undefined || g.phase !== 'battle' || rejoining ? ''
-      : remaining >= 0 ? '距上次清場 ' + Math.ceil(remaining / 1000) + ' 秒'
-        : '超過上次 ' + Math.ceil(-remaining / 1000) + ' 秒'
+    const combat = paceTarget?.combatMs !== undefined
+    const target = paceTarget?.combatMs ?? paceTarget?.ms
+    const cleared = g.combatSeconds
+    const elapsed = (combat ? cleared : undefined) ?? g.waveTime
+    const remaining = (target ?? 0) - Math.round(elapsed * 1000)
+    const label = g.phase !== 'battle' || rejoining ? ''
+      : cleared !== undefined && (combat || target === undefined)
+        ? '清敵 ' + cleared.toFixed(1) + ' 秒' + (target === undefined ? '' : ' · ' + paceText(-remaining))
+        : target === undefined ? ''
+          : remaining >= 0 ? (combat ? '距清敵基準 ' : '距全波基準 ') + Math.ceil(remaining / 1000) + ' 秒'
+            : '超過基準 ' + Math.ceil(-remaining / 1000) + ' 秒'
     if (pace.textContent !== label) {
       pace.textContent = label
       pace.hidden = !label
-      pace.dataset.late = String(remaining < 0)
     }
+    const state = cleared !== undefined && combat ? remaining >= 50 ? 'ahead' : remaining <= -50 ? 'late' : 'even'
+      : remaining < 0 && target !== undefined ? 'late' : 'live'
+    if (pace.dataset.state !== state) pace.dataset.state = state
   }
   const chain = g.combo > 1 ? Math.ceil(100 * Math.max(0, g.comboTime) / g.comboWindow) : 0
   const burstReady = !rejoining && g.canBurst
@@ -136,8 +146,9 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     if (opening) {
       const tactic = g.phase !== 'battle' ? '' : g.openingTime > 0 ? '突擊 · '+Math.ceil(g.openingTime)+' 秒'
         : g.openingGuard > 0 ? '潮幕 · '+g.openingGuard+' 點' : ''
-      const vanguard = g.phase === 'battle' && g.vanguardStatus === 'ready'
-        ? '先手炮 ' + Math.ceil(VANGUARD_WINDOW - g.waveTime) + ' 秒' : ''
+      const bearing = g.vanguardBearing
+      const vanguard = !rejoining && g.phase === 'battle' && bearing !== undefined
+        ? '先手炮 · ' + bearingAt(bearing) + '方 ' + Math.ceil(VANGUARD_WINDOW - g.waveTime) + ' 秒' : ''
       const label = tactic && vanguard ? tactic + ' · ' + vanguard : tactic || vanguard
       if (opening.textContent !== label) {
         opening.textContent = label

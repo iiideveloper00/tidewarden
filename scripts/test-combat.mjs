@@ -14,7 +14,7 @@ try {
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
   const { flankIntercept, interceptTime, relayArrival, INTERCEPT_RADIUS, REPAIR_WARD_DURATION } = await server.ssrLoadModule('/src/interception.ts')
   const { draftPreview } = await server.ssrLoadModule('/src/draft-preview.ts')
-  const { readWatchScore, recordWatch, timedSplit, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
+  const { comparablePace, readWatchScore, recordWatch, timedSplit, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
   const { splitRecap, watchComparison } = await server.ssrLoadModule('/src/watch-report.ts')
   const dt = 1 / 60
   const origin = { x: CX + 90, y: CY }
@@ -86,6 +86,8 @@ try {
     g.fire(CX + 185, CY, Math.PI, 35, 9, true)
     g.step(dt)
     assert.equal(g.afterwaveThreat.count, 1)
+    const cleanTime = g.combatSeconds
+    assert.equal(cleanTime, g.waveTime)
     assert(g.afterwaveThreat.time > 0 && g.afterwaveThreat.time < 1.8)
     assert.equal(g.phase, 'battle')
     g.targetAngle = 0
@@ -95,10 +97,19 @@ try {
     assert.deepEqual(g.watchEntries()[0].afterwave, {
       blocks: 1, reserve: 2, pilot: false, openingArrow: true, missedArrow: undefined,
     })
+    const split = watchScore(g).splits[0]
+    assert.equal(split.combatMs, Math.round(cleanTime * 1000))
+    assert(split.ms > split.combatMs)
+    assert.equal(timedSplit(split, undefined), split.combatMs)
+    assert.deepEqual(comparablePace(split, { ...split, combatMs: 500 }), { delta: split.combatMs - 500, combat: true })
+    assert.deepEqual(comparablePace(split, { ...split, combatMs: undefined }), { delta: 0, combat: false })
+    assert.equal(comparablePace(split, { ...split, order: 'rapid' }), undefined)
+    assert.deepEqual(readWatchScore(JSON.parse(JSON.stringify(watchScore(g)))), watchScore(g))
     assert.equal(g.tideReserve, 18)
     assert.equal(g.openingArrowReady, true)
     g.choose(g.offers[0].id)
     assert.equal(g.settlingWave, false)
+    assert.equal(g.combatSeconds, undefined)
     assert.equal(g.openingArrowReady, false)
     assert.equal(g.riposteCount, 1)
     assert(Math.abs(g.riposteTime - OPENING_RIPOSTE_WINDOW) < 1e-9)
@@ -155,6 +166,7 @@ try {
     assert.equal(g.escorted, 1)
     assert.equal(g.phase, 'upgrade')
     assert.equal(g.watchEntries()[0].pilot, 'home')
+    assert(g.watchEntries()[0].seconds > g.watchEntries()[0].combatSeconds)
     assert.equal(g.watchEntries()[0].afterwave.pilot, true)
 
     const idle = campaign()

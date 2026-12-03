@@ -7,11 +7,25 @@ export interface WatchSplit {
   loss: number
   precision: number
   ms?: number
+  combatMs?: number
   order?: WatchEntry['order']
 }
 
 export function timedSplit(split: WatchSplit | undefined, order: WatchSplit['order']) {
-  return split && split.order === order ? split.ms : undefined
+  return split && split.order === order ? split.combatMs ?? split.ms : undefined
+}
+
+export function paceText(delta: number) {
+  const tenths = Math.round(Math.abs(delta) / 100)
+  return tenths === 0 ? '同速' : (delta < 0 ? '快 ' : '慢 ') + (tenths / 10).toFixed(1) + ' 秒'
+}
+
+export function comparablePace(current: WatchSplit, previous?: WatchSplit) {
+  if (!previous || previous.order !== current.order) return
+  const combat = previous.combatMs !== undefined && current.combatMs !== undefined
+  const baseline = combat ? previous.combatMs : previous.ms
+  const elapsed = combat ? current.combatMs : current.ms
+  if (baseline !== undefined && elapsed !== undefined) return { delta: elapsed - baseline, combat }
 }
 
 export interface WatchScore {
@@ -36,14 +50,17 @@ export function readWatchScore(raw: unknown): WatchScore | undefined {
     if (clean.some(other => other.wave === split.wave)) continue
     const order = split.order === 'rapid' || split.order === 'crossfire' ? split.order : undefined
     const ms = count(split.ms) ? { ms: split.ms } : {}
-    clean.push({ wave: split.wave, loss: split.loss, precision: split.precision, ...ms, order })
+    const combat = count(split.combatMs) && (!count(split.ms) || split.combatMs <= split.ms)
+      ? { combatMs: split.combatMs } : {}
+    clean.push({ wave: split.wave, loss: split.loss, precision: split.precision, ...ms, ...combat, order })
   }
   return { seed, waves, kills, precision, splits: clean }
 }
 
 export function watchSplit(entry: WatchEntry): WatchSplit {
+  const combat = entry.combatSeconds === undefined ? {} : { combatMs: Math.round(entry.combatSeconds * 1000) }
   return { wave: entry.wave, loss: Math.ceil(entry.loss), precision: entry.precision,
-    ms: Math.round(entry.seconds * 1000), order: entry.order }
+    ms: Math.round(entry.seconds * 1000), ...combat, order: entry.order }
 }
 
 export function watchScore(game: Game): WatchScore {

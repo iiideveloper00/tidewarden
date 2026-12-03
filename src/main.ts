@@ -336,7 +336,7 @@ function guide() {
     ['bolt', '滿潮如何出手', '爆發按鈕會顯示可擊破的明敵數或首領耐久削減量。回護可修復最多 22 點耐久並清除塔身附近的敵彈。星域與無盡另有 2.5 秒護環，可擋住下一發命中塔身的敵彈。兩招共用滿潮。'],
     ['bolt', '開場戰術', '星域與無盡清場後，可花 20% 潮汐部署突擊或潮幕。有方位預報的增援抵達前，可以先拖曳迎擊。'],
     ['pause', '回場先接舵', '暫停後回到戰場時，可先拖曳瞄準。提示消失後，光核移動，戰鬥及技能接著恢復。'],
-    ['aim', '迎潮先手', '戰役與無盡出航時，拖向邊緣箭頭，直到顯示「先手炮就緒」。開打後 5 秒內，主炮對來潮一側的第一發會追蹤並造成雙倍傷害。'],
+    ['aim', '迎潮先手', '戰役與無盡出航時，拖向邊緣箭頭，看到「先手炮就緒」便可先移向另一側。開打後 5 秒內，主炮對來潮一側的第一發會追蹤並造成雙倍傷害。'],
     ['time', '同潮競速', '重挑同一來潮時，無盡會沿用記錄中的接戰指令，出航前仍可改選。接戰相同且有清場時間時，戰場會顯示距上次清場還有幾秒，逐波戰報則精確到 0.1 秒。'],
     [
       'layers',
@@ -488,8 +488,8 @@ function updateDeparture(g: Game) {
   if (spentBurst) orders.push('爆發待補 ' + (100 - tide) + '%')
   const baseline = previousWatch?.splits.find(split => split.wave === next.wave)
   const target = timedSplit(baseline, next.order)
-  if (target !== undefined) orders.push('追速 ' + (target / 1000).toFixed(1) + ' 秒')
-  else if (baseline?.ms !== undefined) orders.push('指令不同 · 暫停追速')
+  if (target !== undefined) orders.push((baseline?.combatMs === undefined ? '全波追速 ' : '清敵追速 ') + (target / 1000).toFixed(1) + ' 秒')
+  else if (baseline?.ms !== undefined || baseline?.combatMs !== undefined) orders.push('指令不同 · 暫停追速')
   forecast.classList.toggle('tide-spent', spentBurst)
   forecast.textContent = orders.join(' · ')
 }
@@ -527,8 +527,9 @@ function upgrades(reforged = false) {
     <div><dt>護盾</dt><dd>${g.shield} 格</dd><small>${g.lv('shield') ? '上限 ' + g.lv('shield') + ' 格' : '可藉裝配取得'}</small></div></dl>` : ''
   const damage = hullDamageText(g.hullDamage)
   const entry = g.watchEntries(false).at(-1)
+  const combat = entry?.combatSeconds === undefined ? '' : '清敵 '+entry.combatSeconds.toFixed(1)+' 秒'
   const afterwave = [vanguardText(entry), afterwaveText(entry)].filter(Boolean).join(' · ')
-  const debrief = `<details class="tide-brief draft-debrief"><summary>本波戰況 <b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '無損'} · ${Math.ceil(g.waveTime)} 秒</b></summary>${watchRecap(g)}${afterwave ? '<p class="draft-afterwave">'+afterwave+'</p>' : ''}${damage ? '<p class="draft-damage">'+damage+'</p>' : ''}</details>`
+  const debrief = `<details class="tide-brief draft-debrief"><summary>本波戰況 <b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '無損'} · ${combat || Math.ceil(g.waveTime)+' 秒'}</b></summary>${watchRecap(g)}${afterwave ? '<p class="draft-afterwave">'+afterwave+'</p>' : ''}${damage ? '<p class="draft-damage">'+damage+'</p>' : ''}</details>`
   const draftNote = g.trial?.beam ? '本週僅提供光束升級。' : ''
   const time=g.splits.at(-1), best=save.records.boards.rush?.[0]?.splits?.[g.wave-1]
   const split=time===undefined ? '' : '<div class="personal-line"><span>'+CAPTAINS[ROTATION[g.wave-1]].name+' 已擊破</span><b>'+stopwatch(time)+'</b></div>'+
@@ -823,7 +824,7 @@ function hud(force = false) {
   if (!g) return
   void catalog(g)
   const split = previousWatch?.splits.find(split => split.wave === g.wave)
-  const pace = timedSplit(split, g.waveOrder)
+  const pace = split?.order === g.waveOrder ? split : undefined
   lastHud = updateHud(g, lastHud, force, save.records.dailyOrders[g.dailyKey] ?? 0, rejoinTime > 0, pace)
 }
 function loop(t: number) {
@@ -832,9 +833,9 @@ function loop(t: number) {
   const elapsed = Math.min(0.1, Math.max(0, interval / 1000))
   prevTime = t
   if (!paused && rejoinTime > 0) {
+    if (departureAim && game.armVanguard()) sound.play('select')
     rejoinTime = Math.max(0, rejoinTime - elapsed)
     if (rejoinTime === 0) {
-      if (departureAim) game.armVanguard()
       departureAim = false
       showRejoin(false)
       game.scoreBattle()
@@ -878,7 +879,7 @@ function showRejoin(active: boolean) {
   const signal = $('#rejoin-signal')
   signal.hidden = !active
   const angle = active && departureAim ? game?.reinforcementAngle : undefined
-  const aligned = angle !== undefined && game!.aimsAtReinforcement()
+  const aligned = angle !== undefined && game!.vanguardStatus === 'ready'
   const label = !active ? '' : angle !== undefined
     ? bearingAt(angle) + '方來潮 · ' + (aligned ? '先手炮就緒' : '拖曳迎擊')
     : '接回光核 · 可先拖曳瞄準'
@@ -1142,6 +1143,10 @@ document.addEventListener('click', async (e) => {
       break
     case 'saved-tide':
       if (!game && save.bestTide) launch('standard', { rematch: save.bestTide, fromDeck: true })
+      break
+    case 'retry-baseline':
+      if (page === 'result' && game?.canCounterCurrent && previousWatch)
+        launch(game.passage ?? 'standard', { rematch: previousWatch, fromDeck: watchFromDeck })
       break
     case 'rematch':
       if (page === 'result' && game?.mode === 'standard') launch('standard', { rematch: watchScore(game) })

@@ -528,6 +528,12 @@ def play_afterwave(browser, url, screen=None):
     notice = page.locator('#field-remaining')
     expect(notice).to_have_text(re.compile(r'^餘彈 1 · 東方 · \d\.\d 秒$'), timeout=900)
     expect(notice).to_be_in_viewport(ratio=1)
+    pace = page.locator('#field-pace')
+    expect(pace).to_have_text(re.compile(r'^清敵 \d+\.\d 秒$'))
+    expect(pace).to_be_in_viewport(ratio=1)
+    clear_time = pace.inner_text()
+    page.wait_for_timeout(120)
+    expect(pace).to_have_text(clear_time)
     steer(145, 0)
     expect(page.locator('dialog')).to_have_attribute('data-page', 'upgrade')
     debrief = page.locator('.draft-debrief')
@@ -552,6 +558,10 @@ def play_afterwave(browser, url, screen=None):
     assert aimed['time'] == 0 and aimed['arrows'] == 1
     assert math.cos(aimed['angle'] - aim) > .99, aimed
     expect(opening).to_contain_text('先手炮就緒')
+    steer(-125 * math.cos(aim), -125 * math.sin(aim))
+    aimed = page.evaluate('interceptionFixture.openingState()')
+    assert math.cos(aimed['angle'] - aim) < -.9, aimed
+    expect(opening).to_contain_text('先手炮就緒')
     page.locator('[data-action=pause]').tap()
     assert page.evaluate('interceptionFixture.openingState()') == aimed
     assert opening.is_hidden()
@@ -562,6 +572,8 @@ def play_afterwave(browser, url, screen=None):
     resumed_progress = float(opening.evaluate("el => el.style.getPropertyValue('--aim-progress')"))
     assert 0 < resumed_progress <= paused_progress
     expect(opening).to_be_hidden()
+    expect(page.locator('#field-opening')).to_contain_text('先手炮 · '+directions[round(aim*4/math.pi)]+'方')
+    steer(125 * math.cos(aim), 125 * math.sin(aim))
     page.evaluate('interceptionFixture.openingTarget()')
     page.wait_for_function("interceptionFixture.vanguard() === 'fired'")
     page.locator('[data-action=pause]').tap()

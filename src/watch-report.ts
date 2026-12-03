@@ -1,34 +1,32 @@
 import { HULL_CAUSES, type Game, type HullDamage, type WatchEntry } from './game'
 import { DRILLS, type Drill } from './drills'
-import { WATCH_LOG_LIMIT, timedSplit, watchSplit, type WatchScore } from './watch-record'
+import { WATCH_LOG_LIMIT, comparablePace, paceText, watchSplit, type WatchScore } from './watch-record'
 import { oathOutcome } from './oath-dock'
 import { OATHS } from './watch-oath'
 
 export function watchComparison(score: WatchScore, previous: WatchScore, fromDeck: boolean) {
-  let compared = 0, faster = 0, deltaMs = 0
+  const combat = { compared: 0, faster: 0, delta: 0 }
+  const full = { compared: 0, faster: 0, delta: 0 }
   for (const split of score.splits) {
-    const baseline = timedSplit(previous.splits.find(last => last.wave === split.wave), split.order)
-    if (baseline === undefined || split.ms === undefined) continue
-    const delta = split.ms - baseline
-    compared++
-    if (delta <= -50) faster++
-    deltaMs += delta
+    const pace = comparablePace(split, previous.splits.find(last => last.wave === split.wave))
+    if (!pace) continue
+    const group = pace.combat ? combat : full
+    group.compared++
+    if (pace.delta <= -50) group.faster++
+    group.delta += pace.delta
   }
   const rows = [['清場波次', score.waves, previous.waves], ['擊破暗潮', score.kills, previous.kills],
     ['精準攔截', score.precision, previous.precision]] as const
   return `<section class="watch-comparison" aria-label="同一來潮成績比較">
-    <header><strong>同一來潮 · 成績比較</strong><small>${fromDeck ? '最佳航次' : '上次'} → 本次</small></header>
+    <header><strong>同一來潮 · 成績比較</strong><small>${fromDeck ? '最佳航次' : '對照航次'} → 本次</small></header>
     <dl>${rows.map(([label, current, last]) => {
       const delta = current - last
       const change = delta > 0 ? '＋'+delta : delta < 0 ? '−'+Math.abs(delta) : '持平'
       return `<div><dt>${label}</dt><dd>${last} → <b>${current}</b><span>${change}</span></dd></div>`
     }).join('')}</dl>
-    ${compared ? `<p class="watch-pace-summary"><b>${faster}／${compared} 波更快</b><span>累計 ${paceText(deltaMs)}</span></p>` : ''}</section>`
-}
-
-function paceText(delta: number) {
-  const tenths = Math.round(Math.abs(delta) / 100)
-  return tenths === 0 ? '同速' : (delta < 0 ? '快 ' : '慢 ') + (tenths / 10).toFixed(1) + ' 秒'
+    ${([[combat, '清敵'], [full, '全波']] as const).map(([group, label]) => group.compared
+      ? `<p class="watch-pace-summary"><b>${label} · ${group.faster}／${group.compared} 波更快</b><span>累計 ${paceText(group.delta)}</span></p>` : '').join('')}
+    <button class="secondary retry-baseline" data-action="retry-baseline">再挑戰同一基準</button></section>`
 }
 
 export function hullDamageText(damage: HullDamage) {
@@ -87,8 +85,8 @@ function splitText(entry: WatchEntry, previous: WatchScore) {
   if (split.order !== last.order) {
     return '接戰不同 · ' + orderName(last.order) + ' → ' + orderName(split.order)
   }
-  const delta = last.ms === undefined || split.ms === undefined ? undefined : split.ms - last.ms
-  const pace = delta === undefined ? '' : ' · ' + paceText(delta)
+  const comparison = comparablePace(split, last)
+  const pace = comparison ? ' · ' + (comparison.combat ? '清敵 ' : '全波 ') + paceText(comparison.delta) : ''
   return '塔損 ' + last.loss + ' → ' + split.loss + ' · 精準攔截 ' + last.precision + ' → ' + split.precision + pace
 }
 
@@ -100,7 +98,8 @@ export function splitRecap(game: Game, previous?: WatchScore) {
   const next = previous.splits.find(split => split.wave === game.wave + 1)
   const recap = comparison ? '<span><b>同潮對照</b> '+comparison+'</span>'
     : game.waves === previous.waves + 1 ? '<span><b>已超過對照航次的清場波數</b></span>' : ''
-  const target = next ? `<span><b>下波基準</b> ${orderName(next.order)} · ${next.loss ? '塔損 '+next.loss : '無損'} · 精準攔截 ${next.precision}${next.ms === undefined ? '' : ' · '+(next.ms / 1000).toFixed(1)+' 秒'}</span>`
+  const targetMs = next?.combatMs ?? next?.ms
+  const target = next ? `<span><b>下波基準</b> ${orderName(next.order)} · ${next.loss ? '塔損 '+next.loss : '無損'} · 精準攔截 ${next.precision}${targetMs === undefined ? '' : ' · '+(next.combatMs === undefined ? '全波 ' : '清敵 ')+(targetMs / 1000).toFixed(1)+' 秒'}</span>`
     : game.waves === previous.waves ? '<span><b>再清一波即可超過對照航次</b></span>' : ''
   const match = next && game.surgeOffer
     ? `<button class="secondary match-tide" data-action="match-tide" data-id="${next.order ?? 'normal'}"
@@ -120,6 +119,7 @@ export function watchReport(game: Game, previous?: WatchScore) {
       const opening = entry.opening && (entry.opening.order === 'rush' ? '突擊 '+entry.opening.value+' 輪'
         : '潮幕擋下 '+Math.ceil(entry.opening.value)+' 點')
       const highlights = [
+        entry.combatSeconds !== undefined && '清敵 '+entry.combatSeconds.toFixed(1)+' 秒',
         afterwaveText(entry),
         vanguardText(entry),
         entry.order && (entry.order === 'crossfire' ? '裂潮' : '急潮') + (entry.dust ? ' ＋'+entry.dust+' 星塵' : ''),

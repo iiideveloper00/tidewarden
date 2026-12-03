@@ -88,6 +88,7 @@ export const SURGE_PRECISION = { rapid: 1, crossfire: 2 }
 export interface WatchEntry {
   wave: number
   seconds: number
+  combatSeconds?: number
   kills: number
   loss: number
   damage: HullDamage
@@ -187,6 +188,7 @@ export class Game {
     if (this.vanguardFired) return 'fired'
     if (this.vanguardAngle !== undefined) return this.waveTime < VANGUARD_WINDOW ? 'ready' : 'expired'
   }
+  get vanguardBearing() { return this.vanguardStatus === 'ready' ? this.vanguardAngle : undefined }
   aimsAtReinforcement() {
     const bearing = this.reinforcementAngle
     return bearing !== undefined && Math.cos(bearing - this.targetAngle) >= Math.cos(Math.PI / 8)
@@ -426,7 +428,7 @@ export class Game {
   private watchEntry(cleared: boolean): WatchEntry {
     const tail = this.afterwave
     return {
-      wave: this.wave, seconds: this.waveTime, kills: this.waveKills, loss: this.hullLoss,
+      wave: this.wave, seconds: this.waveTime, combatSeconds: this.combatSeconds, kills: this.waveKills, loss: this.hullLoss,
       damage: { ...this.hullDamage }, emergencyRepair: this.emergencyRepairUsed || undefined, vanguard: this.vanguardStatus,
       afterwave: tail && (tail.incoming || tail.pilot) ? {
         blocks: this.waveBlocks - tail.startBlocks, reserve: tail.reserve, pilot: tail.pilot,
@@ -512,6 +514,7 @@ export class Game {
   pickupTime = 0
   time = 0
   waveTime = 0
+  combatSeconds?: number
   hp = 100
   maxHp = 100
   tide = 0
@@ -702,6 +705,7 @@ export class Game {
       ? new PilotLights(this.seed, this.passage.sector, this.wave) : undefined
     this.burstMusic = 0
     this.waveTime = 0
+    this.combatSeconds = undefined
     this.vanguardAngle = undefined
     this.vanguardFired = false
     this.afterwave = undefined
@@ -1021,8 +1025,8 @@ export class Game {
       const launch = drone ? 'drone' : echo ? 'echo' : satellite ? 'satellite' : visible ? 'prism' :
         split ? 'split' : this.lv('pierce') ? 'pierce' : this.lv('seek') ? 'seek' : 'shot'
       this.audio.play(launch, s.x)
-      const bearing = this.vanguardAngle
-      const vanguard = !drone && !echo && !satellite && bearing !== undefined && this.vanguardStatus === 'ready' &&
+      const bearing = this.vanguardBearing
+      const vanguard = !drone && !echo && !satellite && bearing !== undefined &&
         Math.cos(Math.atan2(target.y - CY, target.x - CX) - bearing) >= Math.cos(Math.PI / 4)
       for (let i = 0; i < count; i++) {
         const lock = locks.length ? locks[i % locks.length] : undefined
@@ -2128,7 +2132,9 @@ export class Game {
     this.rings.sweep()
     this.shards.sweep()
     if (this.phase !== 'battle') return
-    if (this.budget === 0 && !this.enemies.items.length && this.cinema === 0 && this.stop === 0 && this.salvage?.stage !== 'working') {
+    const enemiesCleared = this.budget === 0 && !this.enemies.items.length
+    if (this.canCounterCurrent && enemiesCleared) this.combatSeconds ??= this.waveTime
+    if (enemiesCleared && this.cinema === 0 && this.stop === 0 && this.salvage?.stage !== 'working') {
       if (this.canCounterCurrent && !this.atDestination && !this.afterwave) this.beginAfterwave()
       if (!this.afterwaveThreat && !this.afterwavePilot) {
         this.waveEnd()
