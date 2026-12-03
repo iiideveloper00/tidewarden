@@ -17,7 +17,7 @@ def verify(page, url, kit, relative, screens):
         control: %s, muted: true
       }))
     }""" % ('"relative"' if relative else '"direct"'))
-    page.goto(url)
+    page.goto(url, wait_until='domcontentloaded')
     page.wait_for_function('!!navigator.serviceWorker.controller')
     page.context.set_offline(True)
     modal = page.locator('dialog[open]')
@@ -63,12 +63,23 @@ def verify(page, url, kit, relative, screens):
             page.wait_for_timeout(145)
             step += 1
 
-    button('special-start', 'sprint').tap()
+    button('sprint-plan').tap()
+    expect(modal).to_have_attribute('data-page', 'sprint-plan')
+    planned = []
+    for group in modal.locator('.sprint-practice-cards').all():
+        choice = group.locator('button').nth(1)
+        planned.append(choice.get_attribute('data-id').split('/')[1])
+        choice.tap()
+        expect(choice).to_have_attribute('aria-pressed', 'true')
+    expect(button('sprint-plan-start')).to_be_in_viewport(ratio=1)
+    button('sprint-plan-start').tap()
     expect(page.locator('#hud-hp')).to_have_text('100 / 100')
     for wave, name in enumerate(['破浪', '換舷', '斬冠'], 1):
         expect(page.locator('#mode-signal')).to_contain_text(name)
         if wave == 3:
             expect(page.locator('#field-pace')).to_contain_text(re.compile(r'距[金銀銅]燈截止'))
+        else:
+            expect(page.locator('#field-pace')).to_contain_text('金燈配速')
         if wave == 1:
             button('pause').tap()
             paused = page.locator('#mode-signal').text_content()
@@ -80,8 +91,9 @@ def verify(page, url, kit, relative, screens):
         if wave < 3:
             expect(modal).to_have_attribute('data-page', 'upgrade')
             expect(modal.locator('#draft-forecast')).to_contain_text(re.compile(r'0:\d\d\.\d\d'))
+            expect(modal.locator('#draft-forecast')).to_contain_text('金燈配速')
             expect(modal.locator('.card-slot')).to_have_count(3)
-            modal.locator('.card-slot').nth(1).tap()
+            expect(modal.locator('.card-slot[aria-pressed=true]')).to_have_attribute('data-id', planned[wave - 1])
             button('launch-wave').tap()
     expect(modal.locator('#dialog-title')).to_have_text('短航通關')
     expect(button('again')).to_be_in_viewport(ratio=1)
@@ -104,7 +116,9 @@ def verify(page, url, kit, relative, screens):
     best = save['records']['boards'][key][0]
     assert save['dust'] > 390 and save['talents']['armor'] == 4
     assert best['cleared'] and best['waves'] == 3 and best['splits'][-1] == best['ms']
-    assert len(best['sprintPicks']) == 2
+    assert best['sprintPicks'] == planned
+    assert sum(save['records']['sprintSegments'][kit]) == best['ms']
+    expect(modal.locator('.sprint-summary li').first).to_contain_text('單波最佳')
     expect(modal.locator('.sprint-summary li').last).to_contain_text('補給')
     button('boards').tap()
     expect(modal.locator('#board-select')).to_have_value(key)
@@ -140,7 +154,7 @@ def verify(page, url, kit, relative, screens):
     before_drill = read()
     wave = {'lance': 1, 'twin': 2, 'tide': 3}[kit]
     name = ['破浪', '換舷', '斬冠'][wave - 1]
-    modal.locator('.sprint-practice-pick summary').tap()
+    modal.locator('.sprint-practice-menu summary').tap()
     button('sprint-practice', str(wave)).tap()
     if wave > 1:
         group = modal.locator('.sprint-practice-cards').first
@@ -183,7 +197,13 @@ def verify(page, url, kit, relative, screens):
     button('sprint-dock').tap()
     expect(button('sprint-kit', kit)).to_have_attribute('aria-pressed', 'true')
     expect(button('sprint-best')).to_be_visible()
-    modal.locator('.sprint-practice-pick summary').tap()
+    button('sprint-plan').tap()
+    assert [choice.get_attribute('data-id').split('/')[1]
+            for choice in modal.locator('[data-action="sprint-plan-pick"][aria-pressed="true"]').all()] == planned
+    modal.locator('.sheet-return button').tap()
+    modal.locator('.sprint-segment-records summary').tap()
+    expect(modal.locator('.sprint-segment-records dd').first).to_be_visible()
+    modal.locator('.sprint-practice-menu summary').tap()
     button('sprint-practice', str(wave)).tap()
     if wave > 1:
         expect(modal).to_contain_text('尚無演練紀錄')

@@ -4,7 +4,7 @@ import { periodKey } from './journal'
 import { SECTORS, type Passage } from './campaign'
 import { FIND_ORDER, type SalvageKind } from './salvage'
 import { readOrderLedger, type OrderLedger } from './daily-orders'
-import { isSprintKit, SPRINT_KITS, SPRINT_WAVES, validSprintPicks } from './sprint'
+import { isSprintKit, SPRINT_KITS, SPRINT_WAVES, sprintSegment, validSprintPicks, type SprintKit } from './sprint'
 
 export type Special = 'rush' | 'weekly' | 'zen' | 'sprint'
 export type Voyage = 'standard' | 'daily' | Special | Passage
@@ -47,18 +47,24 @@ export function stopwatch(ms: number) {
 export interface Entry { ms:number; waves:number; kills:number; day:string; cleared:boolean; splits?:number[]; sprintPicks?:string[] }
 export interface Records {
   boards: Record<string,Entry[]>
+  sprintSegments: Partial<Record<SprintKit, number[]>>
   rushProgress: number
   zenVisits: number
   bestWatch: number
   finds: Record<SalvageKind, number>
   dailyOrders: OrderLedger
 }
-export const emptyRecords = (): Records => ({ boards:{}, rushProgress:0, zenVisits:0, bestWatch:0, finds:{net:0, spool:0, ray:0}, dailyOrders:{} })
+export const emptyRecords = (): Records => ({ boards:{}, sprintSegments:{}, rushProgress:0, zenVisits:0, bestWatch:0, finds:{net:0, spool:0, ray:0}, dailyOrders:{} })
 export const isSprintBoard = (key: string) => key.startsWith('sprint/') && isSprintKit(key.slice(7))
 export const bestSprintPlan = (records: Records, kit: string) =>
   records.boards['sprint/' + kit]?.find(entry => entry.sprintPicks)
 const validKey = /^(rush|zen|standard|(daily|weekly)\/\d{4}-\d{2}-\d{2}|map\/[0-4]\/(10|[0-9]))$/
 const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+function retainSprintSegments(records: Records, kit: SprintKit, splits: readonly number[]) {
+  if (splits.length !== SPRINT_WAVES.length || !splits.every((ms, i) => whole(ms) && ms > (splits[i - 1] ?? 0))) return
+  const previous = records.sprintSegments[kit]
+  records.sprintSegments[kit] = splits.map((_, i) => Math.min(sprintSegment(splits, i), previous?.[i] ?? Infinity))
+}
 function compare(key: string, a: Entry, b: Entry) {
   if (key === 'rush' || isSprintBoard(key)) return a.ms - b.ms
   if (key === 'zen') return b.ms - a.ms || b.kills - a.kills
@@ -74,6 +80,10 @@ export function readRecords(raw?: Partial<Records> | null) {
     if (whole(n)) r.finds[kind] = n
   }
   if (whole(raw?.rushProgress)) r.rushProgress = Math.min(ROTATION.length,raw.rushProgress)
+  for (const [kit, times] of Object.entries(raw?.sprintSegments ?? {})) {
+    if (isSprintKit(kit) && Array.isArray(times) && times.length === SPRINT_WAVES.length &&
+      SPRINT_WAVES.every((_, i) => whole(times[i]) && times[i] > 0)) r.sprintSegments[kit] = [...times]
+  }
   for (const [key,rows] of Object.entries(raw?.boards ?? {})) {
     const sprint = isSprintBoard(key)
     if (!(validKey.test(key) || sprint) || !Array.isArray(rows)) continue
@@ -88,6 +98,10 @@ export function readRecords(raw?: Partial<Records> | null) {
       if (isSprintKit(kit) && validSprintPicks(kit, e.sprintPicks)) entry.sprintPicks = [...e.sprintPicks]
       return entry
     })
+    const kit = key.slice(7)
+    if (sprint && isSprintKit(kit)) {
+      for (const entry of r.boards[key] ?? []) if (entry.splits) retainSprintSegments(r, kit, entry.splits)
+    }
   }
   return r
 }
@@ -98,6 +112,9 @@ export function enterRecord(r: Records, key: string, entry: Entry) {
   } else if (isSprintBoard(key) ? !entry.cleared || entry.waves !== SPRINT_WAVES.length || !entry.ms
     : key === 'zen' ? !entry.ms : !entry.kills && !entry.waves) return
   const rows = r.boards[key] ??= []
+  const kit = key.slice(7)
+  if (isSprintBoard(key) && isSprintKit(kit) && entry.splits?.at(-1) === entry.ms)
+    retainSprintSegments(r, kit, entry.splits)
   const best = !rows.length || compare(key,entry,rows[0]) < 0
   rows.push(entry)
   rows.sort((a,b)=>compare(key,a,b))

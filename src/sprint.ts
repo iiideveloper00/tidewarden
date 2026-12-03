@@ -50,6 +50,22 @@ export function validSprintPicks(kit: SprintKit, picks: unknown): picks is strin
     (options as readonly string[]).includes(picks[i]))
 }
 
+const PLAN_KEY = 'tidewarden.sprint-plans.v1'
+export function readSprintPlans(): Partial<Record<SprintKit, string[]>> {
+  const plans: Partial<Record<SprintKit, string[]>> = {}
+  try {
+    const raw = JSON.parse(localStorage.getItem(PLAN_KEY) ?? '{}')
+    for (const [kit, picks] of Object.entries(raw ?? {}))
+      if (isSprintKit(kit) && validSprintPicks(kit, picks)) plans[kit] = picks
+  } catch { /* A missing or unreadable plan starts empty. */ }
+  return plans
+}
+
+export function storeSprintPlan(kit: SprintKit, picks: string[]) {
+  try { localStorage.setItem(PLAN_KEY, JSON.stringify({ ...readSprintPlans(), [kit]: picks })) }
+  catch { /* The selected plan still applies to this session. */ }
+}
+
 export function sprintCombinations(kit: SprintKit, wave: SprintWave): string[][] {
   if (wave === 1) return [[]]
   const [first, second] = SPRINT_KITS[kit].drafts
@@ -97,7 +113,16 @@ export function sprintRank(ms: number) {
 
 export function sprintMedalTarget(ms: number, personalBest?: number) {
   if (personalBest !== undefined && ms <= personalBest) return
-  return sprintRanks.find(rank => ms <= rank.ms)
+  return sprintPaceTarget(ms, 3)
+}
+
+export function sprintPaceTarget(ms: number, wave: number) {
+  // Reserve the last 36% of the target time for the boss and escorts.
+  const fraction = [0.27, 0.64, 1][wave - 1] ?? 1
+  for (const rank of sprintRanks) {
+    const deadline = Math.round(rank.ms * fraction / 100) * 100
+    if (ms <= deadline) return { name: rank.name, ms: deadline }
+  }
 }
 
 export function sprintDelta(ms: number) {

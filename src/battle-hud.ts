@@ -14,7 +14,7 @@ import { orderSignal } from './tide-briefing'
 import { oathBattleStatus } from './oath-dock'
 import { INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_RADIUS, TIDE_RESERVE_MAX } from './interception'
 import { CX, CY } from './space'
-import { SPRINT_WAVES, sprintDelta, sprintMedalTarget } from './sprint'
+import { SPRINT_WAVES, sprintDelta, sprintPaceTarget } from './sprint'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 export const pad = (n: number) => String(n).padStart(2, '0')
@@ -58,13 +58,14 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
       (cleared === undefined || !combat)
     const now = Math.round(g.time * 1000)
     const practice = g.sprintPractice !== undefined
-    const finalSprint = g.mode === 'sprint' && !practice && g.wave === SPRINT_WAVES.length
-    const rank = finalSprint ? sprintMedalTarget(now, sprintMark) : undefined
-    const parallelRank = finalSprint && !rank ? sprintMedalTarget(now) : undefined
+    const medal = g.mode === 'sprint' && !practice ? sprintPaceTarget(now, g.wave) : undefined
+    const rank = sprintMark === undefined || now > sprintMark ? medal : undefined
+    const parallelRank = rank ? undefined : medal
+    const rankLabel = g.wave === SPRINT_WAVES.length ? '截止' : '配速'
     const secondsLeft = (ms: number) => (Math.ceil(ms / 100) / 10).toFixed(1)
     const sprintRemaining = (rank?.ms ?? sprintMark ?? 0) - now
     const sprintLabel = sprintMark === undefined && !rank ? '' : sprintRemaining >= 0
-      ? (rank ? '距' + rank.name + '截止 ' : practice ? '距演練最佳 ' : '距累計基準 ') + secondsLeft(sprintRemaining) + ' 秒'
+      ? (rank ? '距' + rank.name + rankLabel + ' ' : practice ? '距演練最佳 ' : '距累計基準 ') + secondsLeft(sprintRemaining) + ' 秒'
         + (parallelRank ? ' · ' + parallelRank.name + ' ' + secondsLeft(parallelRank.ms - now) + ' 秒' : '')
       : (practice ? '較演練最佳 ' : '累計較基準 ') + sprintDelta(-sprintRemaining)
     const label = g.phase !== 'battle' || rejoining ? '' : sprintMark !== undefined || rank

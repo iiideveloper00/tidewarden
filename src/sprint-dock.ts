@@ -16,10 +16,40 @@ export function sprintDock(save: Save, kit: SprintKit) {
     <div class="personal-line"><span>個人最佳 · ${current.name}</span><b>${best ? sprintRank(best.ms) + ' · ' + stopwatch(best.ms) : '尚無完航'}</b></div>
     ${plan?.sprintPicks ? `<button class="secondary sprint-practice-link" data-action="sprint-best">
       <span><strong>沿用最快已存補給</strong><small>${plan.sprintPicks.map(cardName).join(' → ')} · ${stopwatch(plan.ms)}</small></span>${icon('play', 16)}</button>` : ''}
-    <details class="sprint-practice-pick"><summary>單段演練</summary><p class="mode-note">直接練任一波。固定起航資源，演練成績單獨計時。</p>
+    <button class="secondary sprint-practice-link" data-action="sprint-plan">
+      <span><strong>安排補給出航</strong><small>先選兩輪補給，戰中仍可更換</small></span>${icon('chevron', 16)}</button>
+    <details class="sprint-practice-pick sprint-practice-menu"><summary>單段演練</summary><p class="mode-note">直接練任一波。固定起航資源，演練成績單獨計時。</p>
     ${SPRINT_WAVES.map((wave, i) => practiceButton(i + 1, wave.name, wave.hint)).join('')}</details>
+    ${sprintSegmentRecords(save.records.sprintSegments[kit])}
     <ol class="sprint-route">${SPRINT_WAVES.map(wave => `<li><b>${wave.name}</b><span>${wave.hint}</span></li>`).join('')}</ol>
-    <div class="sprint-goals">${sprintRanks.map(rank => `<span>${rank.name} <b>${rank.ms / 1000} 秒</b></span>`).join('')}</div>`
+    <div class="sprint-goals">${sprintRanks.map(rank => `<span>${rank.name} <b>${rank.ms / 1000} 秒</b></span>`).join('')}</div>
+    <p class="mode-note">前兩波的燈牌配速是途中參考，燈牌依完航時間判定。</p>`
+}
+
+function sprintSegmentRecords(times?: readonly number[]) {
+  if (!times) return ''
+  return `<details class="sprint-practice-pick sprint-segment-records">
+    <summary>正式航次單波最佳 <b>${stopwatch(times.reduce((sum, ms) => sum + ms, 0))}</b></summary>
+    <p class="mode-note">合計取自各波最快紀錄，可能來自不同航次與補給。</p>
+    <dl>${times.map((ms, i) => `<div><dt>${SPRINT_WAVES[i].name}</dt><dd>${stopwatch(ms)}</dd></div>`).join('')}</dl>
+  </details>`
+}
+
+function sprintCardChoices(kit: SprintKit, picks: readonly string[], action: string) {
+  return picks.map((pick, i) => `<fieldset class="sprint-practice-cards"><legend>${SPRINT_WAVES[i].name}後的補給</legend>
+    <div class="sprint-kits">${SPRINT_KITS[kit].drafts[i].map(id => `<button type="button" data-action="${action}"
+      data-id="${i}/${id}" aria-pressed="${id === pick}">${cardName(id)}</button>`).join('')}</div></fieldset>`).join('')
+}
+
+export function sprintPlanMarkup(kit: SprintKit, picks: readonly string[], practice: ReadonlyMap<string, number>) {
+  return `<p class="voyage-lead">${SPRINT_KITS[kit].name} · ${SPRINT_KITS[kit].parts.map(cardName).join('、')}</p>
+    ${sprintCardChoices(kit, picks, 'sprint-plan-pick')}
+    <p class="mode-note">補給會預選在清場畫面，按「裝配並前往」時才生效。</p>
+    <dl class="sprint-plan-times">${SPRINT_WAVES.slice(1).map((wave, i) => {
+      const time = practice.get(sprintPracticeKey(kit, i === 0 ? 2 : 3, picks))
+      return `<div><dt>${wave.name}演練</dt><dd>${time === undefined ? '尚無紀錄' : stopwatch(time)}</dd></div>`
+    }).join('')}</dl>
+    <button class="primary wide sprint-practice-link" data-action="sprint-plan-start">${icon('play', 16)}帶這套補給出航</button>`
 }
 
 function practiceButton(wave: number, name: string, hint: string) {
@@ -44,9 +74,7 @@ export function sprintPracticeBrief(kit: SprintKit, wave: SprintWave, picks: rea
   return `<p class="voyage-lead">${hint}。</p>
     <div class="personal-line"><span>${SPRINT_KITS[kit].name} · ${name}</span><b>${best === undefined ? '尚無演練紀錄' : '這套最佳 ' + stopwatch(best)}</b></div>
     <p class="mode-note">滿耐久、55% 潮汐。裝備：${loadout.join('、')}。</p>
-    ${picks.map((pick, i) => `<fieldset class="sprint-practice-cards"><legend>${SPRINT_WAVES[i].name}後的補給</legend>
-      <div class="sprint-kits">${SPRINT_KITS[kit].drafts[i].map(id => `<button type="button" data-action="sprint-practice-pick"
-        data-id="${i}/${id}" aria-pressed="${id === pick}">${cardName(id)}</button>`).join('')}</div></fieldset>`).join('')}
+    ${sprintCardChoices(kit, picks, 'sprint-practice-pick')}
     <p class="mode-note">每套裝備各自保留最快清場紀錄。正式榜、星塵與圖鑑進度由正式航次取得。</p>
     ${wave > 1 ? `<details class="sprint-practice-pick sprint-comparison" ${compareOpen ? 'open' : ''}>
       <summary>比較補給 <b>${rows.filter(row => row.ms !== undefined).length}／${rows.length} 已清場</b></summary>
@@ -58,7 +86,7 @@ export function sprintPracticeBrief(kit: SprintKit, wave: SprintWave, picks: rea
     <div class="sprint-practice-launch"><button class="primary wide sprint-practice-link" data-action="sprint-practice-start" data-id="${wave}">${icon('play', 16)}開始演練</button></div>`
 }
 
-export function sprintReport(splits: number[], previous?: Entry, picks: readonly string[] = []) {
+export function sprintReport(splits: number[], previous?: Entry, picks: readonly string[] = [], bestSegments?: number[]) {
   const complete = splits.length === SPRINT_WAVES.length
   const time = splits.at(-1)
   const reference = previous?.splits
@@ -78,9 +106,15 @@ export function sprintReport(splits: number[], previous?: Entry, picks: readonly
       const target = reference?.[i]
       const segment = sprintSegment(splits, i)
       const line = (label: string, value: number, delta?: number) => `<span>${label}</span><b>${stopwatch(value)}${delta === undefined ? '' : ' · ' + sprintDelta(delta)}</b>`
+      const segmentBest = bestSegments?.[i]
       return `<li><strong class="sprint-split-title">${SPRINT_WAVES[i].name}<button class="secondary" data-action="sprint-practice"
-        data-id="${i + 1}" aria-label="演練${SPRINT_WAVES[i].name}">演練</button></strong>${line('單波', segment, reference ? segment - sprintSegment(reference, i) : undefined)}${line('累計', ms, target === undefined ? undefined : ms - target)}${picks[i - 1] ? '<span>補給</span><b>' + cardName(picks[i - 1]) + '</b>' : ''}</li>`
+        data-id="${i + 1}" aria-label="演練${SPRINT_WAVES[i].name}">演練</button></strong>
+        ${line('單波', segment, reference ? segment - sprintSegment(reference, i) : undefined)}
+        ${line('累計', ms, target === undefined ? undefined : ms - target)}
+        ${segmentBest === undefined ? '' : line('單波最佳', segmentBest)}
+        ${picks[i - 1] ? '<span>補給</span><b>' + cardName(picks[i - 1]) + '</b>' : ''}</li>`
     }).join('')}</ol>` : ''}
+    ${sprintSegmentRecords(bestSegments)}
     ${complete && !previous ? '<p class="mode-note">已建立這套配裝的追速基準。</p>' : ''}
   </section>`
 }
