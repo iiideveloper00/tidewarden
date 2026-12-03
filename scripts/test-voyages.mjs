@@ -8,7 +8,7 @@ try {
   const { weeklyTrial, emptyRecords, enterRecord, readRecords } = await load('voyages')
   const { VoyageRecorder } = await load('replay')
   const { ROTATION } = await load('encounters')
-  const { SPRINT_BOSS, SPRINT_KITS, SPRINT_KIT_IDS, SPRINT_SEED, sprintRank } = await load('sprint')
+  const { SPRINT_BOSS, SPRINT_KITS, SPRINT_KIT_IDS, SPRINT_SEED, sprintRank, sprintPracticeKey, sprintMedalTarget } = await load('sprint')
   const { sprintReport } = await load('sprint-dock')
   const { daily } = await load('data')
   const { Soundscape } = await load('audio')
@@ -54,6 +54,19 @@ try {
     const splits = sprint()
     assert.deepEqual(splits, sprint())
     for (const wave of [1, 2, 3]) assert.deepEqual(sprint(wave), sprint(wave))
+    const combinations = new Set()
+    for (const first of SPRINT_KITS[kit].drafts[0]) for (const second of SPRINT_KITS[kit].drafts[1]) {
+      const g = new Game(profile, new Soundscape(), 'sprint', 123, daily('2026-12-01'), kit, 3, [first, second])
+      assert.deepEqual(g.sprintDraftPicks, [first, second])
+      assert.equal(g.tide, 55)
+      assert.equal(g.hp, g.maxHp)
+      assert.equal(g.shield, first === 'shield' ? 1 : 0)
+      const parts = [...SPRINT_KITS[kit].parts, first, second]
+      assert.ok(parts.every(id => g.lv(id) === parts.filter(part => part === id).length))
+      combinations.add(g.sprintPracticeRecord)
+    }
+    assert.equal(combinations.size, 9)
+    assert.equal(sprintPracticeKey(kit, 3, ['invalid', 'invalid']), sprintPracticeKey(kit, 3, []))
     const ms = splits.at(-1)
     const key = 'sprint/' + kit
     const clear = { day: '2026-12-01', ms, waves: 3, kills: 27, cleared: true, splits }
@@ -65,6 +78,11 @@ try {
   }
   assert.equal(sprintRank(24000), '金燈')
   assert.equal(sprintRank(24001), '銀燈')
+  assert.equal(sprintMedalTarget(21000, 21000), undefined)
+  assert.equal(sprintMedalTarget(21001, 21000)?.name, '金燈')
+  assert.equal(sprintMedalTarget(24001, 21000)?.name, '銀燈')
+  assert.equal(sprintMedalTarget(36001, 21000)?.name, '銅燈')
+  assert.equal(sprintMedalTarget(55001, 21000), undefined)
   assert.match(sprintReport([5000, 13000, 24001], { splits: [6000, 12000, 24500] }), /data-id="2"[\s\S]*多用 2\.0 秒/)
   assert.match(sprintReport([5000, 13000, 24001]), /再快 0\.01 秒可拿金燈/)
   assert.match(sprintReport([5000]), /data-id="2"[\s\S]*演練換舷/)

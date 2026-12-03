@@ -14,7 +14,7 @@ import { orderSignal } from './tide-briefing'
 import { oathBattleStatus } from './oath-dock'
 import { INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_RADIUS, TIDE_RESERVE_MAX } from './interception'
 import { CX, CY } from './space'
-import { SPRINT_WAVES, sprintDelta, sprintRanks } from './sprint'
+import { SPRINT_WAVES, sprintDelta, sprintMedalTarget } from './sprint'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 export const pad = (n: number) => String(n).padStart(2, '0')
@@ -58,9 +58,9 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
       (cleared === undefined || !combat)
     const now = Math.round(g.time * 1000)
     const practice = g.sprintPractice !== undefined
-    const rank = g.mode === 'sprint' && !practice && g.wave === SPRINT_WAVES.length && sprintMark === undefined
-      ? sprintRanks.find(goal => now <= goal.ms) : undefined
-    const sprintRemaining = (sprintMark ?? rank?.ms ?? 0) - now
+    const rank = g.mode === 'sprint' && !practice && g.wave === SPRINT_WAVES.length
+      ? sprintMedalTarget(now, sprintMark) : undefined
+    const sprintRemaining = (rank?.ms ?? sprintMark ?? 0) - now
     const sprintLabel = sprintMark === undefined && !rank ? '' : sprintRemaining >= 0
       ? (rank ? '距' + rank.name + '截止 ' : practice ? '距演練最佳 ' : '距累計基準 ') + (Math.ceil(sprintRemaining / 100) / 10).toFixed(1) + ' 秒'
       : (practice ? '較演練最佳 ' : '累計較基準 ') + sprintDelta(-sprintRemaining)

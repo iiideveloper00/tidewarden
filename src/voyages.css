@@ -18,6 +18,8 @@
 .sprint-route li b { color:#8ee8d2; }
 .sprint-summary li { grid-template-columns:minmax(0,1fr) minmax(0,3fr); row-gap:2px; }
 .sprint-summary li strong { grid-column:1 / -1; color:#8ee8d2; }
+.sprint-split-title { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.sprint-split-title button { min-height:44px; padding:4px 12px; }
 .sprint-summary li b { text-align:right; color:#d6f2e8; font-variant-numeric:tabular-nums; }
 .sprint-practice-pick { margin-block:8px; border-block:1px solid #344f54; }
 .sprint-practice-pick summary { min-height:46px; padding:12px 8px; color:#b8f6e8; cursor:pointer; }
@@ -25,10 +27,16 @@
 .sprint-practice-link small { display:block; color:#cadfdb; font-size:.82em; margin-top:3px; }
 .sprint-practice-link svg { flex:none; }
 .sprint-practice-link.primary { justify-content:center; }
+.sprint-practice-cards { min-inline-size:0; margin:8px 0; padding:4px 0 0; border:0; }
+.sprint-practice-cards legend { padding:0 0 3px; color:#c6e2dd; font-size:.88rem; }
+.sprint-practice-cards button { padding-inline:4px; line-height:1.25; }
 .sprint-goals { display:flex; flex-wrap:wrap; gap:6px; font-size:.81rem; color:#c5d9d9; }
 .sprint-goals span { padding:4px 7px; border-radius:4px; background:#213341; }
 .sprint-goals span:first-child { color:#ffdb9b; }
 .sprint-actions { margin-bottom:16px; }
+.report-screen:has(.sprint-repeat) { overflow-anchor:none; }
+.report-screen .sprint-repeat { border-top:1px solid #3c575c; }
+.report-screen .sprint-repeat button { min-height:48px; }
 .voyage-hero { isolation:isolate; position:relative; overflow:hidden; border-radius:9px; border:1px solid #536368; min-height:112px; display:flex; align-items:flex-end; }
 .voyage-hero canvas { position:absolute; inset:0; width:100%; height:100%; z-index:-1; object-fit:cover; }
 .voyage-hero > div { width:100%; padding:18px 13px 14px; background:linear-gradient(90deg,#10222eee,transparent 75%); }

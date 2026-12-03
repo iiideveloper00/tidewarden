@@ -22,11 +22,43 @@ export type SprintWave = 1 | 2 | 3
 export const isSprintWave = (wave: number): wave is SprintWave => Number.isInteger(wave) && wave >= 1 && wave <= SPRINT_WAVES.length
 export const sprintSegment = (splits: readonly number[], i: number) => splits[i] - (splits[i - 1] ?? 0)
 
-export function sprintPracticeLoadout(kit: SprintKit, wave: SprintWave) {
-  return SPRINT_KITS[kit].drafts.slice(0, wave - 1).map(cards => cards[0])
+export function sprintPracticeLoadout(kit: SprintKit, wave: SprintWave, picks: readonly string[] = []) {
+  return SPRINT_KITS[kit].drafts.slice(0, wave - 1).map((options, i) => {
+    const cards: readonly string[] = options
+    return cards.includes(picks[i]) ? picks[i] : cards[0]
+  })
 }
 export const SPRINT_KIT_IDS = Object.keys(SPRINT_KITS) as SprintKit[]
 export const isSprintKit = (id: string): id is SprintKit => Object.hasOwn(SPRINT_KITS, id)
+
+const PRACTICE_KEY = 'tidewarden.sprint-practice.v1'
+export const sprintPracticeKey = (kit: SprintKit, wave: SprintWave, picks: readonly string[]) =>
+  [kit, wave, ...sprintPracticeLoadout(kit, wave, picks)].join('/')
+
+export function readSprintPractice() {
+  const times = new Map<string, number>()
+  try {
+    const raw = JSON.parse(localStorage.getItem(PRACTICE_KEY) ?? '{}')
+    for (const [key, ms] of Object.entries(raw ?? {})) {
+      const [kit, stage, ...picks] = key.split('/')
+      const wave = Number(stage)
+      if (isSprintKit(kit) && isSprintWave(wave) && key === sprintPracticeKey(kit, wave, picks)
+        && typeof ms === 'number' && Number.isSafeInteger(ms) && ms > 0)
+        times.set(key, ms)
+    }
+  } catch { /* A missing or unreadable ledger starts empty. */ }
+  return times
+}
+
+export function storeSprintPractice(times: Map<string, number>, key: string, ms: number) {
+  const stored = readSprintPractice()
+  for (const [id, time] of stored) times.set(id, Math.min(time, times.get(id) ?? Infinity))
+  if (ms >= (times.get(key) ?? Infinity)) return false
+  times.set(key, ms)
+  try { localStorage.setItem(PRACTICE_KEY, JSON.stringify(Object.fromEntries(times))) }
+  catch { /* Keep the lap available in memory if storage is unavailable. */ }
+  return true
+}
 
 export const sprintRanks = [
   { name: '金燈', ms: 24000 },
@@ -35,7 +67,12 @@ export const sprintRanks = [
 ] as const
 
 export function sprintRank(ms: number) {
-  return sprintRanks.find(rank => ms <= rank.ms)?.name ?? '通航'
+  return sprintMedalTarget(ms)?.name ?? '通航'
+}
+
+export function sprintMedalTarget(ms: number, personalBest?: number) {
+  if (personalBest !== undefined && ms <= personalBest) return
+  return sprintRanks.find(rank => ms <= rank.ms)
 }
 
 export function sprintDelta(ms: number) {

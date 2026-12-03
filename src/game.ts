@@ -17,7 +17,7 @@ import { BREACH_MULTIPLIER, BREACH_RIPOSTE_EXTENSION, BREACH_WINDOW, COUNTER_FLA
 import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, TIDE_RESERVE_MAX, hullArrival, isPrecisionIntercept } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
-import { SPRINT_BOSS, SPRINT_KITS, SPRINT_SEED, SPRINT_WAVES, sprintPracticeLoadout, type SprintKit, type SprintWave } from './sprint'
+import { SPRINT_BOSS, SPRINT_KITS, SPRINT_SEED, SPRINT_WAVES, sprintPracticeKey, sprintPracticeLoadout, type SprintKit, type SprintWave } from './sprint'
 import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, RELAY_REFUND, RELAY_SHIFT_EXTENSION, type RelayLight } from './relay'
 export { WATCH_LOG_LIMIT } from './watch-record'
 export type { Voyage } from './voyages'
@@ -581,6 +581,8 @@ export class Game {
   private beforeSupply?: { cards: Card[]; track?: string }
   boss: Enemy | undefined
   readonly sprintSplits: number[] = []
+  readonly sprintDraftPicks: string[] = []
+  readonly sprintPracticeRecord?: string
   private echoTime = -1
   constructor(
     readonly save: Save,
@@ -590,6 +592,7 @@ export class Game {
     day = daily(),
     readonly sprintKit: SprintKit = 'lance',
     readonly sprintPractice?: SprintWave,
+    practicePicks: readonly string[] = [],
   ) {
     this.dailyKey = mode === 'daily' ? day.key : ''
     if (mode === 'weekly') this.trial = weeklyTrial(new Date(day.key+'T12:00:00'))
@@ -625,7 +628,9 @@ export class Game {
       for (const id of SPRINT_KITS[sprintKit].parts) this.equip(id)
       this.tide = 55
       if (sprintPractice !== undefined) {
-        for (const id of sprintPracticeLoadout(sprintKit, sprintPractice)) this.equip(id)
+        this.sprintDraftPicks.push(...sprintPracticeLoadout(sprintKit, sprintPractice, practicePicks))
+        this.sprintPracticeRecord = sprintPracticeKey(sprintKit, sprintPractice, this.sprintDraftPicks)
+        for (const id of this.sprintDraftPicks) this.equip(id)
         this.wave = sprintPractice - 1
       }
     }
@@ -1958,6 +1963,7 @@ export class Game {
     this.waveCard = this.forgedPart ? this.forgedPart.name + '、' + card.name : card.name
     this.equip(id)
     this.picks++
+    if (this.mode === 'sprint') this.sprintDraftPicks.push(id)
     this.audio.play('equip')
     this.startWave()
     this.pickupText = '已裝配 · ' + card.name

@@ -81,13 +81,21 @@ def verify(page, url, kit, relative, screens):
             expect(modal).to_have_attribute('data-page', 'upgrade')
             expect(modal.locator('#draft-forecast')).to_contain_text(re.compile(r'0:\d\d\.\d\d'))
             expect(modal.locator('.card-slot')).to_have_count(3)
-            modal.locator('.card-slot').first.tap()
+            modal.locator('.card-slot').nth(1).tap()
             button('launch-wave').tap()
     expect(modal.locator('#dialog-title')).to_have_text('短航通關')
     expect(button('again')).to_be_in_viewport(ratio=1)
+    modal.evaluate('d => d.scrollTop = d.scrollHeight')
+    expect(button('again')).to_be_in_viewport(ratio=1)
+    modal.evaluate('d => d.scrollTop = 0')
     expect(modal.locator('.sprint-summary li')).to_have_count(3)
     expect(modal.locator('.sprint-summary li').last).to_contain_text('單波')
     expect(modal.locator('.sprint-summary li').last).to_contain_text('累計')
+    modal.locator('.sprint-split-title [data-id="3"]').tap()
+    expect(modal.locator('.sprint-practice-cards')).to_have_count(2)
+    for stage in range(2):
+        expect(modal.locator('.sprint-practice-cards').nth(stage).locator('button').nth(1)).to_have_attribute('aria-pressed', 'true')
+    modal.locator('.sheet-return button').tap()
     assert modal.evaluate('d => d.scrollWidth <= d.clientWidth + 1')
     capture('result')
     read = lambda: page.evaluate('k => JSON.parse(localStorage.getItem(k))', KEY)
@@ -122,14 +130,28 @@ def verify(page, url, kit, relative, screens):
     name = ['破浪', '換舷', '斬冠'][wave - 1]
     modal.locator('.sprint-practice-pick summary').tap()
     button('sprint-practice', str(wave)).tap()
+    if wave > 1:
+        group = modal.locator('.sprint-practice-cards').first
+        group.locator('button').last.tap()
+        expect(group.locator('button').last).to_have_attribute('aria-pressed', 'true')
+        assert group.locator('button').last.bounding_box()['height'] >= 44
     expect(button('sprint-practice-start', str(wave))).to_be_in_viewport(ratio=1)
     capture('practice-brief')
     button('sprint-practice-start', str(wave)).tap()
     expect(page.locator('#mode-signal')).to_contain_text('演練 · ' + name)
     expect(page.locator('#hud-hp')).to_have_text('100 / 100')
+    if wave > 1:
+        expect(page.locator('.shield-readout')).to_be_visible()
     clear_wave(wave)
     expect(modal.locator('#dialog-title')).to_have_text(name + '清場')
-    expect(modal).to_contain_text('本次開啟期間的新紀錄')
+    expect(modal).to_contain_text('這套裝備的新紀錄')
+    ledger = page.evaluate("JSON.parse(localStorage.getItem('tidewarden.sprint-practice.v1'))")
+    assert len(ledger) == 1
+    assert next(iter(ledger)).startswith(f'{kit}/{wave}' + ('/shield' if wave > 1 else ''))
+    if wave > 1:
+        button('sprint-practice', str(wave)).tap()
+        expect(modal.locator('.sprint-practice-cards').first.locator('button').last).to_have_attribute('aria-pressed', 'true')
+        modal.locator('.sheet-return button').tap()
     capture('practice-result')
     button('sprint-practice-retry').tap()
     expect(page.locator('#field-pace')).to_contain_text('距演練最佳')
@@ -137,12 +159,23 @@ def verify(page, url, kit, relative, screens):
     button('sprint-practice-retry').tap()
     expect(page.locator('#hud-hp')).to_have_text('100 / 100')
     expect(page.locator('#mode-signal')).to_contain_text('演練 · ' + name)
+    if wave > 1:
+        expect(page.locator('.shield-readout')).to_be_visible()
     button('pause').tap()
     button('sprint-rig').tap()
     assert read() == before_drill
     page.reload(wait_until='domcontentloaded')
     assert read()['records']['boards'][key] == [best]
     assert read()['talents']['armor'] == 4
+    button('special').tap()
+    button('special', 'sprint').tap()
+    button('sprint-kit', kit).tap()
+    modal.locator('.sprint-practice-pick summary').tap()
+    button('sprint-practice', str(wave)).tap()
+    if wave > 1:
+        expect(modal).to_contain_text('尚無演練紀錄')
+        modal.locator('.sprint-practice-cards').first.locator('button').last.tap()
+    expect(modal).to_contain_text('這套最佳')
     print(f'{kit} · {best["splits"]} ms · 離線通航、停表、逐波戰報、第 {wave} 波演練、重置及存檔隔離通過', flush=True)
 
 
