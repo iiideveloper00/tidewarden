@@ -41,20 +41,9 @@ def verify(page, url, kit, relative, screens):
     expect(button('special-start', 'sprint')).to_be_in_viewport(ratio=1)
     assert modal.evaluate('d => d.scrollWidth <= d.clientWidth + 1')
     capture('dock')
-    button('special-start', 'sprint').tap()
-    expect(page.locator('#hud-hp')).to_have_text('100 / 100')
     move = make_helm(page, relative)
-    for wave, name in enumerate(['破浪', '換舷', '斬冠'], 1):
-        expect(page.locator('#mode-signal')).to_contain_text(name)
-        if wave == 3:
-            expect(page.locator('#field-pace')).to_contain_text(re.compile(r'距[金銀銅]燈截止'))
-        if wave == 1:
-            button('pause').tap()
-            paused = page.locator('#mode-signal').text_content()
-            page.wait_for_timeout(450)
-            assert page.locator('#mode-signal').text_content() == paused
-            button('resume').tap()
-            capture('battle')
+
+    def clear_wave(wave):
         deadline = time.monotonic() + 48
         step = 0
         while not modal.count():
@@ -73,6 +62,21 @@ def verify(page, url, kit, relative, screens):
                         raise
             page.wait_for_timeout(145)
             step += 1
+
+    button('special-start', 'sprint').tap()
+    expect(page.locator('#hud-hp')).to_have_text('100 / 100')
+    for wave, name in enumerate(['破浪', '換舷', '斬冠'], 1):
+        expect(page.locator('#mode-signal')).to_contain_text(name)
+        if wave == 3:
+            expect(page.locator('#field-pace')).to_contain_text(re.compile(r'距[金銀銅]燈截止'))
+        if wave == 1:
+            button('pause').tap()
+            paused = page.locator('#mode-signal').text_content()
+            page.wait_for_timeout(450)
+            assert page.locator('#mode-signal').text_content() == paused
+            button('resume').tap()
+            capture('battle')
+        clear_wave(wave)
         if wave < 3:
             expect(modal).to_have_attribute('data-page', 'upgrade')
             expect(modal.locator('#draft-forecast')).to_contain_text(re.compile(r'0:\d\d\.\d\d'))
@@ -80,7 +84,10 @@ def verify(page, url, kit, relative, screens):
             modal.locator('.card-slot').first.tap()
             button('launch-wave').tap()
     expect(modal.locator('#dialog-title')).to_have_text('短航通關')
+    expect(button('again')).to_be_in_viewport(ratio=1)
     expect(modal.locator('.sprint-summary li')).to_have_count(3)
+    expect(modal.locator('.sprint-summary li').last).to_contain_text('單波')
+    expect(modal.locator('.sprint-summary li').last).to_contain_text('累計')
     assert modal.evaluate('d => d.scrollWidth <= d.clientWidth + 1')
     capture('result')
     read = lambda: page.evaluate('k => JSON.parse(localStorage.getItem(k))', KEY)
@@ -94,21 +101,49 @@ def verify(page, url, kit, relative, screens):
     expect(modal.locator('.ranking li')).to_have_count(1)
     modal.locator('.sheet-return button').tap()
     button('again').tap()
-    expect(page.locator('#field-pace')).to_contain_text('距本段基準')
+    expect(page.locator('#field-pace')).to_contain_text('距累計基準')
     button('pause').tap()
     button('retire').tap()
     expect(modal.locator('.sprint-summary')).to_contain_text('短航未完成')
     assert read()['records']['boards'][key] == [best]
+    button('sprint-practice', '1').tap()
+    expect(modal).to_have_attribute('data-page', 'sprint-practice')
+    modal.locator('.sheet-return button').tap()
+    expect(modal.locator('.sprint-summary')).to_contain_text('短航未完成')
     button('sprint-rig').tap()
     expect(button('sprint-kit', kit)).to_have_attribute('aria-pressed', 'true')
     expect(modal.locator('.personal-line')).to_contain_text('個人最佳')
     other = 'tide' if kit == 'twin' else 'twin'
     button('sprint-kit', other).tap()
     expect(modal.locator('.personal-line')).to_contain_text('尚無完航')
+    button('sprint-kit', kit).tap()
+    before_drill = read()
+    wave = {'lance': 1, 'twin': 2, 'tide': 3}[kit]
+    name = ['破浪', '換舷', '斬冠'][wave - 1]
+    modal.locator('.sprint-practice-pick summary').tap()
+    button('sprint-practice', str(wave)).tap()
+    expect(button('sprint-practice-start', str(wave))).to_be_in_viewport(ratio=1)
+    capture('practice-brief')
+    button('sprint-practice-start', str(wave)).tap()
+    expect(page.locator('#mode-signal')).to_contain_text('演練 · ' + name)
+    expect(page.locator('#hud-hp')).to_have_text('100 / 100')
+    clear_wave(wave)
+    expect(modal.locator('#dialog-title')).to_have_text(name + '清場')
+    expect(modal).to_contain_text('本次開啟期間的新紀錄')
+    capture('practice-result')
+    button('sprint-practice-retry').tap()
+    expect(page.locator('#field-pace')).to_contain_text('距演練最佳')
+    button('pause').tap()
+    button('sprint-practice-retry').tap()
+    expect(page.locator('#hud-hp')).to_have_text('100 / 100')
+    expect(page.locator('#mode-signal')).to_contain_text('演練 · ' + name)
+    button('pause').tap()
+    button('sprint-rig').tap()
+    assert read() == before_drill
     page.reload(wait_until='domcontentloaded')
     assert read()['records']['boards'][key] == [best]
     assert read()['talents']['armor'] == 4
-    print(f'{kit} · {best["splits"]} ms · 離線通航、停表、追速和各配裝紀錄通過', flush=True)
+    print(f'{kit} · {best["splits"]} ms · 離線通航、停表、逐波戰報、第 {wave} 波演練、重置及存檔隔離通過', flush=True)
 
 
 if __name__ == '__main__':

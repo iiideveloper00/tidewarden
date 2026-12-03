@@ -17,7 +17,7 @@ import { BREACH_MULTIPLIER, BREACH_RIPOSTE_EXTENSION, BREACH_WINDOW, COUNTER_FLA
 import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, TIDE_RESERVE_MAX, hullArrival, isPrecisionIntercept } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
-import { SPRINT_BOSS, SPRINT_KITS, SPRINT_SEED, SPRINT_WAVES, type SprintKit } from './sprint'
+import { SPRINT_BOSS, SPRINT_KITS, SPRINT_SEED, SPRINT_WAVES, sprintPracticeLoadout, type SprintKit, type SprintWave } from './sprint'
 import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, RELAY_REFUND, RELAY_SHIFT_EXTENSION, type RelayLight } from './relay'
 export { WATCH_LOG_LIMIT } from './watch-record'
 export type { Voyage } from './voyages'
@@ -589,6 +589,7 @@ export class Game {
     seed?: number,
     day = daily(),
     readonly sprintKit: SprintKit = 'lance',
+    readonly sprintPractice?: SprintWave,
   ) {
     this.dailyKey = mode === 'daily' ? day.key : ''
     if (mode === 'weekly') this.trial = weeklyTrial(new Date(day.key+'T12:00:00'))
@@ -623,6 +624,10 @@ export class Game {
     if (mode === 'sprint') {
       for (const id of SPRINT_KITS[sprintKit].parts) this.equip(id)
       this.tide = 55
+      if (sprintPractice !== undefined) {
+        for (const id of sprintPracticeLoadout(sprintKit, sprintPractice)) this.equip(id)
+        this.wave = sprintPractice - 1
+      }
     }
     if (mode === 'zen') {
       this.sea = new LanternSea(this.rand)
@@ -1723,7 +1728,8 @@ export class Game {
     }
   }
   private get atDestination() {
-    return (this.passage && this.wave === FINAL_WAVE && this.defeatedBoss === this.weather?.sector.boss)
+    return (this.mode === 'sprint' && this.sprintPractice === this.wave && this.wave < SPRINT_WAVES.length)
+      || (this.passage && this.wave === FINAL_WAVE && this.defeatedBoss === this.weather?.sector.boss)
       || (this.trial && this.wave === TRIAL_WAVES && this.defeatedBoss === this.trial.boss)
       || (this.mode === 'rush' && this.bosses === ROTATION.length)
       || (this.mode === 'sprint' && this.wave === SPRINT_WAVES.length && this.defeatedBoss === SPRINT_BOSS)

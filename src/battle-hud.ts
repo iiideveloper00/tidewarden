@@ -57,12 +57,13 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const closing = target !== undefined && remaining >= 0 && remaining < 3000 &&
       (cleared === undefined || !combat)
     const now = Math.round(g.time * 1000)
-    const rank = g.mode === 'sprint' && g.wave === SPRINT_WAVES.length && sprintMark === undefined
+    const practice = g.sprintPractice !== undefined
+    const rank = g.mode === 'sprint' && !practice && g.wave === SPRINT_WAVES.length && sprintMark === undefined
       ? sprintRanks.find(goal => now <= goal.ms) : undefined
     const sprintRemaining = (sprintMark ?? rank?.ms ?? 0) - now
     const sprintLabel = sprintMark === undefined && !rank ? '' : sprintRemaining >= 0
-      ? (rank ? '距' + rank.name + '截止 ' : '距本段基準 ') + (Math.ceil(sprintRemaining / 100) / 10).toFixed(1) + ' 秒'
-      : '本段較基準 ' + sprintDelta(-sprintRemaining)
+      ? (rank ? '距' + rank.name + '截止 ' : practice ? '距演練最佳 ' : '距累計基準 ') + (Math.ceil(sprintRemaining / 100) / 10).toFixed(1) + ' 秒'
+      : (practice ? '較演練最佳 ' : '累計較基準 ') + sprintDelta(-sprintRemaining)
     const label = g.phase !== 'battle' || rejoining ? '' : sprintMark !== undefined || rank
       ? sprintLabel
       : cleared !== undefined && (combat || target === undefined)
@@ -270,7 +271,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   }
   $('#hud-wave').textContent = g.sea ? String(g.sea.count) : pad(g.wave) + (g.passage ? '／'+FINAL_WAVE : g.mode==='rush' ? '／8' : g.mode === 'sprint' ? '／'+SPRINT_WAVES.length : g.trial ? '／'+TRIAL_WAVES : '')
   if (g.mode==='rush') $('#mode-signal').textContent=stopwatch(g.splits.length===8 ? g.splits[7] : Math.round(g.time*1000))
-  else if (g.mode === 'sprint') $('#mode-signal').textContent = SPRINT_WAVES[g.wave - 1].name + ' · ' + stopwatch(Math.floor(g.time * 10) * 100).slice(0, -1)
+  else if (g.mode === 'sprint') $('#mode-signal').textContent = (g.sprintPractice === undefined ? '' : '演練 · ') + SPRINT_WAVES[g.wave - 1].name + ' · ' + stopwatch(Math.floor(g.time * 10) * 100).slice(0, -1)
   else if (g.sea) $('#mode-signal').textContent=clock(g.time)
   if (g.weather) {
     const w = g.weather

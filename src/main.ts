@@ -20,8 +20,8 @@ import { draftPreview } from './draft-preview'
 import { harborMarkup, stat, format, compactNumber } from './harbor'
 import { boardKey, enterRecord, names, stopwatch, voyageName, type Special } from './voyages'
 import { boardMarkup, dockArt, rules, specialDock, specialModes } from './voyage-dock'
-import { isSprintKit, SPRINT_KITS, sprintDelta, type SprintKit } from './sprint'
-import { sprintReport } from './sprint-dock'
+import { isSprintKit, isSprintWave, SPRINT_KITS, SPRINT_WAVES, sprintDelta, type SprintKit, type SprintWave } from './sprint'
+import { sprintPracticeBrief, sprintReport } from './sprint-dock'
 import { VoyageRecorder, playClip, storeClip, loadClip, momentName, type VoyageClip } from './replay'
 import { bindConstellation, constellationMarkup } from './constellation'
 import { ARCHIVE_SIZE, archiveMarkup, bookMarkup, combatChips, damageChart, drawEngraving, type ArchiveTab, type BookTab } from './logbook'
@@ -90,6 +90,8 @@ let watchFromDeck = false
 let opener: HTMLButtonElement | undefined
 let special: Special = 'rush', shownBoard = 'rush'
 let sprintKit: SprintKit = 'lance'
+const practiceTimes = new Map<string, number>()
+const practiceKey = (kit: SprintKit, wave: SprintWave) => kit + '/' + wave
 let recorder:VoyageRecorder | undefined, lastClip:VoyageClip | undefined, stopReplay:(()=>void) | undefined
 let clipTrigger = 'report-clip'
 let clipFromBoard = false, boardFromReport = false
@@ -118,6 +120,7 @@ async function editProfile<T>(change: () => T) {
 }
 const comboMedals = MEDALS.filter(m => m.metric === 'combo')
 function catalog(g: Game) {
+  if (g.sprintPractice !== undefined) return
   const newCombo = g.bestCombo > save.journal.combo && comboMedals.some(m =>
     m.goal <= g.bestCombo && m.goal > save.journal.combo)
   if (!g.discoveries.size && !newCombo) return
@@ -258,7 +261,7 @@ function modal(name: string, eyebrow: string, title: string, content: string, cl
   dialog.className = name === 'map' ? 'atlas-screen' : name === 'depths' ? 'depth-screen' : ['book','talents','archive'].includes(name) ? 'log-screen ' + name + '-screen' : name === 'result' ? 'report-screen sheet' : name === 'training' ? 'training-screen' : name === 'share' || name === 'replay' ? 'share-screen' : 'sheet'
   dialog.dataset.page = name
   const bottomBack = close && !['map','depths','share','replay','drills'].includes(name) && !(name === 'guide' && game)
-  const backLabel = name==='boards' ? (boardFromReport?'返回戰報':'返回特別航線') : name === 'keepers' && crewFromMap ? '返回星圖' : game?.phase === 'upgrade' ? '返回選卡' : game ? '返回暫停選單' : '返回甲板'
+  const backLabel = name === 'sprint-practice' ? (game ? '返回戰報' : '返回疾潮短航') : name==='boards' ? (boardFromReport?'返回戰報':'返回特別航線') : name === 'keepers' && crewFromMap ? '返回星圖' : game?.phase === 'upgrade' ? '返回選卡' : game ? '返回暫停選單' : '返回甲板'
   body.innerHTML = `<div class="modal-head"><div><span class="micro">${eyebrow}</span><h2 id="dialog-title" tabindex="-1">${title}</h2></div>${close ? `<button class="iconbtn" data-action="back" aria-label="返回">${icon('close', 18)}</button>` : ''}</div>${content}${bottomBack ? `<div class="sheet-return"><button data-action="back">${icon('chevron',15)}${backLabel}</button></div>` : ''}`
   if (!dialog.open) dialog.showModal()
   if ($('#medal-toast').parentElement !== dialog) dialog.append($('#medal-toast'), $('#toast'))
@@ -453,9 +456,10 @@ function pause() {
   showRejoin(false)
   game.haptics.cancel()
   sound.setScene('pause')
+  const practice = game.sprintPractice !== undefined
   modal(
     'pause',
-    game.keeper ? game.keeper.role + ' · ' + game.keeper.name : '標準配裝',
+    practice ? '短航演練 · ' + SPRINT_KITS[game.sprintKit].name : game.keeper ? game.keeper.role + ' · ' + game.keeper.name : '標準配裝',
     '守夜暫停',
     `<div class="panel-line"><span>${voyageName(mode)}</span><b>${game.sea ? '拾燈 '+game.sea.count+' 盞' : '第 '+pad(game.wave)+' 波'} · ${clock(game.time)}</b></div>
     ${game.trial ? '<p class="muted">'+game.trial.name+'　'+rules(game.trial).map(([name])=>name).join('、')+'</p>' : ''}
@@ -465,7 +469,7 @@ function pause() {
     ${game.relay ? '<p class="pause-order">留燈 · 還可擋 '+game.relay.capacity+' 發 · '+Math.ceil(game.relay.remaining)+' 秒 · '+(game.relayShifted ? '已移燈' : '可移一次')+'</p>' : ''}
     ${game.salvage?.stage === 'working' ? '<p class="pause-order">'+FINDS[game.salvage.kind].name+' · '+FINDS[game.salvage.kind].hint+'</p>' : ''}
     ${game.sea ? '' : `<details class="pause-gear"><summary>本局裝配與戰況</summary><p>擊破 ${format(game.kills)}　·　護盾 ${game.shield} 格　·　最高連擊 ×${game.bestCombo}</p>${game.mode === 'standard' ? '<p>本局最長無損 '+game.bestClean+' 波 · 打撈 '+game.findsTotal+' 件 · 換補券 '+game.vouchers+' 張</p>' : ''}${game.passage ? '<p>燈船入港 '+game.escorted+'／2　·　待用燈芯 '+game.wicks+'</p>' : ''}<div>${loadoutMarkup(game)}</div></details>`}
-    <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button>${game.sea?'':'<button class="secondary" data-action="archive">'+icon('archive',16)+'暗潮圖鑑</button><button class="secondary" data-action="guide">'+icon('book',16)+'操作指南</button>'}<button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="retire">結算並返航</button></div>`,
+    <div class="stack"><button class="primary" data-action="resume">${icon('play', 16)}繼續守夜</button>${practice ? '<button class="secondary" data-action="sprint-practice-retry">重練這一波</button>' : ''}${game.sea?'':'<button class="secondary" data-action="archive">'+icon('archive',16)+'暗潮圖鑑</button><button class="secondary" data-action="guide">'+icon('book',16)+'操作指南</button>'}<button class="secondary" data-action="settings">${icon('settings', 16)}終端設定</button><button class="quiet" data-action="${practice ? 'sprint-rig' : 'retire'}">${practice ? '返回疾潮短航' : '結算並返航'}</button></div>`,
     false,
   )
 }
@@ -616,6 +620,21 @@ function confirmDraftReturn() {
       <button class="secondary" data-action="retire">確認結算並返航</button>
     </div>`, false)
 }
+function finishSprintPractice(g: Game, wave: SprintWave) {
+  const key = practiceKey(g.sprintKit, wave)
+  const previous = practiceTimes.get(key)
+  const clear = g.phase === 'victory'
+  const ms = clear ? g.sprintSplits[0] : Math.round(g.time * 1000)
+  const improved = clear && (previous === undefined || ms < previous)
+  if (improved) practiceTimes.set(key, ms)
+  const best = practiceTimes.get(key)
+  const name = SPRINT_WAVES[wave - 1].name
+  modal('result', '短航演練 · ' + SPRINT_KITS[g.sprintKit].name, name + (clear ? '清場' : '演練結束'),
+    `<div class="personal-line"><span>${clear ? '清場用時' : '堅守時間'}</span><b>${stopwatch(ms)}</b></div>
+    <p class="mode-note">${improved ? '本次開啟期間的新紀錄' : best === undefined ? SPRINT_WAVES[wave - 1].hint : '本次最佳 ' + stopwatch(best) + (clear ? ' · ' + sprintDelta(ms - best) : '')}</p>
+    <div class="dock-pair sprint-actions"><button class="secondary" data-action="sprint-rig">返回短航</button><button class="primary" data-action="sprint-practice-retry">${icon('play', 16)}重練這一波</button></div>
+    <button class="secondary wide sprint-practice-link" data-action="sprint-full">同配裝跑全程</button>`, false)
+}
 async function finish(retired = false) {
   if (!game || evaluated) return
   // Once the last guard falls, a pause during the finale must still award the clear.
@@ -627,8 +646,12 @@ async function finish(retired = false) {
   resetTouch()
   paused = true
   cancelAnimationFrame(frameId)
-  const r = game.result()
   sound.setScene('result')
+  if (game.sprintPractice !== undefined) {
+    finishSprintPractice(game, game.sprintPractice)
+    return
+  }
+  const r = game.result()
   const won = game.phase === 'victory' && !retired
   const voyage = game
   const score = voyage.mode === 'standard' ? watchScore(voyage) : undefined
@@ -725,7 +748,7 @@ async function finish(retired = false) {
     'result',
     place+(voyage.trial?'　／　'+voyage.trial.key:'')+(sprint?' · '+SPRINT_KITS[voyage.sprintKit].name:''),
     outcome,
-    `${ribbons}${sprint ? sprintReport(voyage.sprintSplits, sprintBest) + '<div class="dock-pair sprint-actions"><button class="secondary" data-action="sprint-rig">更換配裝</button><button class="primary" data-action="again">'+icon('play',16)+'再跑一航</button></div>' : nextWatchFocus(voyage, won, retired)}${newWatchBest ? '<p class="watch-split watch-personal-best">刷新同潮最佳航次</p>' : ''}${comparison}${splits}${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
+    `${sprint ? '<div class="dock-pair sprint-actions"><button class="secondary" data-action="sprint-rig">更換配裝</button><button class="primary" data-action="again">'+icon('play',16)+'再跑一航</button></div>' + sprintReport(voyage.sprintSplits, sprintBest) + ribbons : ribbons + nextWatchFocus(voyage, won, retired)}${newWatchBest ? '<p class="watch-split watch-personal-best">刷新同潮最佳航次</p>' : ''}${comparison}${splits}${game.passage || notices.length ? '<div class="passage-report">' + (game.passage ? '<strong>' + (won ? CAPTAINS[game.weather!.sector.boss].name + ' 已擊破 · 五波清場' : '航線未完成 · 第 ' + r.wave + '／5 波') + '</strong>' : '') + notices.map(n => '<span>' + n + '</span>').join('') + '</div>' : ''}
     <div class="reward">${icon('gem', 32)}<div><small>本局航行星塵</small><strong>+${format(r.dust)}</strong></div></div><div class="result-grid">${stat('wave', '抵達波次', pad(r.wave))}${stat('aim', '擊破暗潮', format(r.kills))}${stat('flag', '首領擊破', String(r.bosses))}${stat('time', '守夜時間', clock(r.time))}</div>
     ${watchReport(voyage, previousWatch)}
     ${voyage.oathDust ? '<p class="oath-recap"><strong>守夜誓約</strong><span>已計入航行星塵 ＋'+voyage.oathDust+'</span></p>' : ''}
@@ -779,6 +802,16 @@ async function previewCard() {
   }
 }
 function back() {
+  if (page === 'sprint-practice') {
+    if (game) restoreReport('sprint-practice')
+    else {
+      specialPanel('sprint')
+      const picker = body.querySelector<HTMLDetailsElement>('.sprint-practice-pick')!
+      picker.open = true
+      picker.querySelector('summary')?.focus()
+    }
+    return
+  }
   if (page === 'tide-code') {
     const previous = tideCodeReturn
     tideCodeReturn = undefined
@@ -885,7 +918,8 @@ function hud(force = false) {
   void catalog(g)
   const split = previousWatch?.splits.find(split => split.wave === g.wave)
   const pace = split?.order === g.waveOrder ? split : undefined
-  const sprintMark = g.mode === 'sprint' ? save.records.boards['sprint/' + g.sprintKit]?.[0]?.splits?.[g.wave - 1] : undefined
+  const sprintMark = g.sprintPractice !== undefined ? practiceTimes.get(practiceKey(g.sprintKit, g.sprintPractice))
+    : g.mode === 'sprint' ? save.records.boards['sprint/' + g.sprintKit]?.[0]?.splits?.[g.wave - 1] : undefined
   lastHud = updateHud(g, lastHud, force, save.records.dailyOrders[g.dailyKey] ?? 0, rejoinTime > 0, pace, sprintMark)
 }
 function loop(t: number) {
@@ -1003,7 +1037,7 @@ function start(m: Voyage) {
   if (save.training === 'new' && m!=='zen') practice(m)
   else launch(m)
 }
-function launch(m: Voyage, { rematch, fromDeck = false, seed }: { rematch?: WatchScore; fromDeck?: boolean; seed?: number } = {}) {
+function launch(m: Voyage, { rematch, fromDeck = false, seed, practice }: { rematch?: WatchScore; fromDeck?: boolean; seed?: number; practice?: SprintWave } = {}) {
   if (typeof m === 'object' && (!sectorOpen(save.campaign, m.sector) || m.depth < 0 || m.depth > depthLimit(save.campaign))) return
   if (typeof m === 'object') route = { ...m }
   holdMedal()
@@ -1022,9 +1056,9 @@ function launch(m: Voyage, { rematch, fromDeck = false, seed }: { rematch?: Watc
   lastHud = ''
   voyageMedals = []
   preparedCard = voyageCard = reportView = undefined
-  game = new Game(save, sound, m, rematch?.seed ?? seed, undefined, sprintKit)
-  recorder = new VoyageRecorder()
-  recorder.capture(game)
+  game = new Game(save, sound, m, rematch?.seed ?? seed, undefined, sprintKit, practice)
+  recorder = practice === undefined ? new VoyageRecorder() : undefined
+  recorder?.capture(game)
   deck.hidden = true
   battle.hidden = false
   battle.dataset.hand = save.hand
@@ -1082,10 +1116,30 @@ document.addEventListener('click', async (e) => {
       }
       break
     case 'sprint-rig':
-      if (page === 'result' && game?.mode === 'sprint') {
+      if (game?.mode === 'sprint' && (page === 'result' || page === 'pause' && game.sprintPractice !== undefined)) {
         leave()
         specialPanel('sprint')
       }
+      break
+    case 'sprint-practice': {
+      const wave = Number(id)
+      if (isSprintWave(wave) && (page === 'special' && special === 'sprint' || page === 'result' && game?.mode === 'sprint')) {
+        rememberReport()
+        modal('sprint-practice', '疾潮短航 · 單段演練', SPRINT_WAVES[wave - 1].name,
+          sprintPracticeBrief(sprintKit, wave, practiceTimes.get(practiceKey(sprintKit, wave))))
+      }
+      break
+    }
+    case 'sprint-practice-start': {
+      const wave = Number(id)
+      if (page === 'sprint-practice' && isSprintWave(wave)) launch('sprint', { practice: wave })
+      break
+    }
+    case 'sprint-practice-retry':
+      if ((page === 'pause' || page === 'result') && game?.sprintPractice !== undefined) launch('sprint', { practice: game.sprintPractice })
+      break
+    case 'sprint-full':
+      if (page === 'result' && game?.sprintPractice !== undefined) start('sprint')
       break
     case 'boards':
       boardFromReport=page==='result'

@@ -16,7 +16,15 @@
 .sprint-route,.sprint-summary ol { list-style:none; padding:0; margin:8px 0; }
 .sprint-route li,.sprint-summary li { display:grid; grid-template-columns:4em minmax(0,1fr); gap:6px; padding:6px 8px; border-bottom:1px solid #344f54; color:#d0e3df; font-size:.88rem; line-height:1.5; }
 .sprint-route li b { color:#8ee8d2; }
-.sprint-summary li b { text-align:right; color:#d6f2e8; }
+.sprint-summary li { grid-template-columns:minmax(0,1fr) minmax(0,3fr); row-gap:2px; }
+.sprint-summary li strong { grid-column:1 / -1; color:#8ee8d2; }
+.sprint-summary li b { text-align:right; color:#d6f2e8; font-variant-numeric:tabular-nums; }
+.sprint-practice-pick { margin-block:8px; border-block:1px solid #344f54; }
+.sprint-practice-pick summary { min-height:46px; padding:12px 8px; color:#b8f6e8; cursor:pointer; }
+.sprint-practice-link { display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; min-height:46px; margin-block:6px; text-align:left; }
+.sprint-practice-link small { display:block; color:#cadfdb; font-size:.82em; margin-top:3px; }
+.sprint-practice-link svg { flex:none; }
+.sprint-practice-link.primary { justify-content:center; }
 .sprint-goals { display:flex; flex-wrap:wrap; gap:6px; font-size:.81rem; color:#c5d9d9; }
 .sprint-goals span { padding:4px 7px; border-radius:4px; background:#213341; }
 .sprint-goals span:first-child { color:#ffdb9b; }

@@ -18,6 +18,13 @@ export const SPRINT_KITS = {
 } as const
 
 export type SprintKit = keyof typeof SPRINT_KITS
+export type SprintWave = 1 | 2 | 3
+export const isSprintWave = (wave: number): wave is SprintWave => Number.isInteger(wave) && wave >= 1 && wave <= SPRINT_WAVES.length
+export const sprintSegment = (splits: readonly number[], i: number) => splits[i] - (splits[i - 1] ?? 0)
+
+export function sprintPracticeLoadout(kit: SprintKit, wave: SprintWave) {
+  return SPRINT_KITS[kit].drafts.slice(0, wave - 1).map(cards => cards[0])
+}
 export const SPRINT_KIT_IDS = Object.keys(SPRINT_KITS) as SprintKit[]
 export const isSprintKit = (id: string): id is SprintKit => Object.hasOwn(SPRINT_KITS, id)
 
