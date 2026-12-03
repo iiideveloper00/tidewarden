@@ -1,5 +1,5 @@
 import { paceText, type WatchSplit } from './watch-record'
-import { OVERDRIVE_STEP, VANGUARD_WINDOW, type Game } from './game'
+import { OVERDRIVE_STEP, SEAL_REFUND, VANGUARD_WINDOW, type Game } from './game'
 import { RELAY_CAPACITY, RELAY_COST, RELAY_REFUND } from './relay'
 import { icon, logo } from './icons'
 import { daily, CARDS, EVOLUTIONS } from './data'
@@ -12,7 +12,7 @@ import { PILOT_BOATS } from './pilot-lights'
 import { signalLine } from './salvage-dock'
 import { orderSignal } from './tide-briefing'
 import { oathBattleStatus } from './oath-dock'
-import { INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_RADIUS, TIDE_RESERVE_MAX } from './interception'
+import { INTERCEPT_TARGET, INTERCEPT_WINDOW, TIDE_RESERVE_MAX } from './interception'
 import { CX, CY } from './space'
 import { SPRINT_WAVES, sprintDelta, sprintPaceTarget } from './sprint'
 import { captainMarkup, updateCaptainHud } from './captain-hud'
@@ -32,7 +32,7 @@ export function battleMarkup(game: Game) {
     ${typeof m==='string' && specialModes.includes(m as Special) ? '<div class="sailing-strip mode-strip"><span>'+names[m]+'</span><strong id="mode-signal">'+(game.trial ? rules(game.trial).map(([name])=>name).join(' · ') : '')+'</strong></div>' : ''}
     ${game.weather ? `<div class="sailing-strip" style="--accent:${game.weather.sector.color}"><span>${game.weather.sector.name} · 深潮 ${game.depth}</span><strong id="weather-signal"></strong></div>` : ''}
     <div class="field"><canvas id="arena" tabindex="0" aria-label="戰場。拖曳控制光核，按底部按鈕施放星潮爆發。"></canvas><div id="rejoin-signal" role="status" hidden></div>${game.sea ? '' : `${captainMarkup}<div class="field-readouts"><div class="field-status"><span id="field-remaining" hidden></span>${m === 'standard' ? '<span id="field-oath" hidden></span>' : ''}${game.canCounterCurrent ? '<span id="field-opening" hidden></span><span id="field-pace" hidden></span>' : ''}</div><div id="field-chain" hidden><b></b><span id="overdrive-clock" hidden></span><progress max="100" aria-label="連擊剩餘時間"></progress></div></div>`}${game.passage ? '<div id="pilot-signal" hidden>'+icon('flag',18)+'<div><small>'+PILOT_BOATS[game.passage.sector]+'</small><span role="status"></span></div><b></b></div>' : ''}</div>
-    ${game.sea ? '' : `<div class="defense-bar"><div class="intercept-strip"><span>${game.canCounterCurrent ? '攔彈反潮' : '連續攔彈'}</span><b id="intercept-count"></b><progress class="intercept-meter" max="${INTERCEPT_WINDOW}" value="0" aria-label="續攔剩餘時間"></progress><small id="intercept-clock"></small><b id="tide-reserve" hidden></b></div>${game.canCounterCurrent ? '<button id="relay" data-action="relay" aria-describedby="relay-tip"><strong>留燈擋彈</strong><small id="relay-tip"></small></button>' : ''}</div>`}
+    ${game.sea ? '' : `<div class="defense-bar"><div class="intercept-strip"><span>${game.canCounterCurrent ? '攔彈反潮' : '連續攔彈'}</span><b id="intercept-count"></b><progress class="intercept-meter" max="${INTERCEPT_WINDOW}" value="0" aria-label="續攔剩餘時間"></progress><small id="intercept-clock"></small><b id="tide-reserve" hidden></b><b id="surge-seal" hidden>潮印就緒</b></div>${game.canCounterCurrent ? '<button id="relay" data-action="relay" aria-describedby="relay-tip"><strong>留燈擋彈</strong><small id="relay-tip"></small></button>' : ''}</div>`}
     <div class="thumb-bar"><button class="pause-pad" data-action="pause" aria-label="暫停">${icon('pause', 20)}</button><button id="burst" data-action="burst"><span class="burst-icon">${icon('bolt', 22)}</span><span class="burst-text"><strong>星潮爆發</strong><small id="burst-tip"></small></span><b id="hud-tide"></b><i id="tide-fill"></i></button>${game.sea ? '' : '<button id="repair-tide" data-action="repair-tide" aria-describedby="repair-tip"><strong>回護</strong><small id="repair-tip"></small></button>'}</div><div class="wavefront" aria-hidden="true" hidden></div>
    </div><aside class="combat-side right"><span class="side-title">本局裝配</span><div id="loadout"></div><span class="side-title boss-title">首領訊號</span><p id="next-boss"></p><p class="combat-tip">${icon('hand', 16)}拖曳移動光核<br>雙擊釋放滿蓄潮汐</p></aside></div>`
 }
@@ -95,14 +95,17 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   let bossFinish = false
   const breachCharging = !rejoining && g.tide < 100 && g.breachBurstBonus > 0
   let repairTip = g.tideRepairAmount > 0 ? '＋' + Math.ceil(g.tideRepairAmount) + ' 耐久' : '塔身完好'
-  if (g.sea) burstTip = g.tide >= 100 ? '輕點引來附近燈火' : '水波正在散開'
-  else if (g.tide >= 100) {
-    let hostile = 0, nearby = 0
+  let hostile = 0, nearby = 0
+  if (g.canRepairTide || (g.tide >= 100 && !g.sea)) {
+    const radiusSquared = g.tideRepairRadius ** 2
     for (const p of g.bullets.items) {
       if (!p.alive || !p.enemy) continue
       hostile++
-      if ((p.x - CX) ** 2 + (p.y - CY) ** 2 <= REPAIR_RADIUS ** 2) nearby++
+      if ((p.x - CX) ** 2 + (p.y - CY) ** 2 <= radiusSquared) nearby++
     }
+  }
+  if (g.sea) burstTip = g.tide >= 100 ? '輕點引來附近燈火' : '水波正在散開'
+  else if (g.tide >= 100) {
     const boss = g.boss
     if (boss?.alive) {
       bossFinish = g.burstBossDamage(boss) >= boss.hp
@@ -118,17 +121,19 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
         : targets ? '可擊破 ' + targets + ' 隻' : hostile ? '可清除 ' + hostile + ' 發敵彈'
         : g.burstHeal > 0 ? '可修復 ' + Math.ceil(g.burstHeal) + ' 耐久' : '滿潮 · 等待敵群'
     }
-    if (g.canRepairTide && nearby) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 清彈 ' + nearby
-    else if (g.canRepairTide && g.canCounterCurrent) repairTip = '＋' + Math.ceil(g.tideRepairAmount) + ' · 擋 1 發'
   }
   const repairCost = g.repairTideCost
   const emergency = repairCost < 100
-  if (emergency) repairTip = g.canRepairTide ? '−' + repairCost + '% · ＋' + Math.ceil(g.tideRepairAmount)
-    : '還差 ' + Math.ceil(repairCost - g.tide) + '% 潮汐'
-  else if (g.criticalHull && !g.canRepairTide) repairTip = '還差 ' + Math.ceil(repairCost - g.tide) + '% 潮汐'
+  if (g.canRepairTide) {
+    const heal = '＋' + Math.ceil(g.tideRepairAmount)
+    repairTip = nearby ? heal + ' · 清彈 ' + nearby
+      : emergency ? heal + ' · 耗' + repairCost + '%'
+        : g.canCounterCurrent ? heal + ' · 擋 1 發' : repairTip
+  } else if (g.criticalHull) repairTip = '還差 ' + Math.ceil(repairCost - g.tide) + '% 潮汐'
   if (breachCharging) burstTip = '破綻中 · 差 ' + Math.ceil(100 - g.tide) + '%'
+  if (g.surgeSeal && g.tide < 100 && !breachCharging) burstTip = '滿潮可回流 ＋' + SEAL_REFUND + '%'
   const wardClock = Math.ceil(g.repairWardTime * 2) / 2
-  if (wardClock) repairTip = '擋 1 發 · ' + wardClock + ' 秒'
+  if (wardClock && !g.canRepairTide) repairTip = '擋 1 發 · ' + wardClock + ' 秒'
   if (!g.sea) {
     const overdrive = g.overdriveTime
     let remaining = 0
@@ -234,7 +239,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     ? (Math.ceil(g.pilot.remaining * 10) / 10).toFixed(1)
     : String(Math.ceil(g.pilot.remaining)))
   const key = [
-    burstTip, burstReady, bossFinish, repairTip, repairCost, g.criticalHull, g.canRepairTide, wardClock, rejoining, precision, switchLabel, riposte, riposteCount, g.tideReserve,
+    burstTip, burstReady, bossFinish, repairTip, repairCost, g.criticalHull, g.canRepairTide, wardClock, rejoining, precision, switchLabel, riposte, riposteCount, g.tideReserve, g.surgeSeal,
     g.wave,
     g.kills,
     Math.ceil(g.hp),
@@ -316,6 +321,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   $('#hud-tide').textContent = g.sea ? g.sea.cooldown>0 ? Math.ceil(g.sea.cooldown)+' 秒' : '就緒' : Math.floor(g.tide)+'%'
   const burst = $<HTMLButtonElement>('#burst')
   burst.disabled = !burstReady
+  burst.querySelector('strong')!.textContent = g.surgeSeal ? '潮印爆發' : '星潮爆發'
+  burst.classList.toggle('sealed-skill', g.surgeSeal)
   burst.classList.toggle('ready', !burst.disabled)
   burst.classList.toggle('breach-ready', burstReady && g.breachBurstBonus > 0 && !bossFinish)
   burst.classList.toggle('breach-charging', breachCharging)
@@ -346,7 +353,9 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     $('.hull').classList.toggle('critical', g.criticalHull)
     $('.hull span').lastChild!.textContent = g.criticalHull ? '塔身告急' : '燈塔耐久'
     repair.classList.toggle('emergency-ready', emergency && !repair.disabled)
-    $('#repair-tide strong').textContent = emergency ? '緊急回護' : '回護'
+    $('#surge-seal').hidden = !g.surgeSeal
+    $('#repair-tide strong').textContent = g.surgeSeal ? '潮印回護' : emergency ? '緊急回護' : '回護'
+    repair.classList.toggle('sealed-skill', g.surgeSeal)
     repair.classList.toggle('warding', wardClock > 0)
     $('#repair-tip').textContent = repairTip
   }

@@ -204,6 +204,7 @@ export interface Save {
   typeSize: 'standard' | 'large' | 'larger'
   training: 'new' | 'skipped' | 'complete'
   control: 'relative' | 'offset' | 'direct'
+  dragSpeed: 'steady' | 'standard' | 'swift'
   hand: 'left' | 'right'
   dailyKey: string
   dailyBest: number
@@ -239,6 +240,7 @@ export function readSave(): Save {
     typeSize: 'standard',
     training: 'new',
     control: 'relative',
+    dragSpeed: 'standard',
     hand: 'right',
     dailyKey: '',
     dailyBest: 0,
@@ -258,6 +260,7 @@ export function readSave(): Save {
     else if (base.runs || base.kills || base.best) base.training = 'skipped'
     if (Number.isFinite(v.intensity)) base.intensity = Math.min(1, Math.max(0, v.intensity))
     if (v.control === 'relative' || v.control === 'offset' || v.control === 'direct') base.control = v.control
+    if (v.dragSpeed === 'steady' || v.dragSpeed === 'swift') base.dragSpeed = v.dragSpeed
     if (v.hand === 'left' || v.hand === 'right') base.hand = v.hand
     if (Number.isFinite(v.volume)) base.volume = Math.min(1, Math.max(0, v.volume))
     for (const key of ['musicVolume', 'effectsVolume'] as const)

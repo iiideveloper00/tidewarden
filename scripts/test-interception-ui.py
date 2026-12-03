@@ -72,7 +72,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         riposteHits() { return game.riposteHits },
         charge() { game.tide = 100 },
         chargeTo(tide) { game.tide = tide },
-        nearRound() { game.fire(CX - 72, CY, Math.PI, 0, 4, true) },
+        nearRound() { game.fire(CX - 115, CY, Math.PI, 0, 4, true) },
         farRound() { game.fire(CX - 110, CY, 0, 220, 8, true) },
         lowBoss() { game.boss.hp = 180 },
         routeState() { return [game.seed, game.passage.sector, game.depth] },
@@ -90,6 +90,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
         },
         battleTime() { return game.time },
         aim() { return game.targetAngle },
+        targetX() { return Math.cos(game.targetAngle) * game.targetRadius },
         reflected() { return game.weapons.counter?.damage },
         swept() { return game.counterSwept },
         breach() { return game.bossBreach },
@@ -220,6 +221,34 @@ def play_lane_switch(browser, url, relative):
     context.close()
 
 
+def play_drag_speeds(browser, url):
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, has_touch=True, is_mobile=True)
+    page = context.new_page()
+    profile = json.dumps({'runs': 1, 'muted': True, 'control': 'relative'})
+    page.add_init_script(f'if (!localStorage.getItem("{KEY}")) localStorage.setItem("{KEY}", {json.dumps(profile)})')
+    session = context.new_cdp_session(page)
+    for name, speed in [('steady', 1.05), ('standard', 1.35), ('swift', 1.75)]:
+        page.goto(url)
+        page.locator('[data-action=settings]').first.tap()
+        if name == 'steady':
+            expect(page.locator('[data-setting=dragSpeed][value=standard]')).to_be_checked()
+        page.locator(f'label:has([data-setting=dragSpeed][value={name}])').tap()
+        page.wait_for_function('([key, name]) => JSON.parse(localStorage.getItem(key)).dragSpeed === name',
+                               arg=[KEY, name])
+        page.reload()
+        page.locator('[data-action=start]').first.tap()
+        arena = page.locator('#arena').bounding_box()
+        scale = min(arena['width'] / 400, arena['height'] / 620)
+        x, y = arena['x'] + arena['width'] / 2, arena['y'] + arena['height'] * .68
+        before = page.evaluate('interceptionFixture.targetX()')
+        for kind, points in [('touchStart', [{'x': x, 'y': y}]),
+                             ('touchMove', [{'x': x - 32, 'y': y}]), ('touchEnd', [])]:
+            session.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': points})
+        after = page.evaluate('interceptionFixture.targetX()')
+        assert abs((before - after) * scale - 32 * speed) < 1, (name, before, after)
+    context.close()
+
+
 def play(browser, url, relative, screens):
     context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
                                   has_touch=True, is_mobile=True, service_workers='block')
@@ -325,6 +354,9 @@ def play(browser, url, relative, screens):
         expect(count).to_have_text(progress)
         if progress == '0／3':
             assert page.evaluate('interceptionFixture.swept()') == 2
+            expect(page.locator('#surge-seal')).to_be_visible()
+            expect(burst).to_contain_text('潮印爆發')
+            expect(repair).to_contain_text('潮印回護')
             assert page.evaluate('window.sweepReadout') == '反潮掃彈 2 發'
             assert clock.evaluate('e => e.scrollWidth <= e.clientWidth')
         if progress == '2／3':
@@ -357,22 +389,23 @@ def play(browser, url, relative, screens):
     expect(repair).to_be_enabled()
     expect(burst).to_be_enabled()
     page.evaluate('interceptionFixture.nearRound()')
-    expect(page.locator('#burst-tip')).to_have_text('破潮 · 首領 −34%')
-    assert abs(float(captain.locator('.captain-meter em').evaluate('e => e.style.left').strip('%')) - 34) < 0.01
-    expect(page.locator('#repair-tip')).to_have_text('＋22 · 清彈 1')
+    expect(page.locator('#burst-tip')).to_have_text('破潮 · 首領 −40%')
+    assert abs(float(captain.locator('.captain-meter em').evaluate('e => e.style.left').strip('%')) - 40) < 0.01
+    expect(page.locator('#repair-tip')).to_have_text('＋28 · 清彈 1')
     assert page.locator('.thumb-bar').evaluate('e=>e.scrollWidth <= e.clientWidth')
     if screens and relative:
         page.screenshot(path=str(screens / 'tide-choice.png'))
     repair.tap()
+    expect(page.locator('#surge-seal')).to_be_hidden()
     page.evaluate('interceptionFixture.farRound()')
-    expect(hp).to_have_text('74 / 100')
+    expect(hp).to_have_text('80 / 100')
     expect(reserve).to_be_hidden()
     expect(page.locator('#hud-tide')).to_have_text(f'{int(stored)}%')
     expect(burst).to_be_disabled()
     expect(repair).to_be_disabled()
     expect(page.locator('#repair-tip')).to_contain_text('擋 1 發')
     expect(page.locator('#repair-tip')).not_to_contain_text('擋 1 發')
-    expect(hp).to_have_text('74 / 100')
+    expect(hp).to_have_text('80 / 100')
     page.evaluate('interceptionFixture.charge()')
     expect(burst).to_be_enabled()
     page.evaluate('interceptionFixture.lowBoss()')
@@ -400,6 +433,7 @@ def play(browser, url, relative, screens):
     page.locator('.watch-log summary').tap()
     expect(page.locator('.watch-log')).to_contain_text('回護擋彈 1 發')
     expect(page.locator('.watch-log')).to_contain_text('反潮掃彈 2 發')
+    expect(page.locator('.watch-log')).to_contain_text('潮印回護 1 次')
     offset = page.evaluate('interceptionFixture.counterReplayOffset()')
     assert offset is not None and offset > 0
     page.locator('[data-action=report-clip]').tap()
@@ -921,6 +955,9 @@ if __name__ == '__main__':
                             continue
                         play_breach_retry(browser, f'http://127.0.0.1:{server.server_port}/', screen)
                         print(engine, '390×844 breach, highlight playback and persistence, report, retry and steering passed', flush=True)
+                        if engine == 'chromium':
+                            play_drag_speeds(browser, f'http://127.0.0.1:{server.server_port}/')
+                            print(engine, '390×844 legacy default, drag speed, touch displacement and reload passed', flush=True)
                         play(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
                         print(engine, '390×844 touch interception, sweep forecast and report, expiry, repair and burst passed', flush=True)
                         play_draft(browser, f'http://127.0.0.1:{server.server_port}/', args.screens, engine == 'chromium')

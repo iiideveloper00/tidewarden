@@ -100,7 +100,8 @@ export function runDrill(body: HTMLElement, save: Save, sound: Soundscape, sprit
       finish(false, '來彈穿過這一側。金箭頭一亮，就把光核帶到外圈等它。')
     } else if (game.precisionBlocks === lanes.length) {
       if (!breach) finish(true, '三側精準接彈，完成 ' + game.laneSwitches +
-        ' 次換線，額外蓄 ' + game.switchTide + '% 潮汐，反潮掃彈 ' + game.counterSwept + ' 發。')
+        ' 次換線，額外蓄 ' + game.switchTide + '% 潮汐，反潮掃彈 ' + game.counterSwept + ' 發。' +
+        (game.surgeSeal ? ' 正式守夜可用這枚潮印強化爆發或回護。' : ''))
       else if (game.bossBreach <= 0) finish(false, '破綻已合攏。第三攔一中，就把拇指移到爆發鍵。')
       else instruct('破綻打開了', '趁首領仍在破綻中，按下金色的破潮爆發。')
     } else {

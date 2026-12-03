@@ -87,7 +87,7 @@ def settings(pilot, ctx, url):
         checked = label.locator('input').is_checked()
         label.tap()
         pilot.wait_save(key, not checked)
-    for key in ['quality', 'typeSize', 'control', 'hand']:
+    for key in ['quality', 'typeSize', 'control', 'dragSpeed', 'hand']:
         for radio in page.locator(f'label:has(input[data-setting="{key}"])').all():
             value = radio.locator('input').input_value()
             radio.tap()
@@ -114,7 +114,7 @@ def settings(pilot, ctx, url):
     peer.goto(url)
     other = Pilot(peer)
     other.tap('settings')
-    for key, value in [('hand', 'left'), ('control', 'relative'), ('quality', 'balanced'),
+    for key, value in [('hand', 'left'), ('control', 'relative'), ('dragSpeed', 'standard'), ('quality', 'balanced'),
                        ('typeSize', 'large'), ('typeSize', 'larger')]:
         selector = f'input[data-setting="{key}"][value="{value}"]'
         peer.locator('label').filter(has=peer.locator(selector)).tap()

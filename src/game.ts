@@ -103,6 +103,8 @@ export interface WatchEntry {
   precision: number
   laneSwitches?: number
   counterSwept?: number
+  sealBursts?: number
+  sealRepairs?: number
   switchTide?: number
   riposteHits: number
   breaches: number
@@ -134,6 +136,10 @@ export const OVERDRIVE_DURATION = 3
 export const OVERDRIVE_RATE = 1.3
 export const OVERDRIVE_BLOCK_TIME = 0.45
 export const BURST_REFUND_CAP = 18
+export const SEAL_REFUND = 12
+const SEAL_BOSS_DAMAGE = 0.06
+const SEAL_REPAIR_BONUS = 6
+const SEAL_REPAIR_REACH = 36
 export const PRECISION_COMBO_TIME = 0.7
 export const COMBO_RELAY_TIME = 1.25
 
@@ -321,6 +327,9 @@ export class Game {
   private breachUntil = 0
   get bossBreach() { return this.boss?.alive ? Math.max(0, this.breachUntil - this.time) : 0 }
   counterCurrent?: CounterArc
+  surgeSeal = false
+  sealBursts = 0
+  sealRepairs = 0
   counterSwept = 0
   counterLastSweep = 0
   get canSweepCounter() { return this.canCounterCurrent && (this.mode === 'standard' || !!this.passage) }
@@ -457,6 +466,8 @@ export class Game {
       blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
       laneSwitches: this.laneSwitches || undefined, switchTide: this.switchTide || undefined,
       counterSwept: this.counterSwept || undefined,
+      sealBursts: this.sealBursts || undefined,
+      sealRepairs: this.sealRepairs || undefined,
       riposteHits: this.riposteHits,
       breaches: this.bossBreaches - this.waveStartBreaches,
       breachBursts: this.breachBursts - this.waveStartBreachBursts,
@@ -741,6 +752,7 @@ export class Game {
     this.riposteHits = this.repairWardUntil = this.wardBlocks = 0
     this.counterCurrent = undefined
     this.counterSwept = this.counterLastSweep = 0
+    this.sealBursts = this.sealRepairs = 0
     this.breachUntil = 0
     this.hullLoss = 0
     this.hullDamage = {}
@@ -1435,7 +1447,8 @@ export class Game {
   get burstBossFraction() { return 0.26 + 0.08 * this.lv('nova') + 0.015 * this.perm('ignite') }
   get breachBurstBonus() { return this.canCounterCurrent && this.bossBreach > 0 ? 0.08 : 0 }
   burstBossDamage(enemy: Enemy) {
-    return enemy.max * (this.burstBossFraction + (enemy === this.boss ? this.breachBurstBonus : 0))
+    return enemy.max * (this.burstBossFraction + (this.surgeSeal ? SEAL_BOSS_DAMAGE : 0) +
+      (enemy === this.boss ? this.breachBurstBonus : 0))
   }
   get burstHeal() { return Math.min(this.maxHp - this.hp, 5 * this.lv('nova') + (this.keeper?.trait === 'afterglow' ? 10 : 0)) }
   get canBurst() {
@@ -1454,7 +1467,10 @@ export class Game {
     this.tide += charge
     return charge + this.bankTide(amount - charge)
   }
-  get tideRepairAmount() { return Math.min(REPAIR_AMOUNT, this.maxHp - this.hp) }
+  get tideRepairAmount() {
+    return Math.min(REPAIR_AMOUNT + (this.surgeSeal ? SEAL_REPAIR_BONUS : 0), this.maxHp - this.hp)
+  }
+  get tideRepairRadius() { return REPAIR_RADIUS + (this.surgeSeal ? SEAL_REPAIR_REACH : 0) }
   burst() {
     if (this.sea) {
       if (this.phase !== 'battle' || !this.sea.summon()) return false
@@ -1486,7 +1502,12 @@ export class Game {
       this.delayPulse('ember', CX, CY, 0.58, 45)
       this.delayPulse('ember', CX, CY, 1.16, 45)
     }
-    const refund = this.canCounterCurrent ? Math.min(this.tide, BURST_REFUND_CAP) : 0
+    let refund = this.canCounterCurrent ? Math.min(this.tide, BURST_REFUND_CAP) : 0
+    if (this.surgeSeal) {
+      this.surgeSeal = false
+      this.sealBursts++
+      refund += SEAL_REFUND
+    }
     this.tide = this.tideReserve + refund
     this.tideReserve = 0
     if (refund > 0) this.notify(CX, CY - 52, '爆發回流 ＋' + Math.round(refund) + '%', CYAN)
@@ -1510,17 +1531,23 @@ export class Game {
     this.tide = this.tide - cost + this.tideReserve
     this.tideReserve = 0
     const amount = this.tideRepairAmount
+    const radius = this.tideRepairRadius
+    const sealed = this.surgeSeal
+    if (sealed) {
+      this.surgeSeal = false
+      this.sealRepairs++
+    }
     this.hp += amount
     this.repairs++
     if (this.canCounterCurrent) this.repairWardUntil = this.time + REPAIR_WARD_DURATION
     for (const p of this.bullets.items)
-      if (p.alive && p.enemy && d2(p, center) <= REPAIR_RADIUS ** 2) p.alive = false
+      if (p.alive && p.enemy && d2(p, center) <= radius ** 2) p.alive = false
     this.audio.play('repairTide', CX)
     this.haptics.play('block', this.save.haptics)
-    this.ripple(CX, CY, REPAIR_RADIUS, CYAN, 0.55)
+    this.ripple(CX, CY, radius, CYAN, 0.55)
     this.ripple(CX, CY, 56, GOLD, 0.7)
     this.emit(CX, CY, 22, CYAN, 80)
-    this.notify(CX, CY - 40, (emergency ? '緊急回護' : '回護') + ' ＋' + Math.round(amount), CYAN)
+    this.notify(CX, CY - 40, (sealed ? '潮印回護' : emergency ? '緊急回護' : '回護') + ' ＋' + Math.round(amount), CYAN)
     return true
   }
   private intercept(p: ReturnType<typeof shot>) {
@@ -1600,6 +1627,10 @@ export class Game {
         if (this.counterLastSweep <= 6) this.emit(round.x, round.y, 4, GOLD, 52)
       }
       this.counterSwept += this.counterLastSweep
+      if (this.counterLastSweep && !this.surgeSeal) {
+        this.surgeSeal = true
+        this.notify(CX, CY + 52, '取得潮印', GOLD)
+      }
     }
     const power = 20 + this.wave * 2
     const enemies = this.enemies.items

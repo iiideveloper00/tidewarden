@@ -373,9 +373,10 @@ function guide() {
     [
       'hand',
       '拖曳光核',
-      controlTips[save.control] + '可在設定切換操作方式與慣用手。',
+      controlTips[save.control] + '可在設定切換操作方式、相對拖曳速度與慣用手。',
     ],
     ['aim', '沿金箭頭攔彈', '金箭頭標出來彈的攔截點。攔下一發後有 4 秒續攔，每湊滿 3 發額外蓄 12% 潮汐。星域與無盡的第三攔還會朝來彈方向打出扇形反潮。'],
+    ['bolt', '掃彈取得潮印', '星域與無盡中，精準反潮掃掉後續來彈可存一枚潮印。下一次爆發可多削首領最大耐久的 6% 並回流 12% 潮汐，回護可多補最多 6 點耐久並擴大清彈範圍。潮印可留到下波。'],
     ['bolt', '滿潮如何出手', '面對一般敵群，爆發按鈕會預告能清掉的敵人與敵彈數，包含隱蔽的敵人。首領戰會顯示可削去的首領耐久。回護可修復最多 22 點耐久並清除塔身附近的敵彈。星域與無盡另有 2.5 秒護環，可擋住下一發命中塔身的敵彈。兩招共用滿潮。'],
     ['bolt', '開場戰術', '星域與無盡清場後，可花 20% 潮汐部署突擊或潮幕。有方位預報的增援抵達前，可以先拖曳迎擊。'],
     ['pause', '回場先接舵', '暫停後回到戰場時，可先拖曳瞄準。提示消失後，光核移動，戰鬥及技能接著恢復。'],
@@ -479,6 +480,7 @@ function pause() {
     ${game.dailyKey ? '<details class="tide-brief"><summary>今日值勤進度</summary>'+orderCards(game.dailyKey, save.records.dailyOrders[game.dailyKey] ?? 0, orderStats(game))+'</details>' : ''}
     ${game.weather ? '<p class="muted">' + game.weather.sector.weather + '　' + game.weather.sector.tip + '</p>' : ''}
     ${game.oath ? '<p class="pause-order">'+oathBattleStatus(game)+'</p>' : ''}
+    ${game.surgeSeal ? '<p class="pause-order">潮印就緒 · 爆發加傷並回潮，回護增加修復與清彈範圍。</p>' : ''}
     ${game.relay ? '<p class="pause-order">留燈 · 還可擋 '+game.relay.capacity+' 發 · '+Math.ceil(game.relay.remaining)+' 秒 · '+(game.relayShifted ? '已移燈' : '可移一次')+'</p>' : ''}
     ${game.salvage?.stage === 'working' ? '<p class="pause-order">'+FINDS[game.salvage.kind].name+' · '+FINDS[game.salvage.kind].hint+'</p>' : ''}
     ${game.sea ? '' : `<details class="pause-gear"><summary>本局裝配與戰況</summary><p>擊破 ${format(game.kills)}　·　護盾 ${game.shield} 格　·　最高連擊 ×${game.bestCombo}</p>${game.mode === 'standard' ? '<p>本局最長無損 '+game.bestClean+' 波 · 打撈 '+game.findsTotal+' 件 · 換補券 '+game.vouchers+' 張</p>' : ''}${game.passage ? '<p>燈船入港 '+game.escorted+'／2　·　待用燈芯 '+game.wicks+'</p>' : ''}<div>${loadoutMarkup(game)}</div></details>`}

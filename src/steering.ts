@@ -2,6 +2,8 @@ import { CX, CY } from './space'
 import type { Game } from './game'
 import type { Renderer } from './render'
 
+const dragScale = { steady: 1.05, standard: 1.35, swift: 1.75 }
+
 export function bindSteering(canvas: HTMLCanvasElement, game: Game, paint: Renderer,
   enabled: () => boolean, onBurst: () => void, onDrag?: () => void, skillsReady = () => true) {
   const save = game.save
@@ -22,8 +24,9 @@ export function bindSteering(canvas: HTMLCanvasElement, game: Game, paint: Rende
   }
   const move = (e: PointerEvent) => {
     if (save.control === 'relative') {
-      aimX += paint.dragDistance(e.clientX - lastX) * 1.35
-      aimY += paint.dragDistance(e.clientY - lastY) * 1.35
+      const scale = dragScale[save.dragSpeed]
+      aimX += paint.dragDistance(e.clientX - lastX) * scale
+      aimY += paint.dragDistance(e.clientY - lastY) * scale
       const radius = Math.hypot(aimX, aimY)
       if (radius > 151) {
         aimX *= 151 / radius

@@ -1157,9 +1157,46 @@ try {
       assert.deepEqual([sameLane.alive, miss.alive, opposite.alive, friendly.alive, behind.alive],
         [!swept, true, true, true, true])
       assert.equal(g.watchEntries().at(-1).counterSwept, swept ? 1 : undefined)
+      assert.equal(g.surgeSeal, swept)
       assert.equal(g.blocks, 3)
       assert.equal(g.precisionBlocks, mode !== 'daily' && radius >= 124 ? 3 : 0)
     }
+  })
+
+  check('潮印只能存一枚，可跨波，用於爆發或回護後消耗一次', () => {
+    const g = run()
+    const charge = () => {
+      g.fire(CX + 190, CY, Math.PI, 100, 4, true)
+      const trigger = { x: CX + 135, y: CY, vx: -100, vy: 0 }
+      for (let i = 0; i < 3; i++) g.intercept(trigger)
+    }
+    charge()
+    charge()
+    g.phase = 'upgrade'
+    assert.equal(g.burst(), false)
+    assert.equal(g.repairTide(), false)
+    g.offers = [CARDS.find(card => card.id === 'shield')]
+    assert.equal(g.choose(g.offers[0].id), true)
+    assert.equal(g.surgeSeal, true)
+    const boss = g.boss = g.spawn(Kind.Skate, 0, { x: CX - 180, y: CY })
+    boss.hp = boss.max = 1000
+    g.tide = 100
+    assert.equal(g.burst(), true)
+    assert.equal(boss.hp, 680)
+    assert.equal(g.tide, 12)
+    assert.equal(g.surgeSeal, false)
+    assert.equal(g.watchEntries().at(-1).sealBursts, 1)
+    charge()
+    g.hp = 20
+    g.tide = 85
+    const near = g.fire(CX + 120, CY, Math.PI, 100, 4, true)
+    const far = g.fire(CX + 145, CY, Math.PI, 100, 4, true)
+    assert.equal(g.repairTide(), true)
+    assert.equal(g.hp, 48)
+    assert.equal(near.alive, false)
+    assert.equal(far.alive, true)
+    assert.equal(g.surgeSeal, false)
+    assert.equal(g.watchEntries().at(-1).sealRepairs, 1)
   })
 
   check('折潮箭命中可續首領破綻，回放保留反潮與剩餘窗口', () => {

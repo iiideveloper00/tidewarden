@@ -1430,6 +1430,9 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 .intercept-strip.lane-switch > span { color: #dbcaff; }
 #tide-reserve { border-inline-start: 1px solid #466761; padding-inline-start: 7px; color: #a8ffe4; white-space: nowrap; }
 #tide-reserve.full { color: #ffe1a1; }
+#surge-seal { color: #ffe1a1; white-space: nowrap; }
+#burst.sealed-skill strong, #repair-tide.sealed-skill strong { text-decoration: underline; text-decoration-color: #bd8e4d; text-underline-offset: 3px; }
+#repair-tide.sealed-skill:enabled { border-color: #ffe1a1; }
 .upgrade .draft-preview { color: #dae8e6; font-variant-numeric: tabular-nums; }
 @media (max-width: 400px) {
   .thumb-bar #burst { padding-inline: 9px; gap: 6px; }

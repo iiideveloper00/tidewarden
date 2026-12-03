@@ -16,7 +16,7 @@ export function settingsMarkup(save: Save, track: TrackId) {
     const percent = Math.round(save[id] * 100)
     return `<label class="setting slider"><span>${label}</span><input aria-label="${label}" type="range" data-setting="${id}" min="0" max="100" value="${percent}"><output>${percent}%</output></label>`
   }
-  const segment = (key: 'control' | 'hand' | 'typeSize' | 'quality', title: string, options: string[][]) =>
+  const segment = (key: 'control' | 'hand' | 'typeSize' | 'quality' | 'dragSpeed', title: string, options: string[][]) =>
     `<fieldset class="mode-picker"><legend>${title}</legend><div>${options.map(([id, label]) =>
       `<label><input type="radio" name="${key}" data-setting="${key}" value="${id}" ${save[key] === id ? 'checked' : ''}><span>${label}</span></label>`
     ).join('')}</div></fieldset>`
@@ -42,6 +42,8 @@ export function settingsMarkup(save: Save, track: TrackId) {
       <button class="practice-entry" data-action="drills">${icon('aim',22)}守夜演練${icon('chevron',16)}</button>
       ${segment('control', '光核操作', [['relative', '相對拖曳'], ['offset', '指尖上方'], ['direct', '直接指向']])}
       <p class="setting-note" id="control-tip">${controlTips[save.control]}</p>
+      ${segment('dragSpeed', '相對拖曳速度', [['steady', '細調'], ['standard', '標準'], ['swift', '快轉']])}
+      <p class="setting-note">細調可縮小光核位移，快轉可用較短的滑動跨線。</p>
       ${segment('hand', '拇指操作側', [['left', '左手'], ['right', '右手']])}
       ${toggle('doubleTap', '雙點戰場施放技能', save.doubleTap)}
       <p class="setting-note">可用底部按鈕施放星潮爆發或呼喚漂燈。</p>
@@ -114,7 +116,7 @@ export function bindSettings(host: HTMLElement, save: Save, sound: Soundscape,
       sound.play('select')
     }
   }
-  function bindChoices<K extends 'control' | 'hand' | 'quality' | 'typeSize'>(key: K) {
+  function bindChoices<K extends 'control' | 'hand' | 'quality' | 'typeSize' | 'dragSpeed'>(key: K) {
     for (const input of form.querySelectorAll<HTMLInputElement>(`[data-setting="${key}"]`)) {
       input.onchange = async () => {
         const value = input.value as Save[K]
@@ -126,6 +128,7 @@ export function bindSettings(host: HTMLElement, save: Save, sound: Soundscape,
     }
   }
   bindChoices('control')
+  bindChoices('dragSpeed')
   bindChoices('hand')
   bindChoices('quality')
   bindChoices('typeSize')

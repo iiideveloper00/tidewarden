@@ -140,6 +140,8 @@ export function watchReport(game: Game, previous?: WatchScore) {
         vanguardText(entry),
         laneSwitchText(entry),
         entry.counterSwept && '反潮掃彈 '+entry.counterSwept+' 發',
+        entry.sealBursts && '潮印爆發 '+entry.sealBursts+' 次',
+        entry.sealRepairs && '潮印回護 '+entry.sealRepairs+' 次',
         entry.order && (entry.order === 'crossfire' ? '裂潮' : '急潮') + (entry.dust ? ' ＋'+entry.dust+' 星塵' : ''),
         haul, !entry.afterwave?.pilot && pilot, opening, entry.relayCatches !== undefined && '留燈攔 '+entry.relayCatches+' 發',
         entry.relayRefund && '滿燈回潮 ＋'+Math.round(entry.relayRefund * 10) / 10+'%',
