@@ -1,6 +1,7 @@
 import { RELAY_CAPACITY } from './relay'
 import { FAMILIES, type Family } from './data'
 import { CLEAN_TIDE, CLEAN_WAVES, SURGE_DUST, SURGE_CLEAN_DUST, CROSSFIRE_DUST, CROSSFIRE_CLEAN_DUST, SURGE_PRECISION, type Game } from './game'
+import { watchTactics } from './watch-record'
 import { icon } from './icons'
 import { FIND_DUST, FIND_ORDER, FINDS, type SalvageKind } from './salvage'
 
@@ -70,6 +71,7 @@ export function watchRecap(g: Game) {
   const reward = g.waveSurgeDust ? (g.crossfire ? '裂潮' : '急潮')+'清場 · 星塵 ＋'+g.waveSurgeDust+
     (g.surgeBonus === 'clean' ? ' · 含無損獎金' : g.surgeBonus === 'precision' ? ' · 含精準獎金' : '') : ''
   const defense = [
+    watchTactics({ pursuit: g.pursuitOutcome, watchWard: g.watchWard }),
     g.relayPlaced && '留燈攔 '+g.relayCatches+' 發',
     g.relayArrow && '滿燈裝填折潮箭',
     g.relayLink && '雙線合防 · 啟動超頻',

@@ -163,7 +163,7 @@ export class Renderer {
   dragDistance(pixels: number) {
     return pixels / this.scale
   }
-  private markStraggler(e: Enemy, inRange?: boolean) {
+  private markStraggler(e: Enemy, inRange?: boolean, pursuit = false) {
     const c = this.ctx
     const x = clamp(e.x, 20, W - 20), y = clamp(e.y, 30, H - 34)
     const inside = x === e.x && y === e.y
@@ -189,12 +189,12 @@ export class Renderer {
     c.strokeStyle = '#081b28'
     c.lineWidth = 5
     c.stroke()
-    c.strokeStyle = inRange ? RIPOSTE_COLOR : '#96f3ff'
+    c.strokeStyle = pursuit ? '#ffd283' : inRange ? RIPOSTE_COLOR : '#96f3ff'
     c.lineWidth = 2
     c.stroke()
     c.restore()
   }
-  private drawBearing(angle: number, armed: boolean, incoming: boolean) {
+  private drawBearing(angle: number, armed: boolean, incoming: boolean, pursuit = false) {
     const c = this.ctx, g = this.game
     const dx = Math.cos(angle), dy = Math.sin(angle)
     const distance = Math.min((CX - 22) / Math.abs(dx), ((dy < 0 ? CY : H - CY) - 22) / Math.abs(dy))
@@ -203,15 +203,15 @@ export class Renderer {
     c.globalCompositeOperation = 'source-over'
     c.translate(CX + dx * distance, CY + dy * distance)
     c.rotate(angle)
-    c.fillStyle = armed ? '#302317ed' : crossfire ? '#1d152be8' : '#112534ed'
-    c.strokeStyle = armed ? '#ffd283' : crossfire ? '#ffc2f3' : '#91d9ff'
+    c.fillStyle = armed || pursuit ? '#302317ed' : crossfire ? '#1d152be8' : '#112534ed'
+    c.strokeStyle = armed || pursuit ? '#ffd283' : crossfire ? '#ffc2f3' : '#91d9ff'
     c.lineWidth = 2
     c.fillRect(-17, -14, 34, 28)
     c.strokeRect(-17, -14, 34, 28)
     c.fillStyle = c.strokeStyle
     if (armed) c.fillRect(-17, -14, 34 * clamp(1 - g.waveTime / VANGUARD_WINDOW, 0, 1), 3)
-    if (incoming) c.fillRect(-17, 11, 34 * clamp(1 - g.spawnTime / 0.8, 0, 1), 3)
-    for (const x of crossfire ? [-7, 3] : [0]) {
+    if (incoming) c.fillRect(-17, 11, 34 * clamp(1 - g.spawnTime / g.reinforcementWindow, 0, 1), 3)
+    for (const x of crossfire || pursuit ? [-7, 3] : [0]) {
       c.beginPath()
       c.moveTo(x + 3, -6)
       c.lineTo(x - 3, 0)
@@ -941,10 +941,12 @@ export class Renderer {
       ? undefined : g.vanguardBearing
     const sharedBearing = incoming !== undefined && armed !== undefined &&
       Math.cos(incoming - armed) >= Math.cos(Math.PI / 10)
-    if (incoming !== undefined && !sharedBearing) this.drawBearing(incoming, false, true)
+    if (incoming !== undefined && !sharedBearing) this.drawBearing(incoming, false, true, !rejoining && g.pursuitAligned)
     if (armed !== undefined) this.drawBearing(armed, true, sharedBearing)
     const last = !this.practice && (g.canCounterCurrent ? g.sweepTarget() : g.lastStraggler)
-    if (last && g.canMarkStraggler(last)) this.markStraggler(last, g.canCounterCurrent ? g.inMainRange(last) : undefined)
+    const lead = !this.practice && !rejoining ? g.pursuitTarget : undefined
+    if (last && last !== lead && g.canMarkStraggler(last)) this.markStraggler(last, g.canCounterCurrent ? g.inMainRange(last) : undefined)
+    if (lead && g.canMarkStraggler(lead)) this.markStraggler(lead, g.inMainRange(lead), true)
     if (g.aiming || rejoining) {
       const x = CX + Math.cos(g.targetAngle) * g.targetRadius,
         y = CY + Math.sin(g.targetAngle) * g.targetRadius

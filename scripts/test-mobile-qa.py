@@ -606,7 +606,7 @@ def check(browser, engine, url):
     source = (Path(__file__).resolve().parents[1] / 'src/main.ts').read_text(encoding='utf8')
     actions = set(re.findall(r"case '([a-z-]+)':", source))
     # The timed scenarios are covered by test-interception-ui.py and test-surge-ui.py.
-    actions.difference_update({'repair-tide', 'surge', 'opening-order', 'draft-orders', 'draft-cards',
+    actions.difference_update({'repair-tide', 'watch-ward', 'surge', 'opening-order', 'draft-orders', 'draft-cards',
                                'rematch', 'saved-tide', 'oath', 'match-tide'})
     clicked = set(page.evaluate("JSON.parse(sessionStorage.getItem('qa.actions'))"))
     assert actions <= clicked, ('未操作的按鈕', sorted(actions - clicked))

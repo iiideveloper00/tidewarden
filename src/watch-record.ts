@@ -3,6 +3,15 @@ import type { Game, WatchEntry } from './game'
 export const WATCH_LOG_LIMIT = 12
 export const TIDE_BOOK_LIMIT = 6
 
+export function watchTactics(entry: Pick<WatchEntry, 'pursuit' | 'watchWard'>) {
+  const lead = entry.pursuit
+  return [
+    lead === 'missed' ? '截鋒未完成' : lead && (lead.tide
+      ? '截鋒成功 · 回潮 ＋' + Number(lead.tide.toFixed(1)) + '%' : '截鋒成功 · 潮已滿'),
+    entry.watchWard === 'blocked' ? '預護擋下 1 發' : entry.watchWard === 'cast' ? '已施放預護 · 未擋彈' : '',
+  ].filter(Boolean).join(' · ')
+}
+
 export interface WatchSplit {
   wave: number
   loss: number

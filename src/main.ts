@@ -404,6 +404,8 @@ function guide() {
     ['shield', '塔身告急時回護', '耐久剩 25% 或以下時，每波可用 80% 至未滿 100% 的潮汐緊急回護一次。仍可清除塔身附近敵彈並展開護環。受傷時塔旁的粉色箭頭會指出來向，整備和戰報會列出塔損來源。'],
     ['flag', '留燈與移燈', '花 30% 蓄潮把燈放在光核位置。每波可放一盞，持續 5 秒，擋滿 3 發便回潮 12%。光核移到燈圈外後，可點「移燈續亮」免費搬動一次，保留攔彈容量並延長 1.5 秒，剩餘時間最多 5 秒。戰役與無盡中，光核旁的藍色點圈和按鈕會預估現有敵彈能接幾發。到期或清場時，接一至兩發每發回潮 3%；接滿三發會再裝填一支折潮箭，下次主炮鎖敵時射出。引力潮象中暫停落點預報。'],
     ['bolt', '雙線合防', '星域戰役與無盡守夜中，留燈攔下撞塔來彈後會出現 4 秒合防倒數。沿藍色雙菱形提示換線，用光核在外圈精準攔截另一路，就能啟動 3 秒超頻。每波可成功一次。'],
+    ['aim', '外圈截鋒', '星域戰役與無盡守夜中，待首批暗潮抵達後，循邊緣箭頭把光核帶往下一批來向的外圈。箭頭變金時站好位置，待金框先鋒入場，4 秒內擊破可蓄 8% 潮汐，溢出存入餘潮。星潮爆發擊破金框先鋒時不發截鋒獎勵，每波可領一次。'],
+    ['shield', '預護', '回護尚無法施放、燈塔沒有護盾或潮幕，且有即將撞塔的敵彈時，回護鍵會亮起預護。花 25% 潮汐張開短暫護層，擋一發撞塔敵彈。星域戰役與無盡守夜每波可施放一次。'],
     ['bolt', '接力與超頻', '清空當前敵群且還有增援時，連擊最多暫停 1.25 秒，可先換邊迎敵。每累積 8 連擊，主光核射速提升 30%，持續 3 秒。精準攔彈可延長仍在計時的連擊 0.7 秒。'],
     ['wave', '看增援換邊', '戰場邊緣的箭頭和讀秒會預告下一批第一隻敵人的來向。藍色單箭頭是一般增援，紫色雙箭頭是裂潮。'],
     ['aim', '掃尾接連擊', '剩 1–3 隻時，準星會指向距光核最近的可見敵人。虛線代表要靠近，實線代表已在主炮射程內。掃尾與增援空檔共用每次擊破最多 1.25 秒的連擊寬限。'],
@@ -1149,7 +1151,7 @@ const navigationSounds: Record<string, Cue> = {
   'pick-core':'select', 'preview-keeper':'select', 'archive-tab':'select', period:'select', 'medal-group':'select',
   start:'depart', again:'depart', 'next-passage':'depart', 'campaign-start':'depart', 'daily-start':'depart', pause:'pauseUI', resume:'resumeUI',
 }
-const ownFeedback = new Set(['mute','burst','repair-tide','relay','launch-wave','forge','resupply','equip','buy-talent','equip-keeper','claim','audition','audition-effects'])
+const ownFeedback = new Set(['mute','burst','repair-tide','watch-ward','relay','launch-wave','forge','resupply','equip','buy-talent','equip-keeper','claim','audition','audition-effects'])
 document.addEventListener('click', async (e) => {
   const btn = (e.target as Element).closest<HTMLButtonElement>('button[data-action]')
   if (!btn || btn.disabled) return
@@ -1584,6 +1586,9 @@ document.addEventListener('click', async (e) => {
       break
     case 'repair-tide':
       if (!paused && rejoinTime === 0 && game?.repairTide()) hud(true)
+      break
+    case 'watch-ward':
+      if (!paused && rejoinTime === 0 && game?.castWatchWard()) hud(true)
       break
     case 'relay':
       if (!paused && rejoinTime === 0 && game?.useRelay()) hud(true)

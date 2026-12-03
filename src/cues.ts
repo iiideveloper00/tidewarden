@@ -2,7 +2,7 @@ import type { Weapon } from './journal'
 import { frequency } from './score'
 import type { Color, Tone } from './synth'
 
-type Utility = 'tap' | 'back' | 'select' | 'depart' | 'pauseUI' | 'resumeUI' | 'claim' | 'equip' | 'vanguard' |
+type Utility = 'tap' | 'back' | 'select' | 'depart' | 'pauseUI' | 'resumeUI' | 'claim' | 'equip' | 'vanguard' | 'pursuit' | 'watchWard' |
   'hit' | 'critical' | 'hurt' | 'shield' | 'block' | 'upgrade' | 'wave' | 'boss' | 'defeat' | 'over' |
   'loot' | 'evolve' | 'weather' | 'medal' | 'well' | 'slow' | 'seek' | 'reflect' | 'drain' | 'stereo' |
   'pilotCall' | 'pilotLight' | 'pilotHome' | 'forge' | 'haul' | 'interceptChain' | 'precision' | 'laneSwitch' | 'repairTide' | 'cleanTide' | 'surge' | 'crossfire' | 'overdrive' | 'relay' | 'relayCatch' | 'relayShift' | 'relayFull'
@@ -60,6 +60,8 @@ const weapons: Record<Weapon, Gesture> = {
 }
 const utility: Record<Utility,Gesture> = {
   vanguard(e) { sweep(e,'wire',355,1450,.095,.15); sweep(e,'glass',1420,730,.17,.12,.04) },
+  pursuit(e) { bells(e,[67,74,79],.038,.18,'glass',.16) },
+  watchWard(e) { sweep(e,'veil',185,420,.16,.18); sweep(e,'glass',790,540,.14,.09,.035) },
   stereo(e) { weapons.pierce((tone,t=0)=>e(tone,t,-.84)); weapons.return((tone,t=0)=>e(tone,.31+t,.84)) },
   tap(e) { grain(e,1800,1040,.035,.105); sweep(e,'felt',520,691,.095,.105) },
   back(e) { bells(e,[72,65],.038,.103,'felt',.15) },

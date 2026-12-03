@@ -80,6 +80,12 @@ const variantBase = { speed: 1, fire: 1, hull: 1, tide: 1, count: 1 }
 const beamDeck = CARDS.filter(card => card.family === 'beam')
 const beamRecipes = EVOLUTIONS.filter(recipe => recipe.family === 'beam' && beamDeck.some(card => card.id === recipe.partner))
 export const CLEAN_TIDE = 18
+export const PURSUIT_TIDE = 8
+const PURSUIT_WINDOW = 4
+const PURSUIT_ORBIT = 112
+const PURSUIT_ALIGNMENT = Math.cos(Math.PI / 6)
+export const WATCH_WARD_COST = 25
+const WATCH_WARD_WINDOW = 1.25
 export const SURGE_DUST = 8
 export const SURGE_CLEAN_DUST = 4
 export const CROSSFIRE_DUST = 14
@@ -113,6 +119,8 @@ export interface WatchEntry {
   relayRefund?: number
   relayArrow?: boolean
   relayLink?: boolean
+  pursuit?: { tide: number } | 'missed'
+  watchWard?: 'blocked' | 'cast'
   wardBlocks?: number
   card?: string
   order?: SurgeOrder
@@ -226,17 +234,40 @@ export class Game {
   }
   get incomingAngle() {
     if (!this.canCounterCurrent || this.phase !== 'battle' || !this.budget) return
-    if (this.crossfire || this.spawnTime <= 0.8) return this.entryAngle(this.spawned)
+    if (this.crossfire || this.spawnTime <= this.reinforcementWindow) return this.entryAngle(this.spawned)
   }
+  get reinforcementWindow() { return this.canSweepCounter && this.spawned > 0 ? 1.35 : 0.8 }
   get reinforcementAngle() {
     if (!this.canCounterCurrent || this.phase !== 'battle' || !this.budget) return
     const directed = this.incomingAngle
-    if (directed !== undefined || this.spawnTime > 0.8) return directed
+    if (directed !== undefined || this.spawnTime > this.reinforcementWindow) return directed
     if (this.roamingEntryAngle !== undefined) return this.roamingEntryAngle
     const rng = this.encounters.fork()
     this.rollGroup(rng)
     const { x, y } = this.spawnPoint(rng)
     return this.roamingEntryAngle = Math.atan2(y - CY, x - CX)
+  }
+  private pursuit?: { target: Enemy; id: number; until: number }
+  private pursuitAttempted = false
+  pursuitReward?: number
+  pursuitFlashUntil = 0
+  get pursuitTime() {
+    const mark = this.pursuit
+    return this.phase === 'battle' && mark?.target.alive && mark.target.id === mark.id
+      ? Math.max(0, mark.until - this.waveTime) : 0
+  }
+  get pursuitTarget() { return this.pursuitTime > 0 ? this.pursuit?.target : undefined }
+  get pursuitBearing() {
+    if (!this.canSweepCounter || !this.spawned || this.boss?.alive || this.pursuitReward !== undefined || this.pursuitTime)
+      return
+    return this.reinforcementAngle
+  }
+  get pursuitAligned() {
+    const angle = this.pursuitBearing
+    return angle !== undefined && this.radius >= PURSUIT_ORBIT && Math.cos(this.angle - angle) >= PURSUIT_ALIGNMENT
+  }
+  get pursuitOutcome() {
+    return this.pursuitReward !== undefined ? { tide: this.pursuitReward } : this.pursuitAttempted ? 'missed' : undefined
   }
   surgeClears = 0
   surgeDust = 0
@@ -501,6 +532,8 @@ export class Game {
       relayRefund: this.relayRefund || undefined,
       relayArrow: this.relayArrow || undefined,
       relayLink: this.relayLink || undefined,
+      pursuit: this.pursuitOutcome,
+      watchWard: this.watchWard,
       wardBlocks: this.wardBlocks || undefined,
       order: this.activeSurge, dust: this.waveSurgeDust,
       salvage: this.salvage && { name: FINDS[this.salvage.kind].find, stage: this.salvage.stage },
@@ -768,6 +801,12 @@ export class Game {
     this.relay = undefined
     this.relayPlaced = this.relayShifted = this.relayArrow = this.carryingCombo = false
     this.relayLink = false
+    this.pursuit = undefined
+    this.pursuitAttempted = false
+    this.pursuitReward = undefined
+    this.pursuitFlashUntil = 0
+    this.watchWard = undefined
+    this.watchWardActive = false
     this.relayLinkFlash = 0
     this.relayLane = undefined
     this.relayCatches = this.relayRefund = this.comboRelay = 0
@@ -1000,6 +1039,7 @@ export class Game {
     return { group, lead, pool }
   }
   private spawnGroup() {
+    const markLead = this.pursuitAligned
     this.roamingEntryAngle = undefined
     const { group, lead, pool } = this.rollGroup(this.encounters)
     const front = frontAt(this.wave)
@@ -1020,6 +1060,10 @@ export class Game {
       if (kind === Kind.Wing && this.budget - count < 3) kind = Kind.Ray
       const e = this.spawn(kind, -1, entry, this.encounters)
       if (!e) break
+      if (count === 0 && markLead) {
+        this.pursuit = { target: e, id: e.id, until: this.waveTime + PURSUIT_WINDOW }
+        this.pursuitAttempted = true
+      }
       const index = this.spawned + count++
       if (index >= this.nextElite && this.nextElite >= 0) {
         e.affix = AFFIX_IDS[Math.floor(this.encounters() * AFFIX_IDS.length)]
@@ -1110,6 +1154,10 @@ export class Game {
           aimed = this.nearest(s.x, s.y, -1, this.shotRange(), bearing)
       }
       const vanguard = aimed !== undefined && bearing !== undefined && this.onVanguardSide(aimed, bearing)
+      const lead = main && !aimed ? this.pursuitTarget : undefined
+      if (lead && !lead.hidden && !lead.submerged && this.inMainRange(lead) &&
+          Math.cos(this.angle - Math.atan2(lead.y - CY, lead.x - CX)) >= Math.SQRT1_2)
+        aimed = lead
       const split = drone ? 0 : this.lv('split')
       const count = 1 + (satellite ? Math.min(2, split) : split)
       const damage = this.baseShotDamage() *
@@ -1360,6 +1408,7 @@ export class Game {
       }
       return
     }
+    const marked = this.pursuitTarget === e
     e.alive = false
     this.kills++
     if (this.kills % 5 === 0) this.hp = Math.min(this.maxHp, this.hp + this.lv('mend') * 3)
@@ -1405,6 +1454,15 @@ export class Game {
           this.variant.tide *
           (1 - 0.32 * this.latePressure),
     )
+    if (marked) {
+      this.pursuit = undefined
+      if (source !== 'burst') {
+        this.pursuitReward = this.earnDefenseTide(PURSUIT_TIDE)
+        this.pursuitFlashUntil = this.waveTime + 1.8
+        this.audio.play('pursuit', e.x)
+        this.ripple(e.x, e.y, 42, GOLD, 0.45)
+      }
+    }
     this.emit(e.x, e.y, e.boss >= 0 ? 65 : 9, e.boss >= 0 ? GOLD : PURPLE, e.boss >= 0 ? 145 : 60)
     this.fracture(e)
     if (e.boss < 0) this.audio.play('kill', e.x, e.kind, this.combo)
@@ -1551,6 +1609,36 @@ export class Game {
   get canRepairTide() {
     return this.phase === 'battle' && !this.sea && this.tide >= this.repairTideCost && this.hp < this.maxHp
   }
+  watchWard?: WatchEntry['watchWard']
+  private watchWardActive = false
+  get watchWardTime() { return this.watchWardActive ? this.repairWardTime : 0 }
+  get watchWardThreat() {
+    if (!this.canSweepCounter || this.phase !== 'battle' || this.watchWard || this.repairWardTime > 0 ||
+        this.shield > 0 || this.shieldGrace > 0 || this.openingGuard > 0 || this.finishingPassage ||
+        this.weather?.active('gravity')) return
+    let closest: ReturnType<typeof shot> | undefined
+    let time = 0.95
+    for (const p of this.bullets.items) {
+      if (!p.alive || !p.enemy) continue
+      const arrival = hullArrival(p, this.slow)
+      if (arrival >= time) continue
+      time = arrival
+      closest = p
+    }
+    return closest
+  }
+  castWatchWard() {
+    if (this.canRepairTide || this.tide < WATCH_WARD_COST || !this.watchWardThreat) return false
+    this.tide -= WATCH_WARD_COST
+    this.watchWard = 'cast'
+    this.watchWardActive = true
+    this.repairWardUntil = this.time + WATCH_WARD_WINDOW
+    this.audio.play('watchWard', CX)
+    this.haptics.play('block', this.save.haptics)
+    this.ripple(CX, CY, 53, CYAN, 0.45)
+    this.notify(CX, CY - 40, '預護就緒', CYAN)
+    return true
+  }
   repairTide() {
     if (!this.canRepairTide) return false
     const cost = this.repairTideCost
@@ -1567,6 +1655,7 @@ export class Game {
     }
     this.hp += amount
     this.repairs++
+    this.watchWardActive = false
     if (this.canCounterCurrent) this.repairWardUntil = this.time + REPAIR_WARD_DURATION
     for (const p of this.bullets.items)
       if (p.alive && p.enemy && d2(p, center) <= radius ** 2) p.alive = false
@@ -1849,10 +1938,13 @@ export class Game {
         if (this.finishingPassage) return
         if (this.repairWardTime > 0) {
           this.repairWardUntil = 0
-          this.wardBlocks++
+          const watchWard = this.watchWardActive
+          this.watchWardActive = false
+          if (watchWard) this.watchWard = 'blocked'
+          else this.wardBlocks++
           this.audio.play('shield', CX)
           this.ripple(CX, CY, 52, CYAN)
-          this.notify(CX, CY - 40, '回護擋彈', CYAN)
+          this.notify(CX, CY - 40, watchWard ? '預護擋彈' : '回護擋彈', CYAN)
           return
         }
         this.hurt(p.damage, 'shot', p.vx || p.vy ? { x: CX - p.vx, y: CY - p.vy } : p)

@@ -105,10 +105,12 @@ export function bindBattleButtons(controls: HTMLElement, enabled = () => true) {
   // Chromium may suppress the next compatibility click after steering. Accept an
   // actual tap that began on this button, including while the cards are flipping.
   let pressed: HTMLElement | null = null
+  let action: string | undefined
   let id = -1, x = 0, y = 0
   controls.addEventListener('touchstart', e => {
     pressed = enabled() && e.touches.length === 1 ? (e.target as Element).closest('button:enabled,summary') : null
     if (!pressed) return
+    action = pressed.dataset.action
     const touch = e.touches[0]
     id = touch.identifier
     x = touch.clientX
@@ -127,6 +129,6 @@ export function bindBattleButtons(controls: HTMLElement, enabled = () => true) {
     if (touch.identifier !== id || Math.hypot(touch.clientX - x, touch.clientY - y) > 10 ||
         !button.contains(document.elementFromPoint(touch.clientX, touch.clientY))) return
     e.preventDefault()
-    button.click()
+    if (button.dataset.action === action) button.click()
   }, { passive: false })
 }

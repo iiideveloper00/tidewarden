@@ -1,5 +1,5 @@
 import { paceText, type WatchSplit } from './watch-record'
-import { OVERDRIVE_STEP, SEAL_REFUND, VANGUARD_WINDOW, type Game } from './game'
+import { OVERDRIVE_STEP, SEAL_REFUND, VANGUARD_WINDOW, WATCH_WARD_COST, type Game } from './game'
 import { RELAY_CAPACITY, RELAY_COST, RELAY_REFUND } from './relay'
 import { icon, logo } from './icons'
 import { daily, CARDS, EVOLUTIONS } from './data'
@@ -133,7 +133,13 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   if (breachCharging) burstTip = '破綻中 · 差 ' + Math.ceil(100 - g.tide) + '%'
   if (g.surgeSeal && g.tide < 100 && !breachCharging) burstTip = '滿潮可回流 ＋' + SEAL_REFUND + '%'
   const wardClock = Math.ceil(g.repairWardTime * 2) / 2
-  if (wardClock && !g.canRepairTide) repairTip = '擋 1 發 · ' + wardClock + ' 秒'
+  const wardThreat = !rejoining && !g.canRepairTide && g.watchWardThreat
+  const watchWard = !!wardThreat && g.tide >= WATCH_WARD_COST
+  if (wardThreat) {
+    const bearing = bearingAt(Math.atan2(wardThreat.y - CY, wardThreat.x - CX))
+    repairTip = watchWard ? bearing + '方 · 耗' + WATCH_WARD_COST + '%'
+      : '尚差 ' + Math.ceil(WATCH_WARD_COST - g.tide) + '%'
+  } else if (wardClock && !g.canRepairTide) repairTip = '擋 1 發 · ' + wardClock + ' 秒'
   if (!g.sea) {
     const overdrive = g.overdriveTime
     let remaining = 0
@@ -154,13 +160,21 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const tail = $('#field-remaining')
     const incoming = g.reinforcementAngle
     const threat = g.afterwaveThreat
+    const lead = !rejoining && g.pursuitTarget
+    const approach = !rejoining ? g.pursuitBearing : undefined
+    const aligned = approach !== undefined && g.pursuitAligned
+    const earned = !rejoining && g.waveTime < g.pursuitFlashUntil
+    const arrival = (Math.max(1, Math.ceil(g.spawnTime * 10)) / 10).toFixed(1)
     const label = threat ? '餘彈 ' + threat.count + ' · ' +
         bearingAt(Math.atan2(threat.first.y - CY, threat.first.x - CX)) + '方 · ' +
         (Math.max(1, Math.ceil(threat.time * 10)) / 10).toFixed(1) + ' 秒'
       : g.afterwavePilot ? '清場 · 燈船靠港中'
+      : earned ? '截鋒成功' + (g.pursuitReward ? ' · 蓄潮 ＋' + Number(g.pursuitReward.toFixed(1)) + '%' : ' · 潮已滿')
+      : lead ? '擊破先鋒 · ' + (Math.ceil(g.pursuitTime * 10) / 10).toFixed(1) + ' 秒'
+      : approach !== undefined ? bearingAt(approach) + '方' + (aligned ? ' · 截鋒就緒' : ' · 外圈迎擊') + ' ' + arrival + ' 秒'
       : remaining > 0 ? '殘敵 ' + remaining + bearing
       : g.canCounterCurrent && g.budget > 0
-        ? '增援 ' + g.budget + (incoming === undefined ? '' : ' · ' + bearingAt(incoming) + '方 · ' + (Math.max(1, Math.ceil(g.spawnTime * 10)) / 10).toFixed(1) + ' 秒')
+        ? '增援 ' + g.budget + (incoming === undefined ? '' : ' · ' + bearingAt(incoming) + '方 · ' + arrival + ' 秒')
         : ''
     if (tail.textContent !== label) {
       tail.textContent = label
@@ -168,6 +182,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     }
     tail.classList.toggle('afterwave-threat', !!threat)
     tail.classList.toggle('afterwave-pilot', !threat && g.afterwavePilot)
+    tail.classList.toggle('pursuit-ready', !threat && !g.afterwavePilot && (aligned || !!lead || earned))
     const opening = document.getElementById('field-opening')
     if (opening) {
       const tactic = g.phase !== 'battle' ? '' : g.openingTime > 0 ? '突擊 · '+Math.ceil(g.openingTime)+' 秒'
@@ -244,7 +259,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     ? (Math.ceil(g.pilot.remaining * 10) / 10).toFixed(1)
     : String(Math.ceil(g.pilot.remaining)))
   const key = [
-    burstTip, burstReady, bossFinish, repairTip, repairCost, g.criticalHull, g.canRepairTide, wardClock, rejoining, precision, switchLabel, relayLink, relayLinked, riposte, riposteCount, g.tideReserve, g.surgeSeal,
+    burstTip, burstReady, bossFinish, repairTip, repairCost, g.criticalHull, g.canRepairTide, wardClock, !!wardThreat, watchWard, g.watchWard, rejoining, precision, switchLabel, relayLink, relayLinked, riposte, riposteCount, g.tideReserve, g.surgeSeal,
     g.wave,
     g.kills,
     Math.ceil(g.hp),
@@ -357,13 +372,16 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     reserve.textContent = g.tideReserve ? '餘潮 ＋' + Math.round(g.tideReserve * 10) / 10 + '%' : ''
     reserve.classList.toggle('full', g.tideReserve >= TIDE_RESERVE_MAX)
     const repair = $<HTMLButtonElement>('#repair-tide')
-    repair.disabled = rejoining || !g.canRepairTide
+    repair.disabled = rejoining || !(g.canRepairTide || watchWard)
     $('.hull').classList.toggle('critical', g.criticalHull)
     $('.hull span').lastChild!.textContent = g.criticalHull ? '塔身告急' : '燈塔耐久'
-    repair.classList.toggle('emergency-ready', emergency && !repair.disabled)
+    repair.classList.toggle('emergency-ready', emergency && g.canRepairTide && !repair.disabled)
     $('#surge-seal').hidden = !g.surgeSeal
-    $('#repair-tide strong').textContent = g.surgeSeal ? '潮印回護' : emergency ? '緊急回護' : '回護'
-    repair.classList.toggle('sealed-skill', g.surgeSeal)
+    const warding = g.watchWardTime > 0 && !g.canRepairTide
+    repair.dataset.action = wardThreat || warding ? 'watch-ward' : 'repair-tide'
+    $('#repair-tide strong').textContent = wardThreat || warding ? '預護' : g.surgeSeal ? '潮印回護' : emergency ? '緊急回護' : '回護'
+    repair.classList.toggle('sealed-skill', g.surgeSeal && !wardThreat && !warding)
+    repair.classList.toggle('watch-ward-ready', watchWard)
     repair.classList.toggle('warding', wardClock > 0)
     $('#repair-tip').textContent = repairTip
   }

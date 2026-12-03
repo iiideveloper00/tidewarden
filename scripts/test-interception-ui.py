@@ -144,6 +144,38 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.fire(CX + 170, CY, Math.PI, 30, 4, true)
         },
         primaryVolleys() { return game.volley },
+        pursuitSetup() {
+          game.enemies.clear()
+          game.bullets.clear()
+          game.spawned = 1
+          game.budget = 2
+          game.spawnTime = 1.35
+          game.roamingEntryAngle = 0
+          game.fireTime = 120
+          game.tide = 45
+        },
+        pursuitLead() {
+          const lead = game.pursuitTarget
+          game.spawnTime = 120
+          lead.x = CX + 166
+          lead.y = CY
+          lead.speed = 0
+          lead.hp = 1
+          game.fireTime = 0
+        },
+        wardSetup() {
+          game.bullets.clear()
+          game.shield = 0
+          game.hp = game.maxHp
+          game.tide = 55
+          game.fire(CX - 110, CY, 0, 105, 8, true)
+        },
+        replaceWardWithRepair() {
+          game.hp -= 10
+          game.tide = 100
+          hud(true)
+        },
+        wardResult() { return game.watchWard },
         finishWave() {
           game.budget = 0
           game.enemies.clear()
@@ -949,6 +981,66 @@ def play_breach_retry(browser, url, screen=None):
     context.close()
 
 
+def play_watch_tactics(browser, url, relative, screens=None):
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                  has_touch=True, is_mobile=True)
+    page = context.new_page()
+    session = context.new_cdp_session(page) if relative else None
+    if session:
+        session.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'top': 44, 'bottom': 34}})
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    profile = {'runs': 1, 'typeSize': 'larger', 'hand': 'left', 'quietLight': True,
+               'control': 'relative' if relative else 'direct'}
+    page.add_init_script(f'localStorage.setItem({json.dumps(KEY)}, {json.dumps(json.dumps(profile))})')
+    page.goto(url)
+    page.locator('[data-action=start]').first.tap()
+    expect(page.locator('#rejoin-signal')).to_be_hidden()
+    move = make_helm(page, relative, session)
+    page.evaluate('interceptionFixture.pursuitSetup()')
+    forecast = page.locator('#field-remaining')
+    expect(forecast).to_contain_text('東方')
+    move(145, 0)
+    expect(forecast).to_contain_text('截鋒就緒')
+    expect(forecast).to_contain_text('擊破先鋒')
+    page.evaluate('interceptionFixture.pursuitLead()')
+    expect(forecast).to_contain_text('截鋒成功 · 蓄潮 ＋8%')
+    assert page.locator('.field-readouts').evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+    page.evaluate('interceptionFixture.wardSetup()')
+    repair = page.locator('#repair-tide')
+    expect(repair).to_contain_text('預護')
+    expect(repair).to_contain_text('西方 · 耗25%')
+    box = repair.bounding_box()
+    assert box['height'] >= 44 and box['width'] >= 44 and box['y'] + box['height'] <= 844, box
+    if session:
+        point = {'x': box['x'] + box['width'] / 2, 'y': box['y'] + box['height'] / 2}
+        session.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [point]})
+        page.evaluate('interceptionFixture.replaceWardWithRepair()')
+        expect(repair).to_have_attribute('data-action', 'repair-tide')
+        session.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        expect(page.locator('#hud-tide')).to_have_text('100%')
+        page.evaluate('interceptionFixture.wardSetup()')
+        expect(repair).to_have_attribute('data-action', 'watch-ward')
+    repair.tap()
+    expect(page.locator('#hud-tide')).to_have_text('30%')
+    page.wait_for_function("interceptionFixture.wardResult() === 'blocked'")
+    page.evaluate('interceptionFixture.finishWave()')
+    summary = page.locator('.draft-debrief')
+    summary.locator('summary').tap()
+    expect(summary).to_contain_text('截鋒成功 · 回潮 ＋8%')
+    expect(summary).to_contain_text('預護擋下 1 發')
+    if screens:
+        page.screenshot(path=str(screens / ('watch-tactics-chrome.png' if relative else 'watch-tactics-webkit.png')))
+    page.locator('[data-action=draft-retire]').tap()
+    page.locator('[data-action=retire]').tap()
+    log = page.locator('.watch-log')
+    log.locator('summary').tap()
+    expect(log).to_contain_text('預護擋下 1 發')
+    expect(log).to_contain_text('截鋒成功 · 回潮 ＋8%')
+    assert not errors, errors
+    context.close()
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--engine', choices=['chromium', 'webkit', 'both'], default='both')
@@ -956,6 +1048,7 @@ if __name__ == '__main__':
     parser.add_argument('--afterwave-only', action='store_true')
     parser.add_argument('--lane-only', action='store_true')
     parser.add_argument('--relay-only', action='store_true')
+    parser.add_argument('--watch-tactics-only', action='store_true')
     args = parser.parse_args()
     if args.screens:
         args.screens.mkdir(parents=True, exist_ok=True)
@@ -968,6 +1061,11 @@ if __name__ == '__main__':
                 for engine in engines:
                     browser = getattr(pw, engine).launch(**({'channel': 'chrome'} if engine == 'chromium' else {}))
                     try:
+                        if args.watch_tactics_only or not (args.relay_only or args.afterwave_only or args.lane_only):
+                            play_watch_tactics(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
+                            print(engine, '390×844 pursuit, ward touch and reports passed', flush=True)
+                            if args.watch_tactics_only:
+                                continue
                         if args.relay_only:
                             play_relay(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium', args.screens)
                             print(engine, '390×844 relay forecasting, touch, arrow and reports passed', flush=True)

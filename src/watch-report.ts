@@ -1,7 +1,7 @@
 import { RELAY_CAPACITY } from './relay'
 import { HULL_CAUSES, type Game, type HullDamage, type WatchEntry } from './game'
 import { DRILLS, type Drill } from './drills'
-import { WATCH_LOG_LIMIT, comparablePace, paceText, watchSplit, type WatchScore } from './watch-record'
+import { WATCH_LOG_LIMIT, comparablePace, paceText, watchSplit, watchTactics, type WatchScore } from './watch-record'
 import { oathOutcome } from './oath-dock'
 import { OATHS } from './watch-oath'
 
@@ -140,6 +140,7 @@ export function watchReport(game: Game, previous?: WatchScore) {
         afterwaveText(entry),
         vanguardText(entry),
         laneSwitchText(entry),
+        watchTactics(entry),
         entry.counterSwept && '反潮掃彈 '+entry.counterSwept+' 發',
         entry.sealBursts && '潮印爆發 '+entry.sealBursts+' 次',
         entry.sealRepairs && '潮印回護 '+entry.sealRepairs+' 次',

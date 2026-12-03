@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 const server = await createServer({ server: { middlewareMode: true, hmr: false, watch: null }, appType: 'custom' })
 try {
   const { Game, OPENING_COST, OPENING_GUARD, OPENING_RUSH_SECONDS, OVERDRIVE_DURATION, OVERDRIVE_BLOCK_TIME, BURST_REFUND_CAP, SURGE_PRECISION,
-    WATCH_LOG_LIMIT, COMBO_RELAY_TIME, RIPOSTE_WINDOW, OPENING_RIPOSTE_WINDOW } = await server.ssrLoadModule('/src/game.ts')
+    WATCH_LOG_LIMIT, COMBO_RELAY_TIME, RIPOSTE_WINDOW, OPENING_RIPOSTE_WINDOW, PURSUIT_TIDE, WATCH_WARD_COST } = await server.ssrLoadModule('/src/game.ts')
   const { RELAY_COST, RELAY_DURATION, RELAY_CAPACITY, RELAY_REFUND } = await server.ssrLoadModule('/src/relay.ts')
   const { VoyageRecorder } = await server.ssrLoadModule('/src/replay.ts')
   const { stepEnemy } = await server.ssrLoadModule('/src/enemy-behavior.ts')
@@ -30,6 +30,83 @@ try {
     fn()
     console.log('✓', name)
   }
+
+  check('增援預報不消耗亂數，截鋒須在外圈就位且每波只領一次', () => {
+    const g = run()
+    const control = run()
+    for (const game of [g, control]) {
+      game.spawnGroup()
+      game.spawnTime = 1.2
+    }
+    const direction = g.pursuitBearing
+    assert.notEqual(direction, undefined)
+    g.angle = direction
+    assert.equal(g.pursuitAligned, false)
+    g.radius = 140
+    assert.equal(g.pursuitAligned, true)
+    const previous = g.enemies.items.length
+    g.spawnGroup()
+    control.spawnGroup()
+    assert.deepEqual(g.enemies.items.map(e => [e.kind, e.x, e.y]), control.enemies.items.map(e => [e.kind, e.x, e.y]))
+    assert.equal(g.pursuitTarget, g.enemies.items[previous])
+    g.tide = 100
+    g.damage(g.pursuitTarget, 9999, false, 'shot')
+    assert.equal(g.tideReserve, PURSUIT_TIDE)
+    assert.deepEqual(g.pursuitOutcome, { tide: PURSUIT_TIDE })
+    assert.equal(g.pursuitBearing, undefined)
+    assert.deepEqual(g.watchEntries()[0].pursuit, { tide: PURSUIT_TIDE })
+    g.startWave()
+    assert.equal(g.pursuitOutcome, undefined)
+  })
+
+  check('先鋒逾時及爆發清除沒有截鋒獎勵，可迎擊下一批', () => {
+    for (const burst of [false, true]) {
+      const g = run()
+      g.spawnGroup()
+      g.spawnTime = 0.8
+      g.angle = g.pursuitBearing
+      g.radius = 140
+      g.spawnGroup()
+      const lead = g.pursuitTarget
+      assert.ok(lead)
+      if (!burst) g.waveTime = 4.01
+      g.damage(lead, 9999, false, burst ? 'burst' : 'shot')
+      assert.equal(g.pursuitReward, undefined)
+      assert.equal(g.pursuitOutcome, 'missed')
+      assert.notEqual(g.pursuitBearing, undefined)
+    }
+  })
+
+  check('預護只為將撞塔的彈開放，擋一發且不動用潮印或餘潮', () => {
+    const g = run()
+    g.tide = 50
+    g.tideReserve = 7
+    g.surgeSeal = true
+    g.fire(CX + 100, CY + 30, Math.PI, 120, 10, true)
+    assert.equal(g.castWatchWard(), false)
+    const onCourse = g.fire(CX + 100, CY, Math.PI, 120, 10, true)
+    g.shield = 1
+    assert.equal(g.castWatchWard(), false)
+    g.shield = 0
+    assert.equal(g.watchWardThreat, onCourse)
+    assert.equal(g.castWatchWard(), true)
+    assert.equal(g.tide, 50 - WATCH_WARD_COST)
+    assert.equal(g.tideReserve, 7)
+    assert.equal(g.surgeSeal, true)
+    assert.equal(g.repairs, 0)
+    const hp = g.hp
+    onCourse.x = CX + 18
+    g.shotStep(onCourse, dt, 0, false)
+    assert.equal(g.hp, hp)
+    assert.equal(g.watchWard, 'blocked')
+    assert.equal(g.wardBlocks, 0)
+    assert.equal(g.castWatchWard(), false)
+    const following = g.fire(CX + 18, CY, Math.PI, 120, 10, true)
+    g.shotStep(following, dt, 0, false)
+    assert.ok(g.hp < hp)
+    g.startWave()
+    assert.equal(g.watchWard, undefined)
+  })
 
   check('迎回原來向時，先手炮優先選原側，副彈仍朝一般目標', () => {
     const g = run()
