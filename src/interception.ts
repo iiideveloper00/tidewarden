@@ -5,12 +5,21 @@ export const INTERCEPT_WINDOW = 4
 export const INTERCEPT_TARGET = 3
 export const INTERCEPT_BONUS = 12
 export const PRECISION_BONUS = 3
+export const SWITCH_WINDOW = 4
+export const SWITCH_BONUS = 4
+export const URGENT_ROUND_WINDOW = 0.85
+
 export const TIDE_RESERVE_MAX = 18
 export const PRECISION_FLASH = 0.7
 export const REPAIR_AMOUNT = 22
 export const REPAIR_RADIUS = 94
 export const REPAIR_WARD_DURATION = 2.5
 export const HOSTILE_SLOW_RATE = 0.48
+
+// Compare incoming lanes, using the same direction throughout the round's flight.
+export function switchesLane(previous: number, vx: number, vy: number) {
+  return Math.cos(Math.atan2(-vy, -vx) - previous) <= 0.5 + 1e-9
+}
 
 export function drawRepairWard(c: CanvasRenderingContext2D, remaining: number) {
   if (remaining <= 0) return
@@ -113,6 +122,11 @@ export function roundTravelTime(duration: number, slow: number) {
 }
 
 export function hullArrival(round: LiveRound, slow: number) {
+  const entry = hullEntryTime(round)
+  return entry < round.life ? roundTravelTime(entry, Math.max(0, slow)) : Infinity
+}
+
+function hullEntryTime(round: Round) {
   const x = round.x - CX, y = round.y - CY
   const outside = x * x + y * y - 19 ** 2
   if (outside <= 0) return 0
@@ -122,8 +136,7 @@ export function hullArrival(round: LiveRound, slow: number) {
   const cross = x * round.vy - y * round.vx
   const discriminant = 19 ** 2 * speed - cross ** 2
   if (discriminant <= 0) return Infinity
-  const entry = outside / (approach + Math.sqrt(discriminant))
-  return entry < round.life ? roundTravelTime(entry, Math.max(0, slow)) : Infinity
+  return outside / (approach + Math.sqrt(discriminant))
 }
 
 // Test whether a straight course reaches the lamp before the hull, expiry or
@@ -137,9 +150,27 @@ export function relayArrival(p: LiveRound, relay: { x: number; y: number; remain
   const cross = x * p.vy - y * p.vx
   if (outside > 0 && (approach <= 0 || cross ** 2 > radius ** 2 * speed)) return Infinity
   const entry = outside <= 0 ? 0 : outside / (approach + Math.sqrt(radius ** 2 * speed - cross ** 2))
-  const hx = p.x - CX, hy = p.y - CY
-  const hullCross = hx * p.vy - hy * p.vx
-  const hullEntry = (-(hx * p.vx + hy * p.vy) - Math.sqrt(19 ** 2 * speed - hullCross ** 2)) / speed
+  const hullEntry = hullEntryTime(p)
   const elapsed = roundTravelTime(entry, slow)
   return entry < hullEntry && entry < p.life && elapsed < relay.remaining ? elapsed : Infinity
+}
+
+export function relayCovers(target: LiveRound, rounds: readonly LiveRound[],
+  relay: { x: number; y: number; remaining: number; capacity: number }, radius: number, slow: number) {
+  const arrival = relayArrival(target, relay, radius, slow)
+  if (!Number.isFinite(arrival)) return false
+  let capacity = relay.capacity
+  let beforeTarget = true
+  for (const round of rounds) {
+    if (round === target) {
+      beforeTarget = false
+      continue
+    }
+    if (!round.alive || !round.enemy) continue
+    const other = relayArrival(round, relay, radius, slow)
+    if (other > arrival || (other === arrival && !beforeTarget)) continue
+    capacity--
+    if (capacity === 0) return false
+  }
+  return capacity > 0
 }

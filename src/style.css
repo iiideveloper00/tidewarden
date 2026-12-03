@@ -1427,6 +1427,7 @@ dialog[open]:has(.folio) { display: flex; overflow: hidden; }
 .intercept-meter::-moz-progress-bar { background: #f6d696; }
 .intercept-strip.countering { background: #463825; color: #fff1c9; }
 .intercept-strip.precision { background: #15322e; color: #a8ffe4; }
+.intercept-strip.lane-switch > span { color: #dbcaff; }
 #tide-reserve { border-inline-start: 1px solid #466761; padding-inline-start: 7px; color: #a8ffe4; white-space: nowrap; }
 #tide-reserve.full { color: #ffe1a1; }
 .upgrade .draft-preview { color: #dae8e6; font-variant-numeric: tabular-nums; }

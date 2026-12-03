@@ -13,7 +13,7 @@ import { Bloom } from './bloom'
 import { bossRemnant, creaturePose, hitExposure } from './creature-art'
 import { FOG_REACH } from './weather'
 import { lantern } from './lanterns'
-import { BREACH_WINDOW, COUNTER_HALF_ANGLE, INTERCEPT_TARGET, drawCounterArc, drawRepairWard, flankIntercept, inCounterArc, interceptTime, relayArrival, roundTravelTime } from './interception'
+import { BREACH_WINDOW, COUNTER_HALF_ANGLE, INTERCEPT_RADIUS, INTERCEPT_TARGET, URGENT_ROUND_WINDOW, drawCounterArc, drawRepairWard, flankIntercept, hullArrival, inCounterArc, interceptTime, relayCovers, roundTravelTime } from './interception'
 import { aimedVolleyPending } from './bosses'
 import { VANGUARD_GOLD, traceVanguard } from './shot-art'
 
@@ -226,6 +226,17 @@ export class Renderer {
     c.lineWidth = width
     c.beginPath()
     c.arc(x, y, r, 0, TAU)
+    c.stroke()
+  }
+  private drawSwitchLane(c: CanvasRenderingContext2D) {
+    c.beginPath()
+    c.moveTo(11, -6)
+    c.lineTo(11, 6)
+    c.lineWidth = 5
+    c.strokeStyle = '#0b1722'
+    c.stroke()
+    c.lineWidth = 2
+    c.strokeStyle = '#d1bfff'
     c.stroke()
   }
   private drawCoveredLane(c: CanvasRenderingContext2D) {
@@ -644,6 +655,8 @@ export class Renderer {
     // Batch their trails and hot centers into four strokes, even in a dense barrage.
     let crossing: (typeof g.bullets.items)[number] | undefined
     let crossingTime = Infinity
+    let urgent: typeof crossing
+    let urgentTime = URGENT_ROUND_WINDOW
     let arrows: Path2D | undefined
     let vanguard: Path2D | undefined
     for (let layer = 0; layer < 4; layer++) {
@@ -694,6 +707,13 @@ export class Renderer {
             crossing = p
             crossingTime = t
           }
+          if (g.canCounterCurrent && !this.practice && (p.x - CX) ** 2 + (p.y - CY) ** 2 < INTERCEPT_RADIUS ** 2) {
+            const impact = hullArrival(p, g.slow)
+            if (impact < urgentTime) {
+              urgent = p
+              urgentTime = impact
+            }
+          }
         }
         if (g.save.colorAssist && hostile && hot) {
           if (cachedGlyph) {
@@ -722,9 +742,9 @@ export class Renderer {
       c.lineWidth = 2.2
       c.stroke(vanguard)
     }
-    const tail = !this.practice && !crossing ? g.afterwaveThreat : undefined
-    if (tail) {
-      const p = tail.first
+    const danger = urgent ?? (!this.practice && !crossing ? g.afterwaveThreat?.first : undefined)
+    if (danger) {
+      const p = danger
       const angle = Math.atan2(p.y - CY, p.x - CX)
       c.save()
       c.globalCompositeOperation = 'source-over'
@@ -737,9 +757,19 @@ export class Renderer {
       c.strokeStyle = '#0b1722'
       c.lineWidth = 5
       c.stroke()
-      c.strokeStyle = '#ffdca3'
+      c.strokeStyle = urgent ? '#ffb3cc' : '#ffdca3'
       c.lineWidth = 2
       c.stroke()
+      if (urgent) {
+        c.beginPath()
+        c.arc(0, 0, 11, 0, TAU)
+        c.lineWidth = 5
+        c.strokeStyle = '#0b1722'
+        c.stroke()
+        c.lineWidth = 2
+        c.strokeStyle = '#ffb3cc'
+        c.stroke()
+      }
       c.restore()
     }
     if (crossing) {
@@ -747,10 +777,8 @@ export class Renderer {
       const y = crossing.y + crossing.vy * crossingTime
       const flank = g.canCounterCurrent ? flankIntercept(g.bullets.items, x, y, crossingTime) : undefined
       const lamp = g.weather?.active('gravity') ? undefined : g.relay
-      const lampTime = lamp ? relayArrival(crossing, lamp, RELAY_RADIUS, g.slow) : Infinity
-      const flankLampTime = lamp && flank ? relayArrival(flank.round, lamp, RELAY_RADIUS, g.slow) : Infinity
-      const covered = lampTime < Infinity && (lamp?.capacity !== 1 || lampTime <= flankLampTime)
-      const flankCovered = flankLampTime < Infinity && (lamp?.capacity !== 1 || flankLampTime < lampTime)
+      const covered = !!lamp && relayCovers(crossing, g.bullets.items, lamp, RELAY_RADIUS, g.slow)
+      const flankCovered = !!lamp && !!flank && relayCovers(flank.round, g.bullets.items, lamp, RELAY_RADIUS, g.slow)
       if (g.canCounterCurrent && g.interceptCount === INTERCEPT_TARGET - 1) {
         const boss = g.boss
         const visibleBoss = boss?.alive && !boss.hidden && !boss.submerged ? boss : undefined
@@ -796,10 +824,12 @@ export class Renderer {
         c.strokeStyle = '#0b1722'
         c.lineWidth = 5
         c.stroke()
-        c.strokeStyle = flankCovered ? RELAY_COLOR : '#ffdca3'
+        const swap = !flankCovered && g.isLaneSwitch(flank.round, roundTravelTime(flank.time, g.slow))
+        c.strokeStyle = flankCovered ? RELAY_COLOR : swap ? '#d1bfff' : '#ffdca3'
         c.lineWidth = 2
         c.stroke()
         if (flankCovered) this.drawCoveredLane(c)
+        if (swap) this.drawSwitchLane(c)
         c.restore()
       }
       const blockRadius = 13 + g.lv('blade') * 2
@@ -824,10 +854,12 @@ export class Renderer {
       c.strokeStyle = '#0b1722'
       c.lineWidth = 6
       c.stroke()
-      c.strokeStyle = linedUp ? '#8dffdc' : covered ? RELAY_COLOR : g.save.colorAssist ? '#ffc267' : '#ffdca3'
+      const swap = !covered && g.isLaneSwitch(crossing, roundTravelTime(crossingTime, g.slow))
+      c.strokeStyle = linedUp ? '#8dffdc' : swap ? '#d1bfff' : covered ? RELAY_COLOR : g.save.colorAssist ? '#ffc267' : '#ffdca3'
       c.lineWidth = 2
       c.stroke()
       if (covered) this.drawCoveredLane(c)
+      if (swap) this.drawSwitchLane(c)
       c.restore()
     }
     if (g.counterCurrent) drawCounterArc(c, g.counterCurrent, g.time, g.save.quietLight)

@@ -12,7 +12,7 @@ try {
   const { CARDS, daily, EVOLUTIONS } = await server.ssrLoadModule('/src/data.ts')
   const { Kind, SPECIES, ROTATION, bossAt, frontAt } = await server.ssrLoadModule('/src/encounters.ts')
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
-  const { flankIntercept, interceptTime, relayArrival, INTERCEPT_RADIUS, REPAIR_WARD_DURATION } = await server.ssrLoadModule('/src/interception.ts')
+  const { flankIntercept, interceptTime, relayArrival, relayCovers, INTERCEPT_RADIUS, REPAIR_WARD_DURATION } = await server.ssrLoadModule('/src/interception.ts')
   const { draftPreview } = await server.ssrLoadModule('/src/draft-preview.ts')
   const { comparablePace, readTideBook, readWatchScore, recordWatch, shelveTide, tideCode, tideSeed, timedSplit, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
   const { splitRecap, watchComparison } = await server.ssrLoadModule('/src/watch-report.ts')
@@ -1090,10 +1090,50 @@ try {
     assert.equal(flankIntercept([sameSide, { ...west, enemy: false }], x, CY, first), undefined)
   })
 
+  check('換線只吃精準外攔，在時限內蓄潮或存餘潮，換波清空', () => {
+    const g = run()
+    const east = { x: CX + 132, y: CY, vx: -120, vy: 0 }
+    const west = { x: CX - 132, y: CY, vx: 120, vy: 0 }
+    g.intercept(east)
+    assert.ok(g.isLaneSwitch(west))
+    assert.ok(g.isLaneSwitch({ vx: -60, vy: -Math.sqrt(3) * 60 }))
+    assert.ok(!g.isLaneSwitch(east))
+    g.intercept({ ...west, x: CX - 80 })
+    assert.equal(g.laneSwitches, 0)
+    assert.ok(g.isLaneSwitch(west))
+    g.tide = 100
+    g.intercept(west)
+    assert.equal(g.tideReserve, 18)
+    assert.equal(g.laneSwitches, 1)
+    assert.equal(g.switchTide, 1.5)
+    assert.equal(g.watchEntry(false).laneSwitches, 1)
+    g.time += 4
+    assert.ok(!g.isLaneSwitch(east))
+    g.intercept(east)
+    assert.equal(g.laneSwitches, 1)
+    g.intercept(west)
+    assert.equal(g.laneSwitches, 2)
+    g.startWave()
+    assert.equal(g.laneSwitchTime, 0)
+    assert.equal(g.laneSwitches, 0)
+    const sprint = new Game({ talents: {} }, sound, 'sprint', 17)
+    sprint.intercept(east)
+    sprint.intercept(west)
+    assert.equal(sprint.laneSwitches, 0)
+  })
+
   check('留燈路徑預報考慮側移、彈壽、塔身與緩速期間的燈時', () => {
     const round = { x: CX + 200, y: CY, vx: -100, vy: 0, alive: true, enemy: true, life: 2 }
     const lamp = { x: CX + 110, y: CY, remaining: .7 }
     assert.equal(relayArrival(round, lamp, 40, 0), .5)
+    const grazing = { ...round, x: CX + 140, y: CY + 25 }
+    const inOrder = [round, grazing]
+    assert.equal(relayCovers(round, inOrder, { ...lamp, capacity: 1 }, 40, 0), false)
+    assert.equal(relayCovers(round, inOrder, { ...lamp, capacity: 2 }, 40, 0), true)
+    const tied = { ...round }
+    assert.equal(relayCovers(round, [round, tied], { ...lamp, capacity: 1 }, 40, 0), true)
+    assert.equal(relayCovers(round, [tied, round], { ...lamp, capacity: 1 }, 40, 0), false)
+    assert.equal(relayArrival({ ...round, y: CY + 35 }, { ...lamp, y: CY + 35 }, 40, 0), .5)
     assert.equal(relayArrival(round, lamp, 40, .2), .604)
     assert.equal(relayArrival(round, lamp, 40, 2), Infinity)
     assert.equal(relayArrival(round, { ...lamp, y: CY + 41 }, 40, 0), Infinity)

@@ -14,7 +14,7 @@ import { creaturePose } from './creature-art'
 import { PilotLights, WICK_DUST } from './pilot-lights'
 import { FIND_DUST, FINDS, offerFor, Salvage } from './salvage'
 import { BREACH_MULTIPLIER, BREACH_RIPOSTE_EXTENSION, BREACH_WINDOW, COUNTER_FLASH, COUNTER_REACH, INTERCEPT_BONUS, INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_AMOUNT, REPAIR_RADIUS, inCounterArc, type CounterArc } from './interception'
-import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, TIDE_RESERVE_MAX, hullArrival, isPrecisionIntercept } from './interception'
+import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, SWITCH_BONUS, SWITCH_WINDOW, TIDE_RESERVE_MAX, hullArrival, isPrecisionIntercept, switchesLane } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
 import { SPRINT_BOSS, SPRINT_KITS, SPRINT_SEED, SPRINT_WAVES, sprintPracticeKey, sprintPracticeLoadout, type SprintKit, type SprintWave } from './sprint'
@@ -101,6 +101,8 @@ export interface WatchEntry {
   }
   blocks: number
   precision: number
+  laneSwitches?: number
+  switchTide?: number
   riposteHits: number
   breaches: number
   breachBursts: number
@@ -449,6 +451,7 @@ export class Game {
           : undefined,
       } : undefined,
       blocks: this.waveBlocks, precision: this.wavePrecisionBlocks, card: this.waveCard,
+      laneSwitches: this.laneSwitches || undefined, switchTide: this.switchTide || undefined,
       riposteHits: this.riposteHits,
       breaches: this.bossBreaches - this.waveStartBreaches,
       breachBursts: this.breachBursts - this.waveStartBreachBursts,
@@ -495,6 +498,15 @@ export class Game {
   interceptTime = 0
   interceptChains = 0
   precisionBlocks = 0
+  private lastPrecision?: { bearing: number; until: number }
+  laneSwitches = 0
+  switchTide = 0
+  switchUntil = 0
+  get laneSwitchTime() { return Math.max(0, (this.lastPrecision?.until ?? 0) - this.time) }
+  isLaneSwitch(p: { vx: number; vy: number }, travel = 0) {
+    return !!this.lastPrecision && this.laneSwitchTime > travel &&
+      switchesLane(this.lastPrecision.bearing, p.vx, p.vy)
+  }
   private precisionAtWaveStart = 0
   get wavePrecisionBlocks() { return this.precisionBlocks - this.precisionAtWaveStart }
   precisionUntil = 0
@@ -714,6 +726,8 @@ export class Game {
     this.relayCatches = this.relayRefund = this.comboRelay = 0
     this.overdriveUntil = 0
     this.interceptCount = this.interceptTime = 0
+    this.lastPrecision = undefined
+    this.laneSwitches = this.switchTide = this.switchUntil = 0
     this.precisionAtWaveStart = this.precisionBlocks
     this.precisionUntil = 0
     this.riposteExpiries.length = 0
@@ -1545,12 +1559,26 @@ export class Game {
         this.riposteExpiries.unshift(expiry)
       else this.riposteExpiries.push(expiry)
       this.earnDefenseTide(PRECISION_BONUS)
+      const crossed = this.isLaneSwitch(p)
+      let gained = 0
+      if (this.mode === 'standard' || this.passage) {
+        if (crossed) {
+          gained = this.earnDefenseTide(SWITCH_BONUS)
+          this.switchTide += gained
+          this.laneSwitches++
+          this.switchUntil = this.time + PRECISION_FLASH
+          this.ripple(p.x, p.y, 37, '#c8b3ff', 0.45)
+        }
+        this.lastPrecision = { bearing: Math.atan2(-p.vy, -p.vx), until: this.time + SWITCH_WINDOW }
+      }
       this.precisionBlocks++
       this.precisionUntil = this.time + PRECISION_FLASH
-      this.audio.play('precision', p.x)
+      this.audio.play(crossed ? 'laneSwitch' : 'precision', p.x)
       this.ripple(p.x, p.y, 25, '#8dffdc', 0.4)
       this.notify(clamp(p.x, 62, W - 62), p.y - 18,
-        this.interceptCount === 0 ? '精準反潮' : this.overdriveUntil > before ? '攔截續超頻' : '精準攔截', '#8dffdc')
+        crossed ? (this.interceptCount === 0 ? '換線反潮' : '換線攔截') + (gained ? ' ＋' + Number(gained.toFixed(1)) + '%' : '')
+          : this.interceptCount === 0 ? '精準反潮' : this.overdriveUntil > before ? '攔截續超頻' : '精準攔截',
+        crossed ? '#c8b3ff' : '#8dffdc')
     }
   }
   private releaseCounterCurrent(p: Point & { vx: number; vy: number }) {

@@ -8,7 +8,7 @@ import './salvage.css'
 import './tide-briefing.css'
 import { dailyOrders, settleOrders } from './daily-orders'
 import { openingBriefing, openingBudget, openingSelection, orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
-import { afterwaveText, hullDamageText, watchComparison, watchReport, splitRecap, nextWatchFocus, vanguardText } from './watch-report'
+import { afterwaveText, laneSwitchText, hullDamageText, watchComparison, watchReport, splitRecap, nextWatchFocus, vanguardText } from './watch-report'
 import { shelveTide, tideSeed, timedSplit, watchScore, type WatchScore } from './watch-record'
 import { deckTide, tideBookMarkup, tideCodeMarkup } from './tide-book'
 import { departureStatus, salvageCollection, supplyDock, watchRecap } from './salvage-dock'
@@ -393,6 +393,10 @@ function guide() {
   if (!game || game.canCounterCurrent) rows.splice(1, 0,
     ['aim', '接彈、留燈與反潮', '金箭頭標出外圈來彈，斷開的小箭頭提示另一側。箭頭加上藍色虛線圈，代表目前彈道經過仍會亮著的留燈，可以先照顧另一邊。攔到兩發後，虛線扇面預估第三攔的反潮方向，首領在扇內時會被圈起。'],
     ['aim', '折潮箭與餘潮', '外圈精準攔截多蓄 3%，並存一發折潮箭，最多兩發，各保留四秒。箭形變成虛線代表剩一秒。折潮箭在首領破綻內造成傷害可多爭取 0.45 秒，剩餘時間最多三秒。光核攔彈、三連攔及滿燈的溢出潮汐全額存為餘潮，上限 18%。爆發與回護會補回餘潮。'])
+  if (!game || game.mode === 'standard' || game.passage) rows.splice(2, 0,
+    ['aim', '換線精準攔截', '星域戰役與無盡守夜中，精準接彈後 4 秒內從相隔至少 60° 的方向再精準接彈，可多蓄 4% 潮汐。帶短線的紫箭頭標出能接成換線的彈道。接到後就能繼續換線。'])
+  if (!game || game.canCounterCurrent) rows.splice(3, 0,
+    ['shield', '近塔急彈', '粉色圈標出一秒內即將打中塔身的內圈敵彈。可迅速往來向收近光核攔下，或依潮汐與耐久決定是否出手救塔。'])
   if (!game || game.canCounterCurrent) rows.splice(2, 0, ['bolt', '滿潮與首領斬殺線', '反潮打開破綻後，爆發按鈕會顯示還差多少潮汐。滿潮時，破潮爆發額外削去首領最大耐久的 8%。血條上的小三角標出可擊破的耐久線，按鈕轉金即可收尾。返航後可在戰報慢速重看關鍵交鋒。'])
   if (!game || game.canCounterCurrent) rows.splice(3, 0, ['shield', '收尾攔彈與燈船', '清場後，金色箭頭會指向仍可能打中塔的餘彈，底部顯示方向和倒數。用光核精準攔下餘彈且收尾期間塔身無新增損傷，可存最多 4% 餘潮，並帶一發折潮箭接戰。開打後 6 秒內主炮開火即可射出。清場時仍在路上的燈船最多再等 3.2 秒。'])
   if (!game || game.canCounterCurrent) rows.push(
@@ -588,7 +592,7 @@ function upgrades(reforged = false) {
   const damage = hullDamageText(g.hullDamage)
   const entry = g.watchEntries(false).at(-1)
   const combat = entry?.combatSeconds === undefined ? '' : '清敵 '+entry.combatSeconds.toFixed(1)+' 秒'
-  const afterwave = [vanguardText(entry), afterwaveText(entry)].filter(Boolean).join(' · ')
+  const afterwave = [vanguardText(entry), afterwaveText(entry), laneSwitchText(entry)].filter(Boolean).join(' · ')
   const debrief = `<details class="tide-brief draft-debrief"><summary>本波戰況 <b>${g.hullLoss ? '塔損 '+Math.ceil(g.hullLoss) : '無損'} · ${combat || Math.ceil(g.waveTime)+' 秒'}</b></summary>${watchRecap(g)}${afterwave ? '<p class="draft-afterwave">'+afterwave+'</p>' : ''}${damage ? '<p class="draft-damage">'+damage+'</p>' : ''}</details>`
   const draftNote = g.trial?.beam ? '本週僅提供光束升級。' : ''
   const time=g.splits.at(-1), best=save.records.boards.rush?.[0]?.splits?.[g.wave-1]

@@ -5,7 +5,7 @@ import type { Color, Tone } from './synth'
 type Utility = 'tap' | 'back' | 'select' | 'depart' | 'pauseUI' | 'resumeUI' | 'claim' | 'equip' | 'vanguard' |
   'hit' | 'critical' | 'hurt' | 'shield' | 'block' | 'upgrade' | 'wave' | 'boss' | 'defeat' | 'over' |
   'loot' | 'evolve' | 'weather' | 'medal' | 'well' | 'slow' | 'seek' | 'reflect' | 'drain' | 'stereo' |
-  'pilotCall' | 'pilotLight' | 'pilotHome' | 'forge' | 'haul' | 'interceptChain' | 'precision' | 'repairTide' | 'cleanTide' | 'surge' | 'crossfire' | 'overdrive' | 'relay' | 'relayCatch' | 'relayShift' | 'relayFull'
+  'pilotCall' | 'pilotLight' | 'pilotHome' | 'forge' | 'haul' | 'interceptChain' | 'precision' | 'laneSwitch' | 'repairTide' | 'cleanTide' | 'surge' | 'crossfire' | 'overdrive' | 'relay' | 'relayCatch' | 'relayShift' | 'relayFull'
 type BossCue = 'bossWarn' | 'bossCast' | 'bossEcho' | 'bossShift' | 'bossSplit'
 export type Cue = Weapon | Utility | BossCue | 'enemy' | 'kill'
 export type Emit = (tone: Tone, delay?: number, spread?: number) => void
@@ -76,6 +76,7 @@ const utility: Record<Utility,Gesture> = {
   block(e) { sweep(e,'glass',715,1540,.13,.13); grain(e,2800,1300,.05,.12) },
   interceptChain(e) { bells(e,[73,80,85],.043,.125,'glass',.24) },
   precision(e) { bells(e,[84,91],.035,.09,'glass',.18) },
+  laneSwitch(e) { bells(e,[79,86,93],.04,.14,'glass',.18) },
   relay(e) { bells(e,[79,74,67],.055,.13,'marimba',.27); sweep(e,'veil',420,230,.28,.10) },
   relayShift(e) { bells(e,[67,76,81],.045,.12,'marimba',.24); sweep(e,'veil',260,510,.19,.08) },
   relayCatch(e) { sweep(e,'glass',970,610,.16,.11); grain(e,1700,620,.075,.10) },

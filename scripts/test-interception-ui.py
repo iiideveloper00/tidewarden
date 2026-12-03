@@ -38,7 +38,7 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           game.enemies.clear()
           game.bullets.clear()
           game.tide = 45
-          game.fire(CX + 188, CY, Math.PI, 105, 8, true)
+          game.fire(CX + 224, CY, Math.PI, 125, 8, true)
         },
         calmField() {
           game.budget = 0
@@ -55,6 +55,8 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
           target.hp = target.max = 1000
         },
         vanguard() { return game.vanguardStatus },
+        urgent() { game.fire(CX - 108, CY, 0, 138, 4, true) },
+        laneState() { return [game.laneSwitches, game.switchTide, game.laneSwitchTime] },
         shootWest() { game.fire(CX - 154, CY, 0, 180, 4, true) },
         flank() { game.fire(CX - 228, CY, 0, 100, 4, true) },
         clearFlank() { for (const p of game.bullets.items) if (p.enemy && p.vx === 100) p.alive = false },
@@ -149,6 +151,67 @@ await build({logLevel:'error', build:{outDir:process.argv[1],emptyOutDir:false},
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
+
+
+def play_lane_switch(browser, url, relative):
+    context = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                  has_touch=True, is_mobile=True, service_workers='block')
+    page = context.new_page()
+    if relative:
+        context.new_cdp_session(page).send('Emulation.setSafeAreaInsetsOverride',
+                                          {'insets': {'top': 44, 'bottom': 34}})
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    profile = {'runs': 1, 'control': 'relative' if relative else 'direct', 'hand': 'left',
+               'typeSize': 'larger', 'colorAssist': True, 'quietLight': True}
+    page.add_init_script(f'localStorage.setItem({json.dumps(KEY)}, {json.dumps(json.dumps(profile))})')
+    page.goto(url)
+    page.locator('[data-action=start]').first.tap()
+    page.locator('#rejoin-signal').wait_for(state='hidden')
+    page.evaluate('interceptionFixture.setup(); interceptionFixture.chargeTo(40)')
+    move = make_helm(page, relative)
+    move(124, 0)
+    page.evaluate('interceptionFixture.shoot()')
+    strip = page.locator('.intercept-strip')
+    expect(strip.locator('span')).to_contain_text('換線')
+    page.locator('[data-action=pause]').tap()
+    held = page.evaluate('interceptionFixture.laneState()[2]')
+    page.wait_for_timeout(450)
+    assert page.evaluate('interceptionFixture.laneState()[2]') == held
+    page.locator('[data-action=resume]').tap()
+    page.locator('#rejoin-signal').wait_for(state='hidden')
+    page.evaluate("""() => {
+        const ctx = CanvasRenderingContext2D.prototype
+        const lineTo = ctx.lineTo
+        ctx.lineTo = function(x, y) {
+            if (x === 11 && y === 6) window.sawSwitchLane = true
+            return lineTo.call(this, x, y)
+        }
+        const arc = ctx.arc
+        ctx.arc = function(x, y, r, ...args) {
+            if (x === 0 && y === 0 && r === 11 && this.strokeStyle === '#ffb3cc') window.sawUrgent = true
+            return arc.call(this, x, y, r, ...args)
+        }
+        interceptionFixture.flank()
+    }""")
+    page.wait_for_function('window.sawSwitchLane')
+    move(-124, 0)
+    page.wait_for_function('interceptionFixture.laneState()[0] === 1')
+    assert page.evaluate('interceptionFixture.laneState()[1]') == 4
+    expect(strip.locator('span')).to_have_text('下發反潮')
+    assert strip.evaluate('e => e.scrollWidth <= e.clientWidth')
+    page.evaluate('interceptionFixture.urgent()')
+    page.wait_for_function('window.sawUrgent')
+    move(-72, 0)
+    expect(page.locator('#intercept-count')).to_have_text('0／3')
+    assert page.evaluate('interceptionFixture.laneState()[0]') == 1
+    expect(page.locator('#hud-hp')).to_have_text('52 / 100')
+    page.locator('[data-action=pause]').tap()
+    page.locator('[data-action=retire]').tap()
+    page.locator('.watch-log summary').tap()
+    expect(page.locator('.watch-log')).to_contain_text('換線攔截 1 次 · ＋4% 潮汐')
+    assert not errors, errors
+    context.close()
 
 
 def play(browser, url, relative, screens):
@@ -554,9 +617,9 @@ def play_afterwave(browser, url, screen=None):
     expect(pace).to_have_text(re.compile(r'^清敵 \d+\.\d 秒$'))
     expect(pace).to_be_in_viewport(ratio=1)
     clear_time = pace.inner_text()
+    steer(145, 0)
     page.wait_for_timeout(120)
     expect(pace).to_have_text(clear_time)
-    steer(145, 0)
     expect(page.locator('dialog')).to_have_attribute('data-page', 'upgrade')
     debrief = page.locator('.draft-debrief')
     debrief.locator('summary').tap()
@@ -810,6 +873,7 @@ if __name__ == '__main__':
     parser.add_argument('--engine', choices=['chromium', 'webkit', 'both'], default='both')
     parser.add_argument('--screens', type=Path)
     parser.add_argument('--afterwave-only', action='store_true')
+    parser.add_argument('--lane-only', action='store_true')
     args = parser.parse_args()
     if args.screens:
         args.screens.mkdir(parents=True, exist_ok=True)
@@ -822,6 +886,11 @@ if __name__ == '__main__':
                 for engine in engines:
                     browser = getattr(pw, engine).launch(**({'channel': 'chrome'} if engine == 'chromium' else {}))
                     try:
+                        if not args.afterwave_only:
+                            play_lane_switch(browser, f'http://127.0.0.1:{server.server_port}/', engine == 'chromium')
+                            print(engine, '390×844 lane swap, urgent catch, pause and report passed', flush=True)
+                        if args.lane_only:
+                            continue
                         screen = args.screens / f'highlight-{engine}.png' if args.screens else None
                         play_afterwave(browser, f'http://127.0.0.1:{server.server_port}/',
                                        args.screens / f'afterwave-{engine}.png' if args.screens else None)

@@ -224,13 +224,15 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
   const shieldLevel = g.lv('shield')
   const shieldClock = g.shield < shieldLevel ? Math.max(1, Math.ceil(g.shieldTime)) : 0
   const precision = g.time < g.precisionUntil
+  const switchLabel = rejoining ? '' : g.time < g.switchUntil ? '換線成功'
+    : g.laneSwitchTime > 0 ? '換線 ' + Math.ceil(g.laneSwitchTime) + ' 秒' : ''
   const riposte = Math.ceil(g.firstRiposteTime)
   const riposteCount = g.riposteCount
   const pilotClock = g.pilot && (g.afterwavePilot
     ? (Math.ceil(g.pilot.remaining * 10) / 10).toFixed(1)
     : String(Math.ceil(g.pilot.remaining)))
   const key = [
-    burstTip, burstReady, bossFinish, repairTip, repairCost, g.criticalHull, g.canRepairTide, wardClock, rejoining, precision, riposte, riposteCount, g.tideReserve,
+    burstTip, burstReady, bossFinish, repairTip, repairCost, g.criticalHull, g.canRepairTide, wardClock, rejoining, precision, switchLabel, riposte, riposteCount, g.tideReserve,
     g.wave,
     g.kills,
     Math.ceil(g.hp),
@@ -322,11 +324,12 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const count = $('#intercept-count')
     count.textContent = g.interceptCount + '／' + INTERCEPT_TARGET
     const primed = g.canCounterCurrent && g.interceptCount === INTERCEPT_TARGET - 1
-    count.previousElementSibling!.textContent = primed ? '下發反潮' : g.canCounterCurrent ? '攔彈反潮' : '連續攔彈'
+    count.previousElementSibling!.textContent = primed ? '下發反潮' : switchLabel || (g.canCounterCurrent ? '攔彈反潮' : '連續攔彈')
     count.parentElement!.classList.toggle('active', g.interceptCount > 0)
     const counter = g.canCounterCurrent && g.counterCurrent && g.time < g.counterCurrent.until
     count.parentElement!.classList.toggle('countering', !!counter)
     count.parentElement!.classList.toggle('precision', precision || riposte > 0)
+    count.parentElement!.classList.toggle('lane-switch', !primed && !!switchLabel)
     const interceptClock = $('#intercept-clock')
     interceptClock.textContent = riposte ? '折潮箭 ×'+riposteCount+' · '+(riposteCount === 2 ? '先 ' : '')+riposte+' 秒'
       : precision ? '精準攔截' : counter ? '沿彈道反擊'

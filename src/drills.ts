@@ -3,12 +3,13 @@ import { Renderer } from './render'
 import { bindSteering, steerKey } from './steering'
 import { CX, CY, d2 } from './space'
 import { icon } from './icons'
+import { SWITCH_BONUS, SWITCH_WINDOW } from './interception'
 import type { Save } from './data'
 import type { Soundscape } from './audio'
 import type { Sprites } from './sprites'
 
 export const DRILLS = {
-  intercept: { name: '跨線精準攔截', icon: 'aim', brief: '循金箭頭換邊，在外圈接住三發來彈。' },
+  intercept: { name: '跨線精準攔截', icon: 'aim', brief: '在外圈接住三發，練習連續換線蓄潮。' },
   breach: { name: '反潮斬殺', icon: 'bolt', brief: '用第三攔打開首領破綻，趁窗口接爆發。' },
   relay: { name: '留燈換線', icon: 'flag', brief: '先讓燈接一發，再移燈接住另一側的兩發。' },
 } as const
@@ -98,7 +99,8 @@ export function runDrill(body: HTMLElement, save: Save, sound: Soundscape, sprit
     } else if (game.hp < game.maxHp) {
       finish(false, '來彈穿過這一側。金箭頭一亮，就把光核帶到外圈等它。')
     } else if (game.precisionBlocks === lanes.length) {
-      if (!breach) finish(true, '三側都在外圈接住，三連攔蓄潮完成。')
+      if (!breach) finish(true, '三側精準接彈，完成 ' + game.laneSwitches +
+        ' 次換線，額外蓄 ' + game.switchTide + '% 潮汐。')
       else if (game.bossBreach <= 0) finish(false, '破綻已合攏。第三攔一中，就把拇指移到爆發鍵。')
       else instruct('破綻打開了', '趁首領仍在破綻中，按下金色的破潮爆發。')
     } else {
@@ -108,7 +110,8 @@ export function runDrill(body: HTMLElement, save: Save, sound: Soundscape, sprit
       }
       instruct('接住' + ['左', '右', '上'][game.precisionBlocks] + '側來彈',
         game.precisionBlocks === 2 && breach ? '潮已滿，先扣住爆發。看虛線扇面，讓第三攔朝上打回首領。' :
-          '循金箭頭把光核拖到外圈。接住後，準備轉向下一側。')
+          game.precisionBlocks === 0 ? '循金箭頭把光核拖到外圈。接住後，準備轉向下一側。' :
+            `沿著帶短線的紫箭頭換邊。${SWITCH_WINDOW} 秒內精準接下一發，多蓄 ${SWITCH_BONUS}% 潮汐。`)
     }
   }
   function runRelay() {

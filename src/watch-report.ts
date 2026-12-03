@@ -46,6 +46,12 @@ export function hullDamageText(damage: HullDamage) {
     .join(' · ')
 }
 
+export function laneSwitchText(entry?: WatchEntry) {
+  return entry?.laneSwitches
+    ? '換線攔截 ' + entry.laneSwitches + ' 次' + (entry.switchTide ? ' · ＋' + Number(entry.switchTide.toFixed(1)) + '% 潮汐' : '')
+    : ''
+}
+
 export function afterwaveText(entry?: WatchEntry) {
   const tail = entry?.afterwave
   if (!tail) return ''
@@ -132,6 +138,7 @@ export function watchReport(game: Game, previous?: WatchScore) {
         entry.combatSeconds !== undefined && '清敵 '+entry.combatSeconds.toFixed(1)+' 秒',
         afterwaveText(entry),
         vanguardText(entry),
+        laneSwitchText(entry),
         entry.order && (entry.order === 'crossfire' ? '裂潮' : '急潮') + (entry.dust ? ' ＋'+entry.dust+' 星塵' : ''),
         haul, !entry.afterwave?.pilot && pilot, opening, entry.relayCatches !== undefined && '留燈攔 '+entry.relayCatches+' 發',
         entry.relayRefund && '滿燈回潮 ＋'+Math.round(entry.relayRefund * 10) / 10+'%',
