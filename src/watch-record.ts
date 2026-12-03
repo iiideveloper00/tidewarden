@@ -1,6 +1,7 @@
 import type { Game, WatchEntry } from './game'
 
 export const WATCH_LOG_LIMIT = 12
+export const TIDE_BOOK_LIMIT = 6
 
 export interface WatchSplit {
   wave: number
@@ -76,5 +77,40 @@ export function recordWatch(best: WatchScore | undefined, score: WatchScore) {
   for (const metric of ['waves', 'kills', 'precision'] as const) {
     if (score[metric] !== best[metric]) return score[metric] > best[metric] ? score : best
   }
+  // Only break a tie by speed when both complete routes used comparable orders.
+  if (score.splits.length === score.waves && best.splits.length === best.waves) {
+    const paces = score.splits.map(split => comparablePace(split, best.splits.find(other => other.wave === split.wave)))
+    if (paces.every(pace => pace?.combat) && paces.reduce((sum, pace) => sum + (pace?.delta ?? 0), 0) <= -50)
+      return score
+  }
   return best
+}
+
+export function readTideBook(raw: unknown, legacy?: WatchScore) {
+  const scores = legacy ? [legacy] : []
+  if (Array.isArray(raw)) for (const entry of raw.slice(0, TIDE_BOOK_LIMIT)) {
+    const score = readWatchScore(entry)
+    if (score && !scores.some(other => other.seed === score.seed)) scores.push(score)
+  }
+  return scores.slice(0, TIDE_BOOK_LIMIT)
+}
+
+export function shelveTide(book: WatchScore[], score: WatchScore, pinned?: number) {
+  const best = recordWatch(book.find(entry => entry.seed === score.seed), score)
+  if (!score.waves || !best) return book
+  const ordered = [best, ...book.filter(entry => entry.seed !== score.seed)]
+  if (ordered.length <= TIDE_BOOK_LIMIT) return ordered
+  const last = ordered.length - 1
+  const evict = ordered[last].seed === pinned ? last - 1 : last
+  return ordered.filter((_, index) => index !== evict)
+}
+
+export function tideCode(seed: number) {
+  const hex = seed.toString(16).toUpperCase().padStart(8, '0')
+  return 'TW-' + hex.slice(0, 4) + '-' + hex.slice(4)
+}
+
+export function tideSeed(code: string) {
+  const match = /^TW-([0-9A-F]{4})-([0-9A-F]{4})$/i.exec(code.trim())
+  return match ? Number.parseInt(match[1] + match[2], 16) : undefined
 }

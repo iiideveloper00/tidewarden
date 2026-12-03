@@ -3,7 +3,7 @@ import { SPECIES, CAPTAINS } from './encounters'
 import { emptyLog, readLog, SECTORS, type CampaignLog } from './campaign'
 import { random, dateKey, isDateKey } from './calendar'
 import { emptyRecords, readRecords, type Records } from './voyages'
-import { readWatchScore, type WatchScore } from './watch-record'
+import { readTideBook, readWatchScore, type WatchScore } from './watch-record'
 
 export { random, dateKey } from './calendar'
 export const TAU = Math.PI * 2
@@ -177,6 +177,8 @@ export const TALENTS = [
 ]
 export interface Save {
   bestTide?: WatchScore
+  tideBook: WatchScore[]
+  pinnedTide?: number
   records: Records
   journal: Journal
   campaign: CampaignLog
@@ -211,6 +213,7 @@ export function readSave(): Save {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const base: Save = {
     bestTide: undefined,
+    tideBook: [],
     records: emptyRecords(),
     journal: blankJournal(),
     campaign: emptyLog(),
@@ -269,6 +272,9 @@ export function readSave(): Save {
     base.campaign = readLog(v.campaign, base.kills)
     base.records = readRecords(v.records)
     base.bestTide = readWatchScore(v.bestTide)
+    base.tideBook = readTideBook(v.tideBook, base.bestTide)
+    base.bestTide = base.tideBook[0]
+    if (base.tideBook.some(tide => tide.seed === v.pinnedTide)) base.pinnedTide = v.pinnedTide
     base.journal = readJournal(v.journal, new Set([
       ...SPECIES.map(s => 'tide/' + s.art), ...CAPTAINS.map((_, i) => 'boss/' + i),
       ...CARDS.map(c => 'card/' + c.id), ...EVOLUTIONS.map(c => 'evo/' + c.id),

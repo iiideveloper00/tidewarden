@@ -53,18 +53,21 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const cleared = g.combatSeconds
     const elapsed = (combat ? cleared : undefined) ?? g.waveTime
     const remaining = (target ?? 0) - Math.round(elapsed * 1000)
+    const closing = target !== undefined && remaining >= 0 && remaining < 3000 &&
+      (cleared === undefined || !combat)
     const label = g.phase !== 'battle' || rejoining ? ''
       : cleared !== undefined && (combat || target === undefined)
         ? '清敵 ' + cleared.toFixed(1) + ' 秒' + (target === undefined ? '' : ' · ' + paceText(-remaining))
         : target === undefined ? ''
-          : remaining >= 0 ? (combat ? '距清敵基準 ' : '距全波基準 ') + Math.ceil(remaining / 1000) + ' 秒'
+          : remaining >= 0 ? (combat ? '距清敵基準 ' : '距全波基準 ') +
+              (closing ? (Math.ceil(remaining / 100) / 10).toFixed(1) : Math.ceil(remaining / 1000)) + ' 秒'
             : '超過基準 ' + Math.ceil(-remaining / 1000) + ' 秒'
     if (pace.textContent !== label) {
       pace.textContent = label
       pace.hidden = !label
     }
     const state = cleared !== undefined && combat ? remaining >= 50 ? 'ahead' : remaining <= -50 ? 'late' : 'even'
-      : remaining < 0 && target !== undefined ? 'late' : 'live'
+      : remaining < 0 && target !== undefined ? 'late' : closing ? 'closing' : 'live'
     if (pace.dataset.state !== state) pace.dataset.state = state
   }
   const chain = g.combo > 1 ? Math.ceil(100 * Math.max(0, g.comboTime) / g.comboWindow) : 0

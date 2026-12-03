@@ -7,14 +7,16 @@ import { OATHS } from './watch-oath'
 export function watchComparison(score: WatchScore, previous: WatchScore, fromDeck: boolean) {
   const combat = { compared: 0, faster: 0, delta: 0 }
   const full = { compared: 0, faster: 0, delta: 0 }
-  for (const split of score.splits) {
+  const splits = score.splits.flatMap(split => {
     const pace = comparablePace(split, previous.splits.find(last => last.wave === split.wave))
-    if (!pace) continue
+    if (!pace) return []
     const group = pace.combat ? combat : full
     group.compared++
     if (pace.delta <= -50) group.faster++
     group.delta += pace.delta
-  }
+    return [{ wave: split.wave, ...pace }]
+  })
+  const scale = Math.max(500, ...splits.map(split => Math.abs(split.delta)))
   const rows = [['清場波次', score.waves, previous.waves], ['擊破暗潮', score.kills, previous.kills],
     ['精準攔截', score.precision, previous.precision]] as const
   return `<section class="watch-comparison" aria-label="同一來潮成績比較">
@@ -26,6 +28,14 @@ export function watchComparison(score: WatchScore, previous: WatchScore, fromDec
     }).join('')}</dl>
     ${([[combat, '清敵'], [full, '全波']] as const).map(([group, label]) => group.compared
       ? `<p class="watch-pace-summary"><b>${label} · ${group.faster}／${group.compared} 波更快</b><span>累計 ${paceText(group.delta)}</span></p>` : '').join('')}
+    ${splits.length ? `<details class="pace-breakdown" ${splits.length <= 5 ? 'open' : ''}>
+      <summary>逐波快慢</summary>
+      <ol>${splits.map(split => {
+        const state = split.delta <= -50 ? 'ahead' : split.delta >= 50 ? 'late' : 'even'
+        return `<li data-pace="${state}"><span>第 ${split.wave} 波${split.combat ? '' : ' · 全波'}</span>
+          <span aria-hidden="true" class="pace-track"><i style="--pace:${100 * Math.abs(split.delta) / scale}%"></i></span>
+          <b>${paceText(split.delta)}</b></li>`
+      }).join('')}</ol></details>` : ''}
     <button class="secondary retry-baseline" data-action="retry-baseline">再挑戰同一基準</button></section>`
 }
 

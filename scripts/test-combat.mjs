@@ -14,7 +14,7 @@ try {
   const { CX, CY } = await server.ssrLoadModule('/src/space.ts')
   const { flankIntercept, interceptTime, relayArrival, INTERCEPT_RADIUS, REPAIR_WARD_DURATION } = await server.ssrLoadModule('/src/interception.ts')
   const { draftPreview } = await server.ssrLoadModule('/src/draft-preview.ts')
-  const { comparablePace, readWatchScore, recordWatch, timedSplit, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
+  const { comparablePace, readTideBook, readWatchScore, recordWatch, shelveTide, tideCode, tideSeed, timedSplit, watchScore } = await server.ssrLoadModule('/src/watch-record.ts')
   const { splitRecap, watchComparison } = await server.ssrLoadModule('/src/watch-report.ts')
   const dt = 1 / 60
   const origin = { x: CX + 90, y: CY }
@@ -563,6 +563,24 @@ try {
     const baseline = { ...best, splits: [{ ...current.splits[0], ms: 1250 }, { ...next, ms: 9000 }] }
     assert.match(watchComparison(current, baseline, false), /1／1 波更快.*累計 快 1.3 秒/)
     assert.doesNotMatch(watchComparison(current, old, false), /watch-pace-summary/)
+  })
+
+  check('來潮簿接續舊檔、淘汰未釘選航次，並以同指令的完整清敵時間判定同分', () => {
+    const baseline = { seed: 0, waves: 1, kills: 8, precision: 3,
+      splits: [{ wave: 1, loss: 0, precision: 3, combatMs: 9000, ms: 11000, order: undefined }] }
+    let book = readTideBook([null, baseline], baseline)
+    assert.deepEqual(book, [baseline])
+    for (let seed = 1; seed <= 8; seed++) book = shelveTide(book, { ...baseline, seed }, 0)
+    assert.deepEqual(book.map(tide => tide.seed), [8, 7, 6, 5, 4, 0])
+    const quick = { ...baseline, splits: [{ ...baseline.splits[0], combatMs: 8700 }] }
+    assert.equal(shelveTide(book, quick, 0)[0], quick)
+    assert.equal(recordWatch(quick, baseline), quick)
+    assert.equal(recordWatch(baseline, { ...quick, splits: [{ ...quick.splits[0], order: 'rapid' }] }), baseline)
+    assert.equal(recordWatch(baseline, { ...quick, splits: [{ ...quick.splits[0], combatMs: undefined }] }), baseline)
+    assert.equal(shelveTide(book, { ...baseline, waves: 0 }, 0), book)
+    assert.match(watchComparison(quick, baseline, true), /data-pace="ahead"/)
+    for (const seed of [0, 1234, 0xffffffff]) assert.equal(tideSeed(tideCode(seed).toLowerCase()), seed)
+    assert.equal(tideSeed('TW-0000-000G'), undefined)
   })
 
   check('開場戰術只在選卡時扣潮汐，潮幕先吸收塔損並在換波消失', () => {

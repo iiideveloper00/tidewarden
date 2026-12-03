@@ -9,7 +9,8 @@ import './tide-briefing.css'
 import { dailyOrders, settleOrders } from './daily-orders'
 import { openingBriefing, openingBudget, openingSelection, orderCards, orderSignal, orderStats, tideBriefing } from './tide-briefing'
 import { afterwaveText, hullDamageText, watchComparison, watchReport, splitRecap, nextWatchFocus, vanguardText } from './watch-report'
-import { recordWatch, timedSplit, watchScore, type WatchScore } from './watch-record'
+import { shelveTide, tideSeed, timedSplit, watchScore, type WatchScore } from './watch-record'
+import { deckTide, tideBookMarkup, tideCodeMarkup } from './tide-book'
 import { departureStatus, salvageCollection, supplyDock, watchRecap } from './salvage-dock'
 import { oathBattleStatus, oathDock, oathSelection } from './oath-dock'
 import { FIND_DUST, FIND_ORDER, FINDS } from './salvage'
@@ -81,7 +82,7 @@ let previewDepth = 0
 let lesson: ReturnType<typeof train> | undefined
 let drillsFrom: 'settings' | 'guide' = 'settings'
 let voyageCard: CardVoyage | undefined, preparedCard: File | undefined
-let reportView: { eyebrow: string; title: string; html: string; scroll: number; logOpen?: boolean } | undefined
+let reportView: { eyebrow: string; title: string; html: string; scroll: number; logOpen?: boolean; paceOpen?: boolean } | undefined
 let previousWatch: WatchScore | undefined
 let watchFromDeck = false
 let opener: HTMLButtonElement | undefined
@@ -291,6 +292,37 @@ function toast(msg: string) {
   clearTimeout(toastId)
   toastId = window.setTimeout(() => el.classList.remove('shown'), 2300)
 }
+let tideCodeReturn: { seed: number; scroll: number } | undefined
+function tideBook() {
+  modal('tide-book', '漂流燈塔 · 無盡守夜', '來潮簿', tideBookMarkup(save))
+}
+function showTideCode(seed: number) {
+  tideCodeReturn = page === 'tide-book' ? { seed, scroll: dialog.scrollTop } : undefined
+  rememberReport()
+  modal('tide-code', '無盡守夜', '分享這條來潮', tideCodeMarkup(seed))
+  $('.sheet-return button').textContent = tideCodeReturn ? '返回來潮簿' : '返回戰報'
+}
+body.addEventListener('submit', event => {
+  const form = event.target
+  if (!(form instanceof HTMLFormElement) || !form.matches('.tide-code-form') || game || page !== 'tide-book') return
+  event.preventDefault()
+  const input = $<HTMLInputElement>('#tide-code-entry')
+  const seed = tideSeed(input.value)
+  if (seed === undefined) {
+    $('#tide-code-error').textContent = '請輸入 TW-1234-ABCD 格式的潮碼。'
+    input.setAttribute('aria-invalid', 'true')
+    input.focus()
+    return
+  }
+  const rematch = save.tideBook.find(tide => tide.seed === seed)
+  launch('standard', { seed, rematch, fromDeck: true })
+})
+body.addEventListener('input', event => {
+  if (event.target instanceof HTMLInputElement && event.target.id === 'tide-code-entry') {
+    event.target.removeAttribute('aria-invalid')
+    $('#tide-code-error').textContent = ''
+  }
+})
 const medalQueue: Medal[][] = []
 let activeMedal: Medal[] | undefined
 let medalTimer = 0
@@ -624,9 +656,10 @@ async function finish(retired = false) {
       if (depthLimit(log) > previousDepth) notices.push('深潮 ' + depthLimit(log) + ' 已開放')
     }
     if (score) {
-      const best = save.bestTide
-      save.bestTide = recordWatch(best, score)
-      newWatchBest = best?.seed === score.seed && save.bestTide === score
+      const best = save.tideBook.find(tide => tide.seed === score.seed)
+      save.tideBook = shelveTide(save.tideBook, score, save.pinnedTide)
+      save.bestTide = save.tideBook[0]
+      newWatchBest = best !== undefined && save.bestTide === score
       save.records.bestWatch = Math.max(save.records.bestWatch, voyage.bestClean)
       for (const kind of FIND_ORDER) save.records.finds[kind] += voyage.finds[kind]
     }
@@ -690,7 +723,8 @@ async function finish(retired = false) {
     <p class="salvage-line">${icon('archive', 16)}擊破 ${r.elites} 隻菁英 · 收入含寶箱星塵 ${r.lootDust}</p>
     <div class="report-chips">${combatChips(r)}</div>${damageChart(r.weapons,'本局武器傷害')}
     ${voyageMedals.length ? '<details class="awards-report"><summary>'+icon('star',17)+' 本航次獲得 '+voyageMedals.length+' 枚勳章<span>＋'+voyageMedals.reduce((sum,m)=>sum+m.dust,0)+' 星塵</span></summary>'+voyageMedals.map(m=>'<p>'+icon(m.icon,16)+m.title+'<b>'+(m.skin ? CORES[m.skin].name+'光核 · ' : '')+'＋'+m.dust+'</b></p>').join('')+'</details>' : ''}
-    ${voyage.passage || score ? '<div class="report-extras">'+share+'<button class="secondary" data-action="home">返回甲板</button></div>' : ''}${actions}`,
+    ${voyage.passage || score ? '<div class="report-extras">'+share+'<button class="secondary" data-action="home">返回甲板</button></div>' : ''}
+    ${score ? '<button class="secondary report-tide-code" data-action="report-tide-code">'+icon('share',16)+'分享來潮潮碼</button>' : ''}${actions}`,
     false,
   )
 }
@@ -698,6 +732,7 @@ function rememberReport() {
   if (page !== 'result' || !reportView) return
   reportView.scroll = dialog.scrollTop
   reportView.logOpen = body.querySelector<HTMLDetailsElement>('.watch-log')?.open
+  reportView.paceOpen = body.querySelector<HTMLDetailsElement>('.pace-breakdown')?.open
 }
 async function previewCard() {
   if (!voyageCard || !reportView) return
@@ -732,6 +767,19 @@ async function previewCard() {
   }
 }
 function back() {
+  if (page === 'tide-code') {
+    const previous = tideCodeReturn
+    tideCodeReturn = undefined
+    if (game && reportView) restoreReport('report-tide-code')
+    else {
+      tideBook()
+      if (previous) {
+        dialog.scrollTop = previous.scroll
+        $('[data-action="book-code"][data-id="'+previous.seed+'"]')?.focus({ preventScroll:true })
+      }
+    }
+    return
+  }
   if (page === 'draft-return' && game?.phase === 'upgrade') {
     upgrades(true)
     restoreDraftView(draftView)
@@ -918,6 +966,8 @@ function restoreReport(trigger: string) {
   modal('result', view.eyebrow, view.title, view.html, false)
   const log = body.querySelector<HTMLDetailsElement>('.watch-log')
   if (log) log.open = !!view.logOpen
+  const pace = body.querySelector<HTMLDetailsElement>('.pace-breakdown')
+  if (pace && view.paceOpen !== undefined) pace.open = view.paceOpen
   dialog.scrollTop = view.scroll
   body.querySelector<HTMLElement>('[data-action="'+trigger+'"]')?.focus({ preventScroll:true })
 }
@@ -940,7 +990,7 @@ function start(m: Voyage) {
   if (save.training === 'new' && m!=='zen') practice(m)
   else launch(m)
 }
-function launch(m: Voyage, { rematch, fromDeck = false }: { rematch?: WatchScore; fromDeck?: boolean } = {}) {
+function launch(m: Voyage, { rematch, fromDeck = false, seed }: { rematch?: WatchScore; fromDeck?: boolean; seed?: number } = {}) {
   if (typeof m === 'object' && (!sectorOpen(save.campaign, m.sector) || m.depth < 0 || m.depth > depthLimit(save.campaign))) return
   if (typeof m === 'object') route = { ...m }
   holdMedal()
@@ -959,7 +1009,7 @@ function launch(m: Voyage, { rematch, fromDeck = false }: { rematch?: WatchScore
   lastHud = ''
   voyageMedals = []
   preparedCard = voyageCard = reportView = undefined
-  game = new Game(save, sound, m, rematch?.seed)
+  game = new Game(save, sound, m, rematch?.seed ?? seed)
   recorder = new VoyageRecorder()
   recorder.capture(game)
   deck.hidden = true
@@ -1142,8 +1192,53 @@ document.addEventListener('click', async (e) => {
       }
       break
     case 'saved-tide':
-      if (!game && save.bestTide) launch('standard', { rematch: save.bestTide, fromDeck: true })
+      if (!game) {
+        const rematch = deckTide(save)
+        if (rematch) launch('standard', { rematch, fromDeck: true })
+      }
       break
+    case 'tide-book':
+      if (!game) tideBook()
+      break
+    case 'book-retry':
+    case 'book-pin':
+    case 'book-code': {
+      if (game || page !== 'tide-book') break
+      const entry = save.tideBook.find(tide => String(tide.seed) === id)
+      if (!entry) break
+      if (a === 'book-retry') launch('standard', { rematch: entry, fromDeck: true })
+      else if (a === 'book-code') showTideCode(entry.seed)
+      else {
+        await editProfile(() => {
+          if (save.tideBook.some(tide => tide.seed === entry.seed))
+            save.pinnedTide = save.pinnedTide === entry.seed ? undefined : entry.seed
+        })
+        if (page === 'tide-book') {
+          tideBook()
+          $('[data-action="book-pin"][data-id="'+id+'"]')?.scrollIntoView({ block:'nearest' })
+        }
+      }
+      break
+    }
+    case 'report-tide-code':
+      if (page === 'result' && game?.mode === 'standard') showTideCode(game.seed)
+      break
+    case 'copy-tide-code': {
+      if (page !== 'tide-code') break
+      const input = $<HTMLInputElement>('#tide-code-value')
+      const status = $('#tide-copy-status')
+      try {
+        await navigator.clipboard.writeText(input.value)
+        status.textContent = '已複製潮碼'
+      } catch {
+        if (input.isConnected) {
+          input.focus()
+          input.select()
+          status.textContent = '潮碼已選取，可手動複製。'
+        }
+      }
+      break
+    }
     case 'retry-baseline':
       if (page === 'result' && game?.canCounterCurrent && previousWatch)
         launch(game.passage ?? 'standard', { rematch: previousWatch, fromDeck: watchFromDeck })
