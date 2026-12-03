@@ -5,10 +5,10 @@ const server = await createServer({server:{middlewareMode:true,hmr:false,watch:n
 try {
   const load = name=>server.ssrLoadModule('/src/'+name+'.ts')
   const { Game } = await load('game')
-  const { weeklyTrial, emptyRecords, enterRecord, readRecords } = await load('voyages')
+  const { weeklyTrial, emptyRecords, enterRecord, readRecords, bestSprintPlan } = await load('voyages')
   const { VoyageRecorder } = await load('replay')
   const { ROTATION } = await load('encounters')
-  const { SPRINT_BOSS, SPRINT_KITS, SPRINT_KIT_IDS, SPRINT_SEED, sprintRank, sprintPracticeKey, sprintMedalTarget } = await load('sprint')
+  const { SPRINT_BOSS, SPRINT_KITS, SPRINT_KIT_IDS, SPRINT_SEED, sprintRank, sprintPracticeKey, sprintMedalTarget, sprintCombinations } = await load('sprint')
   const { sprintReport } = await load('sprint-dock')
   const { daily } = await load('data')
   const { Soundscape } = await load('audio')
@@ -74,6 +74,17 @@ try {
     assert.ok(enterRecord(sprintRecords, key, clear)?.best)
     assert.ok(!enterRecord(sprintRecords, key, { ...clear, ms: ms + 1, splits: [...splits.slice(0, 2), ms + 1] })?.best)
     assert.deepEqual(readRecords(sprintRecords).boards[key][0], clear)
+    const combinationsForKit = sprintCombinations(kit, 3)
+    assert.deepEqual(new Set(combinationsForKit.map(picks => sprintPracticeKey(kit, 3, picks))), combinations)
+    const withPlan = { ...clear, sprintPicks: combinationsForKit[0] }
+    assert.deepEqual(readRecords({ boards: { [key]: [withPlan] } }).boards[key][0], withPlan)
+    const legacyBest = { ...clear, ms: ms - 1, splits: [...splits.slice(0, 2), ms - 1] }
+    const mixed = readRecords({ boards: { [key]: [withPlan, legacyBest] } })
+    assert.deepEqual(mixed.boards[key][0], legacyBest)
+    assert.deepEqual(bestSprintPlan(mixed, kit), withPlan)
+    for (const malformed of [[], ['invalid', 'invalid'], [null, 'shield'], [...withPlan.sprintPicks].reverse()]) {
+      assert.deepEqual(readRecords({ boards: { [key]: [{ ...clear, sprintPicks: malformed }] } }).boards[key][0], clear)
+    }
     console.log('✓ 疾潮短航 · ' + kit + ' · ' + ms + ' 毫秒 · ' + sprintRank(ms))
   }
   assert.equal(sprintRank(24000), '金燈')

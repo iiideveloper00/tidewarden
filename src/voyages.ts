@@ -4,7 +4,7 @@ import { periodKey } from './journal'
 import { SECTORS, type Passage } from './campaign'
 import { FIND_ORDER, type SalvageKind } from './salvage'
 import { readOrderLedger, type OrderLedger } from './daily-orders'
-import { isSprintKit, SPRINT_KITS, SPRINT_WAVES } from './sprint'
+import { isSprintKit, SPRINT_KITS, SPRINT_WAVES, validSprintPicks } from './sprint'
 
 export type Special = 'rush' | 'weekly' | 'zen' | 'sprint'
 export type Voyage = 'standard' | 'daily' | Special | Passage
@@ -44,7 +44,7 @@ export function stopwatch(ms: number) {
   const centis = Math.floor(ms / 10)
   return Math.floor(centis/6000) + ':' + String(Math.floor(centis/100)%60).padStart(2,'0') + '.' + String(centis%100).padStart(2,'0')
 }
-export interface Entry { ms:number; waves:number; kills:number; day:string; cleared:boolean; splits?:number[] }
+export interface Entry { ms:number; waves:number; kills:number; day:string; cleared:boolean; splits?:number[]; sprintPicks?:string[] }
 export interface Records {
   boards: Record<string,Entry[]>
   rushProgress: number
@@ -55,6 +55,8 @@ export interface Records {
 }
 export const emptyRecords = (): Records => ({ boards:{}, rushProgress:0, zenVisits:0, bestWatch:0, finds:{net:0, spool:0, ray:0}, dailyOrders:{} })
 export const isSprintBoard = (key: string) => key.startsWith('sprint/') && isSprintKit(key.slice(7))
+export const bestSprintPlan = (records: Records, kit: string) =>
+  records.boards['sprint/' + kit]?.find(entry => entry.sprintPicks)
 const validKey = /^(rush|zen|standard|(daily|weekly)\/\d{4}-\d{2}-\d{2}|map\/[0-4]\/(10|[0-9]))$/
 const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 function compare(key: string, a: Entry, b: Entry) {
@@ -82,6 +84,8 @@ export function readRecords(raw?: Partial<Records> | null) {
       const entry:Entry = {ms:e.ms,waves:e.waves,kills:e.kills,day:e.day,cleared:e.cleared}
       if ((key==='rush' || sprint) && Array.isArray(e.splits) && e.splits.length===(sprint ? SPRINT_WAVES.length : ROTATION.length)
         && e.splits.every((t,i,a)=>whole(t) && t>(a[i-1] ?? 0)) && e.splits.at(-1)===e.ms) entry.splits=e.splits
+      const kit = sprint ? key.slice(7) : ''
+      if (isSprintKit(kit) && validSprintPicks(kit, e.sprintPicks)) entry.sprintPicks = [...e.sprintPicks]
       return entry
     })
   }

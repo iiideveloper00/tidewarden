@@ -32,8 +32,8 @@ def verify(page, url, kit, relative, screens):
         if screens:
             page.screenshot(path=str(screens / f'{kit}-{name}.png'), animations='disabled')
 
-    button('special').tap()
-    button('special', 'sprint').tap()
+    expect(button('sprint-dock')).to_be_in_viewport(ratio=1)
+    button('sprint-dock').tap()
     button('sprint-kit', kit).tap()
     expect(button('sprint-kit', kit)).to_have_attribute('aria-pressed', 'true')
     for action in modal.locator('.voyage-tabs button, .sprint-kits button, .dock-pair button').all():
@@ -104,17 +104,29 @@ def verify(page, url, kit, relative, screens):
     best = save['records']['boards'][key][0]
     assert save['dust'] > 390 and save['talents']['armor'] == 4
     assert best['cleared'] and best['waves'] == 3 and best['splits'][-1] == best['ms']
+    assert len(best['sprintPicks']) == 2
+    expect(modal.locator('.sprint-summary li').last).to_contain_text('補給')
     button('boards').tap()
     expect(modal.locator('#board-select')).to_have_value(key)
     expect(modal.locator('.ranking li')).to_have_count(1)
     modal.locator('.sheet-return button').tap()
     button('again').tap()
     expect(page.locator('#field-pace')).to_contain_text('距累計基準')
+    clear_wave(1)
+    expect(modal.locator('.card-slot[aria-pressed=true]')).to_have_attribute('data-id', best['sprintPicks'][0])
+    expect(button('launch-wave')).to_be_enabled()
+    modal.locator('.card-slot').last.tap()
+    expect(modal.locator('.card-slot').last).to_have_attribute('aria-pressed', 'true')
+    button('launch-wave').tap()
+    clear_wave(2)
+    expect(modal.locator('.card-slot[aria-pressed=true]')).to_have_attribute('data-id', best['sprintPicks'][1])
+    button('launch-wave').tap()
+    expect(page.locator('#field-pace')).to_contain_text(re.compile(r'[金銀銅]燈'))
     button('pause').tap()
     button('retire').tap()
     expect(modal.locator('.sprint-summary')).to_contain_text('短航未完成')
     assert read()['records']['boards'][key] == [best]
-    button('sprint-practice', '1').tap()
+    button('sprint-practice', '3').tap()
     expect(modal).to_have_attribute('data-page', 'sprint-practice')
     modal.locator('.sheet-return button').tap()
     expect(modal.locator('.sprint-summary')).to_contain_text('短航未完成')
@@ -167,15 +179,38 @@ def verify(page, url, kit, relative, screens):
     page.reload(wait_until='domcontentloaded')
     assert read()['records']['boards'][key] == [best]
     assert read()['talents']['armor'] == 4
-    button('special').tap()
-    button('special', 'sprint').tap()
-    button('sprint-kit', kit).tap()
+    expect(button('sprint-dock')).to_contain_text('燈' if best['ms'] <= 55000 else '通航')
+    button('sprint-dock').tap()
+    expect(button('sprint-kit', kit)).to_have_attribute('aria-pressed', 'true')
+    expect(button('sprint-best')).to_be_visible()
     modal.locator('.sprint-practice-pick summary').tap()
     button('sprint-practice', str(wave)).tap()
     if wave > 1:
         expect(modal).to_contain_text('尚無演練紀錄')
         modal.locator('.sprint-practice-cards').first.locator('button').last.tap()
     expect(modal).to_contain_text('這套最佳')
+    if wave > 1:
+        compare = modal.locator('.sprint-comparison')
+        compare.locator('summary').tap()
+        rows = compare.locator('button')
+        expect(rows).to_have_count(3 if wave == 2 else 9)
+        expect(button('sprint-practice-start', str(wave))).to_be_in_viewport(ratio=1)
+        expect(rows.first).to_contain_text('最快')
+        expect(rows.last).to_contain_text('未清場')
+        rows.last.tap()
+        expect(button('sprint-practice-start', str(wave))).to_be_in_viewport(ratio=1)
+        expect(compare).to_have_attribute('open', '')
+        expect(rows.last).to_have_attribute('aria-pressed', 'true')
+        expect(modal.locator('.personal-line')).to_contain_text('尚無演練紀錄')
+        rows.first.tap()
+        expect(modal.locator('.personal-line')).to_contain_text('這套最佳')
+        assert rows.first.bounding_box()['height'] >= 44
+        assert modal.evaluate('d => d.scrollWidth <= d.clientWidth + 1')
+        capture('comparison')
+    modal.locator('.sheet-return button').tap()
+    button('sprint-best').tap()
+    clear_wave(1)
+    expect(modal.locator('.card-slot[aria-pressed=true]')).to_have_attribute('data-id', best['sprintPicks'][0])
     print(f'{kit} · {best["splits"]} ms · 離線通航、停表、逐波戰報、第 {wave} 波演練、重置及存檔隔離通過', flush=True)
 
 

@@ -31,6 +31,31 @@ export function sprintPracticeLoadout(kit: SprintKit, wave: SprintWave, picks: r
 export const SPRINT_KIT_IDS = Object.keys(SPRINT_KITS) as SprintKit[]
 export const isSprintKit = (id: string): id is SprintKit => Object.hasOwn(SPRINT_KITS, id)
 
+const KIT_KEY = 'tidewarden.sprint-kit.v1'
+export function readSprintKit(): SprintKit {
+  try {
+    const kit = localStorage.getItem(KIT_KEY)
+    if (kit && isSprintKit(kit)) return kit
+  } catch { /* Use the default kit when storage is unavailable. */ }
+  return 'lance'
+}
+
+export function storeSprintKit(kit: SprintKit) {
+  try { localStorage.setItem(KIT_KEY, kit) }
+  catch { /* The selected kit still applies to this session. */ }
+}
+
+export function validSprintPicks(kit: SprintKit, picks: unknown): picks is string[] {
+  return Array.isArray(picks) && picks.length === 2 && SPRINT_KITS[kit].drafts.every((options, i) =>
+    (options as readonly string[]).includes(picks[i]))
+}
+
+export function sprintCombinations(kit: SprintKit, wave: SprintWave): string[][] {
+  if (wave === 1) return [[]]
+  const [first, second] = SPRINT_KITS[kit].drafts
+  return first.flatMap(card => wave === 2 ? [[card]] : second.map(next => [card, next]))
+}
+
 const PRACTICE_KEY = 'tidewarden.sprint-practice.v1'
 export const sprintPracticeKey = (kit: SprintKit, wave: SprintWave, picks: readonly string[]) =>
   [kit, wave, ...sprintPracticeLoadout(kit, wave, picks)].join('/')

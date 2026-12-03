@@ -58,11 +58,14 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
       (cleared === undefined || !combat)
     const now = Math.round(g.time * 1000)
     const practice = g.sprintPractice !== undefined
-    const rank = g.mode === 'sprint' && !practice && g.wave === SPRINT_WAVES.length
-      ? sprintMedalTarget(now, sprintMark) : undefined
+    const finalSprint = g.mode === 'sprint' && !practice && g.wave === SPRINT_WAVES.length
+    const rank = finalSprint ? sprintMedalTarget(now, sprintMark) : undefined
+    const parallelRank = finalSprint && !rank ? sprintMedalTarget(now) : undefined
+    const secondsLeft = (ms: number) => (Math.ceil(ms / 100) / 10).toFixed(1)
     const sprintRemaining = (rank?.ms ?? sprintMark ?? 0) - now
     const sprintLabel = sprintMark === undefined && !rank ? '' : sprintRemaining >= 0
-      ? (rank ? '距' + rank.name + '截止 ' : practice ? '距演練最佳 ' : '距累計基準 ') + (Math.ceil(sprintRemaining / 100) / 10).toFixed(1) + ' 秒'
+      ? (rank ? '距' + rank.name + '截止 ' : practice ? '距演練最佳 ' : '距累計基準 ') + secondsLeft(sprintRemaining) + ' 秒'
+        + (parallelRank ? ' · ' + parallelRank.name + ' ' + secondsLeft(parallelRank.ms - now) + ' 秒' : '')
       : (practice ? '較演練最佳 ' : '累計較基準 ') + sprintDelta(-sprintRemaining)
     const label = g.phase !== 'battle' || rejoining ? '' : sprintMark !== undefined || rank
       ? sprintLabel
@@ -76,7 +79,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
       pace.textContent = label
       pace.hidden = !label
     }
-    const state = sprintMark !== undefined || rank ? sprintRemaining < -50 ? 'late' : sprintRemaining < 3000 ? 'closing' : 'live'
+    const sprintClosing = Math.min(sprintRemaining, parallelRank ? parallelRank.ms - now : Infinity) < 3000
+    const state = sprintMark !== undefined || rank ? sprintRemaining < -50 ? 'late' : sprintClosing ? 'closing' : 'live'
       : cleared !== undefined && combat ? remaining >= 50 ? 'ahead' : remaining <= -50 ? 'late' : 'even'
       : remaining < 0 && target !== undefined ? 'late' : closing ? 'closing' : 'live'
     if (pace.dataset.state !== state) pace.dataset.state = state

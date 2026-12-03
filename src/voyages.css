@@ -30,6 +30,18 @@
 .sprint-practice-cards { min-inline-size:0; margin:8px 0; padding:4px 0 0; border:0; }
 .sprint-practice-cards legend { padding:0 0 3px; color:#c6e2dd; font-size:.88rem; }
 .sprint-practice-cards button { padding-inline:4px; line-height:1.25; }
+.sprint-comparison summary b { margin-inline-start:8px; font-size:.8em; color:#c5d9d9; }
+.sprint-comparison-row.secondary {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px;
+  width:100%; min-height:46px; margin-bottom:5px; padding:8px 10px; text-align:left;
+  font-size:.86rem; line-height:1.35;
+}
+.sprint-comparison-row strong { font-variant-numeric:tabular-nums; }
+.sprint-comparison-row[aria-pressed=true] { color:#bdfff0; background:#234740; border-color:#87d7c1; }
+.sprint-comparison[open] + .sprint-practice-launch {
+  position:sticky; bottom:0; z-index:2; padding:3px 0 max(5px, env(safe-area-inset-bottom));
+  border-top:1px solid #3c575c; background:#101f29;
+}
 .sprint-goals { display:flex; flex-wrap:wrap; gap:6px; font-size:.81rem; color:#c5d9d9; }
 .sprint-goals span { padding:4px 7px; border-radius:4px; background:#213341; }
 .sprint-goals span:first-child { color:#ffdb9b; }
