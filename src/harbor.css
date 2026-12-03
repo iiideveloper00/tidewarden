@@ -125,6 +125,9 @@ dialog.sheet { scroll-padding-block:12px calc(52px + env(safe-area-inset-bottom)
 .lesson-steps { flex:none; display:flex; margin:0; padding:10px 14px; gap:6px; list-style:none; background:#11212d; }
 .lesson-steps li { flex:1; padding:6px 0 8px; border-bottom:2px solid #53616c; color:#b1c1c4; font-size:.78rem; text-align:center; }
 .lesson-steps b { font:600 .71rem var(--mono); margin-right:4px; }
+.lesson-tide { position:absolute; top:10px; left:50%; translate:-50%; display:grid; gap:4px; width:min(190px, 70%); padding:6px 10px; border:1px solid #45666b; border-radius:7px; background:#102633; color:#d8f3ed; font-size:.84rem; pointer-events:none; }
+.lesson-tide label { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; }
+.lesson-tide progress { width:100%; height:6px; accent-color:#94e6dc; }
 .lesson-steps .passed { color:#9edbcf; border-color:#80b7a8; }
 .lesson-steps [aria-current=step] { color:#ffe0a1; border-color:#eec781; font-weight:750; }
 .lesson-field { flex:1; min-height:0; position:relative; overflow:hidden; background:#0c1824; }
@@ -170,6 +173,9 @@ dialog.sheet { scroll-padding-block:12px calc(52px + env(safe-area-inset-bottom)
 .lesson-card span { display:grid; flex:1; gap:3px; }
 .lesson-card strong { color:#f4ecda; font-size:1rem; }
 .lesson-card small { color:#c2d8d2; font-size:.83rem; line-height:1.45; }
+.lesson-card b { visibility:hidden; color:#ffe0a1; }
+.lesson-card[aria-pressed=true] { border-color:#eec781; background:#2d3d3e; }
+.lesson-card[aria-pressed=true] b { visibility:visible; }
 .training-screen #dialog-body[data-lesson="2"] { overflow:auto; }
 .training-screen #dialog-body[data-lesson="2"] .lesson-field { min-height:0; }
 .color-assist { --mint:#a2dfff; }

@@ -653,7 +653,7 @@ export class Renderer {
           }
           continue
         }
-        if (hostile && hot && !this.practice && g.phase === 'battle') {
+        if (hostile && hot && g.phase === 'battle') {
           const t = interceptTime(p)
           if (t < crossingTime) {
             crossing = p

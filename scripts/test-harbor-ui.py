@@ -1,5 +1,6 @@
 """Exercise first launch, paused replay and PNG export with real Chromium touch events."""
 import argparse
+import math
 import struct
 import time
 from playwright.sync_api import expect, sync_playwright
@@ -15,14 +16,48 @@ def drag(session, x, y, dx, dy):
     touch("touchEnd", [])
 
 
-def complete_lesson(page, session, pick='split', double_tap=False):
-    field = page.locator(".lesson-field canvas[tabindex]").bounding_box()
-    x = field["x"] + field["width"] * .64
-    y = field["y"] + field["height"] * .72
-    drag(session, x, y, -58, 0)
+def complete_lesson(page, session, pick='split', double_tap=False, retry='', control='relative'):
+    field = page.locator(".lesson-field canvas[tabindex]")
+    position = (87 * math.cos(-math.pi * .22), 87 * math.sin(-math.pi * .22))
+
+    def aim(target):
+        nonlocal position
+        box = field.bounding_box()
+        scale = min(box["width"] / 400, box["height"] / 620)
+        if control != 'relative':
+            x = box["x"] + box["width"] / 2 + target[0] * scale
+            y = box["y"] + box["height"] / 2 + (target[1] + 6.2) * scale
+            if control == 'offset':
+                x += 18
+                y += 58
+            drag(session, x + 20, y, -20, 0)
+            return
+        x = box["x"] + box["width"] * .36
+        y = box["y"] + box["height"] * .68
+        dx, dy = ((dest - start) * scale / 1.35 for start, dest in zip(position, target))
+        drag(session, x, y, dx, dy)
+        position = target
+
+    aim((-50, -55))
     page.locator('[data-lesson="1"] .lesson-field').wait_for()
-    drag(session, x, y, 0, -min(110, field["height"] * .36))
+    aim((0, -145))
+    confirm = page.locator('[data-lesson="equip"]')
+    expect(confirm).to_be_disabled()
+    page.locator('[data-pick="power"]').tap()
     page.locator(f'[data-pick="{pick}"]').tap()
+    expect(page.locator('[data-pick][aria-pressed="true"]')).to_have_attribute('data-pick', pick)
+    confirm.tap()
+    charge = page.locator('#lesson-charge')
+    expect(charge).to_have_attribute('value', '95')
+    if retry == 'inner':
+        aim((90, 0))
+        expect(page.locator('#lesson-tip')).to_contain_text('擋住了')
+        expect(charge).to_have_attribute('value', '95')
+    if retry == 'miss':
+        expect(page.locator('#lesson-tip')).to_contain_text('這發漏過了')
+        expect(charge).to_have_attribute('value', '95')
+    aim((148, 0))
+    expect(charge).to_have_attribute('value', '100')
     if double_tap:
         canvas = page.locator('.lesson-field canvas[tabindex]').bounding_box()
         point = (round(canvas['x'] + canvas['width'] / 2), round(canvas['y'] + canvas['height'] / 2))
@@ -30,7 +65,8 @@ def complete_lesson(page, session, pick='split', double_tap=False):
         page.touchscreen.tap(*point)
     else:
         page.locator('[data-lesson="burst"]').tap()
-    page.locator('[data-lesson="4"] [data-lesson="exit"]').tap()
+    expect(page.locator('.lesson-seal')).to_be_visible()
+    page.locator('[data-lesson="5"] [data-lesson="exit"]').tap()
 
 
 def profile(page):
@@ -42,6 +78,7 @@ def verify(browser, url):
                                   has_touch=True, is_mobile=True, accept_downloads=True)
     page = context.new_page()
     session = context.new_cdp_session(page)
+    session.send('Emulation.setSafeAreaInsetsOverride', {'insets': {'top': 44, 'bottom': 34}})
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
 
@@ -52,7 +89,7 @@ def verify(browser, url):
     page.goto(url)
     tap("map")
     tap("campaign-start")
-    complete_lesson(page, session)
+    complete_lesson(page, session, retry='miss')
     tap("pause")
     before = profile(page)
     assert before["training"] == "complete" and before["runs"] == 0
@@ -61,10 +98,12 @@ def verify(browser, url):
     page.locator('[data-setting="quietLight"]').check()
     page.locator('[data-setting="colorAssist"]').check()
     tap("practice")
-    complete_lesson(page, session, 'power', double_tap=True)
+    complete_lesson(page, session, 'power', double_tap=True, retry='inner')
     assert profile(page)["journal"] == before["journal"]
+    page.locator('label:has([data-setting="control"][value="offset"])').tap()
     tap("practice")
-    complete_lesson(page, session, 'shield')
+    complete_lesson(page, session, 'shield', control='offset')
+    page.locator('label:has([data-setting="control"][value="relative"])').tap()
     page.locator(".sheet-return button").tap()
     tap("resume")
     tap("pause")
