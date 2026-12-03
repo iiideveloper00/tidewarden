@@ -1,0 +1,144 @@
+"""Play a production short voyage with touch controls at 390×844."""
+import argparse
+import math
+import re
+import time
+from pathlib import Path
+
+from playwright.sync_api import TimeoutError, expect, sync_playwright
+
+from pilot_voyage import DIRECTIONS, KEY, make_helm
+
+
+def verify(page, url, kit, relative, screens):
+    page.add_init_script("""if (!localStorage.getItem('tidewarden.harbor.v1')) {
+      localStorage.setItem('tidewarden.harbor.v1', JSON.stringify({
+        dust: 390, training: 'skipped', typeSize: 'larger', talents: {armor: 4},
+        control: %s, muted: true
+      }))
+    }""" % ('"relative"' if relative else '"direct"'))
+    page.goto(url)
+    page.wait_for_function('!!navigator.serviceWorker.controller')
+    page.context.set_offline(True)
+    modal = page.locator('dialog[open]')
+
+    def button(action, value=None):
+        selector = f'button[data-action="{action}"]'
+        if value:
+            selector += f'[data-id="{value}"]'
+        return page.locator(selector + ':visible').first
+
+    def capture(name):
+        if screens:
+            page.screenshot(path=str(screens / f'{kit}-{name}.png'), animations='disabled')
+
+    button('special').tap()
+    button('special', 'sprint').tap()
+    button('sprint-kit', kit).tap()
+    expect(button('sprint-kit', kit)).to_have_attribute('aria-pressed', 'true')
+    for action in modal.locator('.voyage-tabs button, .sprint-kits button, .dock-pair button').all():
+        assert action.bounding_box()['height'] >= 44
+    expect(button('special-start', 'sprint')).to_be_in_viewport(ratio=1)
+    assert modal.evaluate('d => d.scrollWidth <= d.clientWidth + 1')
+    capture('dock')
+    button('special-start', 'sprint').tap()
+    expect(page.locator('#hud-hp')).to_have_text('100 / 100')
+    move = make_helm(page, relative)
+    for wave, name in enumerate(['破浪', '換舷', '斬冠'], 1):
+        expect(page.locator('#mode-signal')).to_contain_text(name)
+        if wave == 3:
+            expect(page.locator('#field-pace')).to_contain_text(re.compile(r'距[金銀銅]燈截止'))
+        if wave == 1:
+            button('pause').tap()
+            paused = page.locator('#mode-signal').text_content()
+            page.wait_for_timeout(450)
+            assert page.locator('#mode-signal').text_content() == paused
+            button('resume').tap()
+            capture('battle')
+        deadline = time.monotonic() + 48
+        step = 0
+        while not modal.count():
+            assert time.monotonic() < deadline, (kit, wave, 'clear timeout')
+            status = page.locator('#field-remaining').text_content()
+            bearing = re.search(r'([東南西北]+)方', status)
+            angle = DIRECTIONS.index(bearing[1]) * math.pi / 4 if bearing else step * .65
+            radius = 123 if bearing else 94
+            move(radius * math.cos(angle), radius * math.sin(angle))
+            burst = button('burst')
+            if not modal.count() and burst.is_enabled() and (wave == 3 or '殘敵' in status):
+                try:
+                    burst.tap(timeout=500)
+                except TimeoutError:
+                    if not modal.count() and burst.is_enabled():
+                        raise
+            page.wait_for_timeout(145)
+            step += 1
+        if wave < 3:
+            expect(modal).to_have_attribute('data-page', 'upgrade')
+            expect(modal.locator('#draft-forecast')).to_contain_text(re.compile(r'0:\d\d\.\d\d'))
+            expect(modal.locator('.card-slot')).to_have_count(3)
+            modal.locator('.card-slot').first.tap()
+            button('launch-wave').tap()
+    expect(modal.locator('#dialog-title')).to_have_text('短航通關')
+    expect(modal.locator('.sprint-summary li')).to_have_count(3)
+    assert modal.evaluate('d => d.scrollWidth <= d.clientWidth + 1')
+    capture('result')
+    read = lambda: page.evaluate('k => JSON.parse(localStorage.getItem(k))', KEY)
+    save = read()
+    key = 'sprint/' + kit
+    best = save['records']['boards'][key][0]
+    assert save['dust'] > 390 and save['talents']['armor'] == 4
+    assert best['cleared'] and best['waves'] == 3 and best['splits'][-1] == best['ms']
+    button('boards').tap()
+    expect(modal.locator('#board-select')).to_have_value(key)
+    expect(modal.locator('.ranking li')).to_have_count(1)
+    modal.locator('.sheet-return button').tap()
+    button('again').tap()
+    expect(page.locator('#field-pace')).to_contain_text('距本段基準')
+    button('pause').tap()
+    button('retire').tap()
+    expect(modal.locator('.sprint-summary')).to_contain_text('短航未完成')
+    assert read()['records']['boards'][key] == [best]
+    button('sprint-rig').tap()
+    expect(button('sprint-kit', kit)).to_have_attribute('aria-pressed', 'true')
+    expect(modal.locator('.personal-line')).to_contain_text('個人最佳')
+    other = 'tide' if kit == 'twin' else 'twin'
+    button('sprint-kit', other).tap()
+    expect(modal.locator('.personal-line')).to_contain_text('尚無完航')
+    page.reload(wait_until='domcontentloaded')
+    assert read()['records']['boards'][key] == [best]
+    assert read()['talents']['armor'] == 4
+    print(f'{kit} · {best["splits"]} ms · 離線通航、停表、追速和各配裝紀錄通過', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--url', default='http://127.0.0.1:4173/')
+    parser.add_argument('--engine', choices=['chromium', 'webkit'], default='chromium')
+    parser.add_argument('--kit', choices=['lance', 'twin', 'tide'], default='lance')
+    parser.add_argument('--screens', type=Path)
+    args = parser.parse_args()
+    if args.screens:
+        args.screens.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as pw:
+        chrome = args.engine == 'chromium'
+        browser = getattr(pw, args.engine).launch(**({'channel': 'chrome'} if chrome else {}))
+        ctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                                  is_mobile=True, has_touch=True)
+        page = ctx.new_page()
+        if chrome:
+            ctx.new_cdp_session(page).send('Emulation.setSafeAreaInsetsOverride',
+                                           {'insets': {'top': 44, 'bottom': 34}})
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        verify(page, args.url, args.kit, chrome, args.screens)
+        assert not errors, errors
+        if chrome:
+            desktop = browser.new_page(viewport={'width': 1280, 'height': 900})
+            desktop.goto(args.url)
+            frame = desktop.locator('.phone-bezel iframe')
+            expect(frame).to_have_attribute('src', re.compile(r'[?&]phone=0'))
+            content = frame.content_frame
+            content.locator('button[data-action="special"]').click()
+            content.locator('button[data-action="special"][data-id="sprint"]').click()
+            expect(content.locator('button[data-action="special-start"]')).to_be_visible()

@@ -8,11 +8,57 @@ try {
   const { weeklyTrial, emptyRecords, enterRecord, readRecords } = await load('voyages')
   const { VoyageRecorder } = await load('replay')
   const { ROTATION } = await load('encounters')
+  const { SPRINT_BOSS, SPRINT_KITS, SPRINT_KIT_IDS, SPRINT_SEED, sprintRank } = await load('sprint')
   const { daily } = await load('data')
   const { Soundscape } = await load('audio')
   const profile={skin:0,talents:{focus:5,armor:5},campaign:{keeper:3},effects:false,haptics:false}
   const fresh = (mode,date='2026-12-01')=>new Game(profile,new Soundscape(),mode,undefined,daily(date))
   const ts=1/60
+  const sprintRecords = emptyRecords()
+  for (const kit of SPRINT_KIT_IDS) {
+    function sprint() {
+      const g = new Game(profile, new Soundscape(), 'sprint', 123, daily('2026-12-01'), kit)
+      assert.equal(g.seed, SPRINT_SEED)
+      assert.deepEqual(g.talents, {})
+      assert.equal(g.tide, 55)
+      assert.ok(SPRINT_KITS[kit].parts.every(id => g.lv(id) === 1))
+      while (g.time < 150 && g.phase === 'battle') {
+        const target = g.enemies.items.find(e => e.alive && e.boss < 0) ?? g.boss
+        if (target) g.move(target.x, target.y)
+        else if (g.reinforcementAngle !== undefined) {
+          const a = g.reinforcementAngle
+          g.targetAngle = a
+          g.targetRadius = 149
+        }
+        if (g.canBurst && (g.boss?.alive || g.wave === 2 && g.enemies.items.length >= 3)) g.burst()
+        g.step(ts)
+        if (g.phase === 'upgrade') {
+          const cards = SPRINT_KITS[kit].drafts[g.wave - 1]
+          assert.deepEqual(g.offers.map(card => card.id), cards)
+          assert.ok(g.choose(cards[0]))
+          if (g.wave === 2) assert.ok(g.crossfire && !g.surge)
+        }
+      }
+      assert.equal(g.phase, 'victory', kit + ' · ' + g.wave + ' · ' + g.hp)
+      assert.equal(g.defeatedBoss, SPRINT_BOSS)
+      assert.equal(g.sprintSplits.length, 3)
+      assert.ok(g.sprintSplits.every((ms, i, list) => ms > (list[i - 1] ?? 0)))
+      assert.equal(g.result().surgeDust, undefined)
+      return g.sprintSplits
+    }
+    const splits = sprint()
+    assert.deepEqual(splits, sprint())
+    const ms = splits.at(-1)
+    const key = 'sprint/' + kit
+    const clear = { day: '2026-12-01', ms, waves: 3, kills: 27, cleared: true, splits }
+    assert.equal(enterRecord(sprintRecords, key, { ...clear, waves: 2, cleared: false }), undefined)
+    assert.ok(enterRecord(sprintRecords, key, clear)?.best)
+    assert.ok(!enterRecord(sprintRecords, key, { ...clear, ms: ms + 1, splits: [...splits.slice(0, 2), ms + 1] })?.best)
+    assert.deepEqual(readRecords(sprintRecords).boards[key][0], clear)
+    console.log('✓ 疾潮短航 · ' + kit + ' · ' + ms + ' 毫秒 · ' + sprintRank(ms))
+  }
+  assert.equal(sprintRank(24000), '金燈')
+  assert.equal(sprintRank(24001), '銀燈')
   function fly(mode,date) {
     const g=fresh(mode,date), lineup=[],offers=[]
     const tape=new VoyageRecorder()

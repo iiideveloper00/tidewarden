@@ -17,6 +17,7 @@ import { BREACH_MULTIPLIER, BREACH_RIPOSTE_EXTENSION, BREACH_WINDOW, COUNTER_FLA
 import { HOSTILE_SLOW_RATE, PRECISION_BONUS, PRECISION_FLASH, REPAIR_WARD_DURATION, TIDE_RESERVE_MAX, hullArrival, isPrecisionIntercept } from './interception'
 import { WATCH_LOG_LIMIT } from './watch-record'
 import { OATH_DUST, OATHS, type OathId, type WatchOath } from './watch-oath'
+import { SPRINT_BOSS, SPRINT_KITS, SPRINT_SEED, SPRINT_WAVES, type SprintKit } from './sprint'
 import { RELAY_CAPACITY, RELAY_COLOR, RELAY_COST, RELAY_DURATION, RELAY_RADIUS, RELAY_REFUND, RELAY_SHIFT_EXTENSION, type RelayLight } from './relay'
 export { WATCH_LOG_LIMIT } from './watch-record'
 export type { Voyage } from './voyages'
@@ -200,11 +201,14 @@ export class Game {
   }
   get surge() { return !!this.activeSurge }
   get waveOrder() { return this.activeSurge }
-  get crossfire() { return this.activeSurge === 'crossfire' }
+  get crossfire() { return this.activeSurge === 'crossfire' || this.mode === 'sprint' && this.wave === 2 }
   get crossfireAngle() { return this.frontAngle + this.crossfireSide * Math.PI }
-  private hasOpeningFront(wave: number) { return !!this.passage && (wave === 2 || wave === 4) }
+  private hasOpeningFront(wave: number) {
+    return this.mode === 'sprint' ? wave <= 2 : !!this.passage && (wave === 2 || wave === 4)
+  }
   private entryAngle(index: number) {
     if (this.crossfire) return this.crossfireAngle
+    if (this.mode === 'sprint' && this.wave === 1) return this.frontAngle
     if (index < 3 && this.hasOpeningFront(this.wave)) return this.frontAngle
     if (index % 9 < 6 && frontAt(this.wave))
       return this.frontAngle + (Math.floor(index / 9) % 2) * Math.PI
@@ -263,7 +267,7 @@ export class Game {
   waveCleanTide = 0
   waveCleanReserve = 0
   get earnsCleanTide() { return this.mode === 'standard' || !!this.passage }
-  get canCounterCurrent() { return this.mode === 'standard' || !!this.passage }
+  get canCounterCurrent() { return this.mode === 'standard' || this.mode === 'sprint' || !!this.passage }
   relay?: RelayLight
   relayCatches = 0
   relayRefund = 0
@@ -565,7 +569,7 @@ export class Game {
   waveRecovered = 0
 
   get reservableUpgrades() {
-    return this.canCounterCurrent && (!this.passage || this.wave + 1 < FINAL_WAVE) ? this.offers.filter(card => card.rarity !== 'evolved' &&
+    return this.mode !== 'sprint' && this.canCounterCurrent && (!this.passage || this.wave + 1 < FINAL_WAVE) ? this.offers.filter(card => card.rarity !== 'evolved' &&
       card !== this.carriedUpgrade && card !== this.signatureCard && this.lv(card.id) < 5) : []
   }
   reserveUpgrade(id: string) {
@@ -576,6 +580,7 @@ export class Game {
   isCarriedUpgrade(card: Card) { return card === this.carriedUpgrade }
   private beforeSupply?: { cards: Card[]; track?: string }
   boss: Enemy | undefined
+  readonly sprintSplits: number[] = []
   private echoTime = -1
   constructor(
     readonly save: Save,
@@ -583,10 +588,11 @@ export class Game {
     readonly mode: Voyage,
     seed?: number,
     day = daily(),
+    readonly sprintKit: SprintKit = 'lance',
   ) {
     this.dailyKey = mode === 'daily' ? day.key : ''
     if (mode === 'weekly') this.trial = weeklyTrial(new Date(day.key+'T12:00:00'))
-    this.seed = seed ?? (this.trial?.seed ?? (mode === 'rush' ? 0x8b055 : this.dailyKey ? day.seed : crypto.getRandomValues(new Uint32Array(1))[0]))
+    this.seed = mode === 'sprint' ? SPRINT_SEED : seed ?? (this.trial?.seed ?? (mode === 'rush' ? 0x8b055 : this.dailyKey ? day.seed : crypto.getRandomValues(new Uint32Array(1))[0]))
     this.rand = random(this.seed)
     this.draftRandom = random(this.seed ^ 0xc531)
     this.fxRandom = random(this.seed ^ 0xe2f01)
@@ -613,6 +619,10 @@ export class Game {
     if (mode === 'rush') {
       for (const id of ['power','tempo','pierce']) this.equip(id)
       this.tide = 70
+    }
+    if (mode === 'sprint') {
+      for (const id of SPRINT_KITS[sprintKit].parts) this.equip(id)
+      this.tide = 55
     }
     if (mode === 'zen') {
       this.sea = new LanternSea(this.rand)
@@ -723,6 +733,7 @@ export class Game {
     if (this.wave % 5 === 0) this.total = Math.ceil(this.total * 0.4)
     this.nextElite = this.depth >= 7 ? 0 : this.wave >= 4 ? Math.floor(this.total * 0.38) : -1
     if (this.mode === 'rush') this.total = 0
+    if (this.mode === 'sprint') this.total = SPRINT_WAVES[this.wave - 1]?.count ?? 0
     this.budget = this.total
     if (this.trial?.barrage) {
       this.barrageIn = 3
@@ -744,6 +755,7 @@ export class Game {
     this.updateScore(0)
   }
   captainAt(wave: number) {
+    if (this.mode === 'sprint') return wave === SPRINT_WAVES.length ? SPRINT_BOSS : undefined
     return this.mode === 'rush' ? ROTATION[wave - 1] :
       wave % 5 === 0 ? this.trial?.boss ?? this.weather?.sector.boss ?? bossAt(wave) : undefined
   }
@@ -751,6 +763,8 @@ export class Game {
     return random(this.seed ^ Math.imul(wave, 0x45d9f3b))
   }
   private rosterAt(wave: number) {
+    const sprint = this.mode === 'sprint' ? SPRINT_WAVES[wave - 1] : undefined
+    if (sprint) return { pool: sprint.kinds, debut: sprint.kinds[0] }
     const roster = this.weather?.sector.kinds
     const pool = roster ? roster.slice(0, wave + 1) : SPECIES.flatMap((s, k) => s.wave <= wave ? [k] : [])
     const debut = roster
@@ -760,7 +774,7 @@ export class Game {
   }
   get nextThreat() {
     const wave = this.wave + 1
-    const order = this.surgeOffer ? this.surgeOrder : undefined
+    const order = this.mode === 'sprint' && wave === 2 ? 'crossfire' : this.surgeOffer ? this.surgeOrder : undefined
     const front = this.mode === 'rush' ? undefined : frontAt(wave)
     const openingFront = this.hasOpeningFront(wave)
     return {
@@ -953,7 +967,7 @@ export class Game {
     const interval = Math.max(0.28, 0.84 - this.wave * 0.017) * (1 - this.latePressure * 0.24)
     const escortSpacing = this.boss?.boss === 5 ? 1.4 : 1
     this.spawnTime = interval * (0.84 + this.encounters() * 0.32) * (1 + (count - 1) * 0.68) * escortSpacing
-      * (this.crossfire ? 0.48 : this.surge ? 0.6 : 1)
+      * (this.crossfire ? 0.48 : this.surge ? 0.6 : this.mode === 'sprint' ? 0.7 : 1)
   }
   private nearest(x: number, y: number, exclude = -1, max = Infinity) {
     let best: Enemy | undefined,
@@ -1712,6 +1726,7 @@ export class Game {
     return (this.passage && this.wave === FINAL_WAVE && this.defeatedBoss === this.weather?.sector.boss)
       || (this.trial && this.wave === TRIAL_WAVES && this.defeatedBoss === this.trial.boss)
       || (this.mode === 'rush' && this.bosses === ROTATION.length)
+      || (this.mode === 'sprint' && this.wave === SPRINT_WAVES.length && this.defeatedBoss === SPRINT_BOSS)
   }
   get finishingPassage() {
     return !!this.atDestination && this.budget === 0 && !this.enemies.items.some(e => e.alive)
@@ -1732,6 +1747,7 @@ export class Game {
       }
     }
     this.waves = this.wave
+    if (this.mode === 'sprint') this.sprintSplits.push(Math.round(this.time * 1000))
     if (this.surge) {
       this.surgeClears++
       if (this.crossfire) this.crossfireClears++
@@ -1761,6 +1777,13 @@ export class Game {
     this.phase = 'upgrade'
     this.waveRecovered = Math.min(this.maxHp - this.hp, this.waveRecovery())
     this.hp += this.waveRecovered
+    if (this.mode === 'sprint') {
+      const parts: readonly string[] = SPRINT_KITS[this.sprintKit].drafts[this.wave - 1]
+      this.offers = parts.map(id => CARDS.find(card => card.id === id)!)
+      this.audio.setScene('pause')
+      this.audio.play('upgrade')
+      return
+    }
     const deck = this.trial?.beam ? beamDeck : CARDS
     const reserved = this.signatureCard
     const choices = deck.filter(c => this.lv(c.id) < 5 && (!reserved ||

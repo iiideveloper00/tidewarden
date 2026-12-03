@@ -31,7 +31,7 @@ export function harborMarkup(save: Save, stored: boolean, day: ReturnType<typeof
       <button class="saved-tide tide-book-entry" data-action="tide-book"><i>${icon('book',20)}</i><span><strong>來潮簿</strong><small>重挑航次 · 輸入潮碼</small></span>${icon('chevron',16)}</button>
     </div>
     <section class="record" aria-label="守夜紀錄">${stat('wave','最高波次',deckNumber(save.best),format(save.best))}${stat('aim','累計擊破',deckNumber(save.kills),format(save.kills))}${stat('flag','守夜次數',deckNumber(save.runs),format(save.runs))}</section>
-    <button class="voyage-entry" data-action="special"><i>${icon('orbit',27)}</i><span><strong>特別航線</strong><small>首領連戰　潮汐試煉　禪模式</small></span>${icon('chevron',18)}</button>
+    <button class="voyage-entry" data-action="special"><i>${icon('orbit',27)}</i><span><strong>特別航線</strong><small>疾潮短航 · 首領連戰 · 潮汐試煉 · 禪模式</small></span>${icon('chevron',18)}</button>
     ${bookEntry(save)}<section class="modules"><div class="section-title"><div class="stripes"><i></i><i></i></div><h2>整備甲板</h2><div class="rule"></div></div>
       <button class="deck-crew" data-action="keepers">${keeperArt(save.campaign.keeper)}<span>守夜人名冊</span><small>現任 · ${KEEPERS[save.campaign.keeper].name}</small>${icon('chevron',16)}</button>
       <div class="module-grid">${moduleCard('daily', '每日挑戰', '今日潮型 · ' + day.name, 'daily')}${moduleCard('talent', '天賦星圖', '消耗星塵，強化永久天賦', 'talents')}${moduleCard('core', '光核工坊', '解鎖與裝配光核外型', 'cores')}</div>

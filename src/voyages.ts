@@ -4,10 +4,11 @@ import { periodKey } from './journal'
 import { SECTORS, type Passage } from './campaign'
 import { FIND_ORDER, type SalvageKind } from './salvage'
 import { readOrderLedger, type OrderLedger } from './daily-orders'
+import { isSprintKit, SPRINT_KITS, SPRINT_WAVES } from './sprint'
 
-export type Special = 'rush' | 'weekly' | 'zen'
+export type Special = 'rush' | 'weekly' | 'zen' | 'sprint'
 export type Voyage = 'standard' | 'daily' | Special | Passage
-export const names = { standard:'無盡守夜', daily:'每日挑戰', rush:'首領連戰', weekly:'潮汐試煉', zen:'禪模式' }
+export const names = { standard:'無盡守夜', daily:'每日挑戰', rush:'首領連戰', weekly:'潮汐試煉', zen:'禪模式', sprint:'疾潮短航' }
 export const voyageName = (m: Voyage) => typeof m === 'object' ? SECTORS[m.sector].name + ' · 深潮 ' + m.depth : names[m]
 export const TRIAL_WAVES = 5
 export const trials = [
@@ -36,6 +37,7 @@ export function boardKey(mode: Voyage, period = '') {
 export function boardName(key: string) {
   const [type,arg,depth] = key.split('/')
   if (type === 'map') return voyageName({sector:Number(arg),depth:Number(depth)})
+  if (type === 'sprint' && isSprintKit(arg)) return names.sprint + ' · ' + SPRINT_KITS[arg].name
   return names[type as keyof typeof names] + (arg ? ' · '+arg : '')
 }
 export function stopwatch(ms: number) {
@@ -52,10 +54,11 @@ export interface Records {
   dailyOrders: OrderLedger
 }
 export const emptyRecords = (): Records => ({ boards:{}, rushProgress:0, zenVisits:0, bestWatch:0, finds:{net:0, spool:0, ray:0}, dailyOrders:{} })
+export const isSprintBoard = (key: string) => key.startsWith('sprint/') && isSprintKit(key.slice(7))
 const validKey = /^(rush|zen|standard|(daily|weekly)\/\d{4}-\d{2}-\d{2}|map\/[0-4]\/(10|[0-9]))$/
 const whole = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
 function compare(key: string, a: Entry, b: Entry) {
-  if (key === 'rush') return a.ms - b.ms
+  if (key === 'rush' || isSprintBoard(key)) return a.ms - b.ms
   if (key === 'zen') return b.ms - a.ms || b.kills - a.kills
   return Number(b.cleared)-Number(a.cleared) || b.waves-a.waves || b.kills-a.kills || a.ms-b.ms
 }
@@ -70,12 +73,14 @@ export function readRecords(raw?: Partial<Records> | null) {
   }
   if (whole(raw?.rushProgress)) r.rushProgress = Math.min(ROTATION.length,raw.rushProgress)
   for (const [key,rows] of Object.entries(raw?.boards ?? {})) {
-    if (!validKey.test(key) || !Array.isArray(rows)) continue
+    const sprint = isSprintBoard(key)
+    if (!(validKey.test(key) || sprint) || !Array.isArray(rows)) continue
     const valid = rows.filter(e => e && whole(e.ms) && whole(e.waves) && whole(e.kills) && typeof e.cleared==='boolean'
-      && (key!=='rush' || e.cleared) && typeof e.day==='string' && /^\d{4}-\d{2}-\d{2}$/.test(e.day))
+      && (key!=='rush' || e.cleared) && (!sprint || e.cleared && e.waves === SPRINT_WAVES.length && e.ms > 0)
+      && typeof e.day==='string' && /^\d{4}-\d{2}-\d{2}$/.test(e.day))
     if (valid.length) r.boards[key] = valid.sort((a,b)=>compare(key,a,b)).slice(0,10).map(e=>{
       const entry:Entry = {ms:e.ms,waves:e.waves,kills:e.kills,day:e.day,cleared:e.cleared}
-      if (key==='rush' && Array.isArray(e.splits) && e.splits.length===ROTATION.length
+      if ((key==='rush' || sprint) && Array.isArray(e.splits) && e.splits.length===(sprint ? SPRINT_WAVES.length : ROTATION.length)
         && e.splits.every((t,i,a)=>whole(t) && t>(a[i-1] ?? 0)) && e.splits.at(-1)===e.ms) entry.splits=e.splits
       return entry
     })
@@ -86,7 +91,8 @@ export function enterRecord(r: Records, key: string, entry: Entry) {
   if (key === 'rush') {
     r.rushProgress = Math.max(r.rushProgress,entry.waves)
     if (!entry.cleared) return
-  } else if (key === 'zen' ? !entry.ms : !entry.kills && !entry.waves) return
+  } else if (isSprintBoard(key) ? !entry.cleared || entry.waves !== SPRINT_WAVES.length || !entry.ms
+    : key === 'zen' ? !entry.ms : !entry.kills && !entry.waves) return
   const rows = r.boards[key] ??= []
   const best = !rows.length || compare(key,entry,rows[0]) < 0
   rows.push(entry)

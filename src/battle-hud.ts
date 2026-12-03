@@ -14,6 +14,7 @@ import { orderSignal } from './tide-briefing'
 import { oathBattleStatus } from './oath-dock'
 import { INTERCEPT_TARGET, INTERCEPT_WINDOW, REPAIR_RADIUS, TIDE_RESERVE_MAX } from './interception'
 import { CX, CY } from './space'
+import { SPRINT_WAVES, sprintDelta, sprintRanks } from './sprint'
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 export const pad = (n: number) => String(n).padStart(2, '0')
@@ -45,7 +46,7 @@ export function loadoutMarkup(g: Game) {
     : '<p class="muted">通過第一波後選擇升級。</p>'
 }
 
-export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false, paceTarget?: WatchSplit) {
+export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders = 0, rejoining = false, paceTarget?: WatchSplit, sprintMark?: number) {
   const pace = document.getElementById('field-pace')
   if (pace) {
     const combat = paceTarget?.combatMs !== undefined
@@ -55,7 +56,15 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     const remaining = (target ?? 0) - Math.round(elapsed * 1000)
     const closing = target !== undefined && remaining >= 0 && remaining < 3000 &&
       (cleared === undefined || !combat)
-    const label = g.phase !== 'battle' || rejoining ? ''
+    const now = Math.round(g.time * 1000)
+    const rank = g.mode === 'sprint' && g.wave === SPRINT_WAVES.length && sprintMark === undefined
+      ? sprintRanks.find(goal => now <= goal.ms) : undefined
+    const sprintRemaining = (sprintMark ?? rank?.ms ?? 0) - now
+    const sprintLabel = sprintMark === undefined && !rank ? '' : sprintRemaining >= 0
+      ? (rank ? '距' + rank.name + '截止 ' : '距本段基準 ') + (Math.ceil(sprintRemaining / 100) / 10).toFixed(1) + ' 秒'
+      : '本段較基準 ' + sprintDelta(-sprintRemaining)
+    const label = g.phase !== 'battle' || rejoining ? '' : sprintMark !== undefined || rank
+      ? sprintLabel
       : cleared !== undefined && (combat || target === undefined)
         ? '清敵 ' + cleared.toFixed(1) + ' 秒' + (target === undefined ? '' : ' · ' + paceText(-remaining))
         : target === undefined ? ''
@@ -66,7 +75,8 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
       pace.textContent = label
       pace.hidden = !label
     }
-    const state = cleared !== undefined && combat ? remaining >= 50 ? 'ahead' : remaining <= -50 ? 'late' : 'even'
+    const state = sprintMark !== undefined || rank ? sprintRemaining < -50 ? 'late' : sprintRemaining < 3000 ? 'closing' : 'live'
+      : cleared !== undefined && combat ? remaining >= 50 ? 'ahead' : remaining <= -50 ? 'late' : 'even'
       : remaining < 0 && target !== undefined ? 'late' : closing ? 'closing' : 'live'
     if (pace.dataset.state !== state) pace.dataset.state = state
   }
@@ -231,7 +241,7 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     g.budget,
     g.musicScene,
     g.weather?.stage,
-    g.mode==='rush' ? Math.floor(g.time*10) : '',
+    g.mode==='rush' || g.mode === 'sprint' ? Math.floor(g.time*10) : '',
     g.sea?.count,
     g.pilot?.stage, pilotClock, g.pilot?.farewell === 1,
     g.hullLoss, g.oathProgress, g.wavePrecisionBlocks, g.salvage?.stage, g.salvage?.bearing, g.salvage?.close,
@@ -258,8 +268,9 @@ export function updateHud(g: Game, lastHud: string, force: boolean, paidOrders =
     if (strip.firstElementChild!.textContent !== left) strip.firstElementChild!.textContent = left
     if (strip.lastElementChild!.textContent !== right) strip.lastElementChild!.textContent = right
   }
-  $('#hud-wave').textContent = g.sea ? String(g.sea.count) : pad(g.wave) + (g.passage ? '／'+FINAL_WAVE : g.mode==='rush' ? '／8' : g.trial ? '／'+TRIAL_WAVES : '')
+  $('#hud-wave').textContent = g.sea ? String(g.sea.count) : pad(g.wave) + (g.passage ? '／'+FINAL_WAVE : g.mode==='rush' ? '／8' : g.mode === 'sprint' ? '／'+SPRINT_WAVES.length : g.trial ? '／'+TRIAL_WAVES : '')
   if (g.mode==='rush') $('#mode-signal').textContent=stopwatch(g.splits.length===8 ? g.splits[7] : Math.round(g.time*1000))
+  else if (g.mode === 'sprint') $('#mode-signal').textContent = SPRINT_WAVES[g.wave - 1].name + ' · ' + stopwatch(Math.floor(g.time * 10) * 100).slice(0, -1)
   else if (g.sea) $('#mode-signal').textContent=clock(g.time)
   if (g.weather) {
     const w = g.weather
